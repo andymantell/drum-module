@@ -33,6 +33,9 @@ jobs:
           path: .deps
           key: deps-${{ hashFiles('app/src/main/cpp/CMakeLists.txt') }}
 
+      - name: Test the USB audio driver against a simulated device
+        run: sh app/src/test/cpp/run.sh
+
       - name: Build release APK
         run: ./gradlew assembleRelease --no-daemon
 

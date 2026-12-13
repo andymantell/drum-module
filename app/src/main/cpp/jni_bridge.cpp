@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "DrumEngine.h"
 
@@ -33,6 +34,49 @@ extern "C" {
 JNIEXPORT jboolean JNICALL JNI_FN(startAudio)(JNIEnv*, jclass, jint deviceId, jint bursts)
 {
     return engine().startAudio(deviceId, bursts);
+}
+
+// Returns the setup report; usbActive() says whether it worked.
+JNIEXPORT jstring JNICALL JNI_FN(startUsbAudio)(JNIEnv* env, jclass, jint fd, jbyteArray descriptors,
+                                               jint rate, jint urbMicros, jint urbCount,
+                                               jint firstChannel, jboolean directMidi,
+                                               jboolean probeOnly)
+{
+    std::vector<uint8_t> desc;
+    if (descriptors) {
+        const jsize n = env->GetArrayLength(descriptors);
+        desc.resize(size_t(n));
+        env->GetByteArrayRegion(descriptors, 0, n, reinterpret_cast<jbyte*>(desc.data()));
+    }
+    UsbAudioOptions opt;
+    opt.preferredRate = rate;
+    opt.urbMicros = urbMicros;
+    opt.urbCount = urbCount;
+    opt.firstChannel = firstChannel;
+    opt.directMidi = directMidi;
+    opt.probeOnly = probeOnly;
+    engine().startUsbAudio(fd, std::move(desc), opt);
+    return env->NewStringUTF(engine().usbReport().c_str());
+}
+
+JNIEXPORT void JNICALL JNI_FN(stopUsbAudio)(JNIEnv*, jclass)
+{
+    engine().stopUsbAudio();
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(usbActive)(JNIEnv*, jclass)
+{
+    return engine().usbActive();
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(usbGone)(JNIEnv*, jclass)
+{
+    return engine().usbGone();
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(usbReport)(JNIEnv* env, jclass)
+{
+    return env->NewStringUTF(engine().usbReport().c_str());
 }
 
 JNIEXPORT void JNICALL JNI_FN(stopAudio)(JNIEnv*, jclass)

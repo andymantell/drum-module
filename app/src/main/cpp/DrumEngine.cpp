@@ -48,6 +48,7 @@ DrumEngine::DrumEngine()
 DrumEngine::~DrumEngine()
 {
     closeMidi();
+    stopUsbAudio();
     stopAudio();
 }
 
@@ -163,9 +164,14 @@ void DrumEngine::onErrorAfterClose(oboe::AudioStream*, oboe::Result error)
 oboe::DataCallbackResult DrumEngine::onAudioReady(oboe::AudioStream* stream, void* audioData,
                                                   int32_t numFrames)
 {
+    renderAudio(static_cast<float*>(audioData), numFrames, stream->getChannelCount(),
+                stream->getSampleRate());
+    return oboe::DataCallbackResult::Continue;
+}
+
+void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sampleRate)
+{
     const int64_t startNs = monotonicNs();
-    auto* out = static_cast<float*>(audioData);
-    const int channels = stream->getChannelCount();
 
     std::unique_lock<std::mutex> synthLock(synthMutex_, std::try_to_lock);
     const bool synthReady = synthLock.owns_lock();
@@ -174,6 +180,8 @@ oboe::DataCallbackResult DrumEngine::onAudioReady(oboe::AudioStream* stream, voi
     //    buffer (delay 0), so worst-case jitter is one buffer.
     if (synthReady) {
         pollMidi(startNs);
+        for (int i = 0; i < directMidiCount_; ++i)
+            handleMidi(directMidi_[size_t(i)]);
         testHits_.drain([&](const TestHitQueue::Item& it) {
             // Test hits play the kit note directly (no pad mapping) and don't
             // count as a pad hit, so they don't disturb "map last hit".
@@ -182,8 +190,10 @@ oboe::DataCallbackResult DrumEngine::onAudioReady(oboe::AudioStream* stream, voi
     } else {
         // Kit is loading: drain MIDI so stale hits don't fire afterwards.
         pollMidi(-1);
+        droppedWhileLoading_ += directMidiCount_;
         testHits_.drain([](const TestHitQueue::Item&) {});
     }
+    directMidiCount_ = 0;
 
     // 2. Render.
     if (!synthReady) {
@@ -211,7 +221,7 @@ oboe::DataCallbackResult DrumEngine::onAudioReady(oboe::AudioStream* stream, voi
     // 2b. Latency click: a 2 ms full-scale square burst at the start of the
     //     buffer after a pad hit, so the onset is easy to spot in a recording.
     if (pendingClick_.exchange(false, std::memory_order_relaxed)) {
-        const int clickFrames = std::min(numFrames, stream->getSampleRate() / 500);
+        const int clickFrames = std::min(numFrames, sampleRate / 500);
         for (int i = 0; i < clickFrames; ++i) {
             const float v = ((i / 12) & 1) ? -0.9f : 0.9f;
             for (int c = 0; c < channels; ++c)
@@ -223,13 +233,78 @@ oboe::DataCallbackResult DrumEngine::onAudioReady(oboe::AudioStream* stream, voi
     callbacks_++;
     lastCallbackFrames_ = numFrames;
     const int64_t elapsedNs = monotonicNs() - startNs;
-    const int64_t bufferNs = int64_t(numFrames) * 1000000000LL / stream->getSampleRate();
+    const int64_t bufferNs = int64_t(numFrames) * 1000000000LL / std::max(1, sampleRate);
     if (bufferNs > 0) {
         const int pm = int(elapsedNs * 1000 / bufferNs);
         loadLastPm_.store(pm, std::memory_order_relaxed);
         atomicMax(loadMaxPm_, pm);
     }
-    return oboe::DataCallbackResult::Continue;
+}
+
+// ---------------------------------------------------------------------------
+// Direct USB output
+// ---------------------------------------------------------------------------
+
+bool DrumEngine::startUsbAudio(int fd, std::vector<uint8_t> descriptors, const UsbAudioOptions& options)
+{
+    stopUsbAudio();
+    if (!options.probeOnly)
+        stopAudio(); // one output at a time: both would drive the synth
+
+    std::lock_guard<std::mutex> lock(usbMutex_);
+    usb_ = std::make_unique<UsbAudioDriver>(std::make_unique<UsbfsIo>(fd), std::move(descriptors));
+    usbRateApplied_ = false;
+    directMidiCount_ = 0;
+    UsbAudioDriver* drv = usb_.get();
+
+    UsbAudioDriver::Callbacks cb;
+    cb.render = [this, drv](float* stereo, int frames) {
+        if (!usbRateApplied_) {
+            // First call comes from start() itself, before the audio thread
+            // exists, so blocking on the synth lock here is fine.
+            std::lock_guard<std::mutex> synthLock(synthMutex_);
+            synth_.setSampleRate(float(drv->sampleRate()));
+            usbRateApplied_ = true;
+        }
+        renderAudio(stereo, frames, 2, drv->sampleRate());
+    };
+    cb.midi = [this](uint8_t status, uint8_t d1, uint8_t d2) {
+        if (directMidiCount_ < int(directMidi_.size()))
+            directMidi_[size_t(directMidiCount_++)] = MidiMessage { status, d1, d2 };
+    };
+    const bool ok = usb_->start(options, std::move(cb));
+    usbLastReport_ = usb_->report();
+    if (!ok)
+        usb_.reset();
+    return ok;
+}
+
+void DrumEngine::stopUsbAudio()
+{
+    std::lock_guard<std::mutex> lock(usbMutex_);
+    if (usb_) {
+        usb_->stop();
+        usbLastReport_ = usb_->report();
+        usb_.reset();
+    }
+}
+
+bool DrumEngine::usbActive()
+{
+    std::lock_guard<std::mutex> lock(usbMutex_);
+    return usb_ && usb_->streaming();
+}
+
+bool DrumEngine::usbGone()
+{
+    std::lock_guard<std::mutex> lock(usbMutex_);
+    return usb_ && usb_->deviceGone();
+}
+
+std::string DrumEngine::usbReport()
+{
+    std::lock_guard<std::mutex> lock(usbMutex_);
+    return usb_ ? usb_->report() : usbLastReport_;
 }
 
 void DrumEngine::pollMidi(int64_t nowNs)
@@ -402,6 +477,11 @@ void DrumEngine::resetStats()
     midiWaitSumUs_ = 0;
     midiWaitCount_ = 0;
     loadMaxPm_ = 0;
+    {
+        std::lock_guard<std::mutex> lock(usbMutex_);
+        if (usb_)
+            usb_->resetStats();
+    }
     // Oboe's xrun counter can't be reset.
 }
 
@@ -410,7 +490,18 @@ std::string DrumEngine::statsText()
     std::string s;
     char line[256];
 
+    bool usbStats = false;
     {
+        std::lock_guard<std::mutex> lock(usbMutex_);
+        if (usb_ && usb_->streaming()) {
+            usbStats = true;
+            s += usb_->statsText();
+            snprintf(line, sizeof(line), "Render: %d frames, CPU load %.0f%% (max %.0f%%)\n",
+                     lastCallbackFrames_.load(), loadLastPm_.load() / 10.0, loadMaxPm_.load() / 10.0);
+            s += line;
+        }
+    }
+    if (!usbStats) {
         std::lock_guard<std::mutex> lock(streamMutex_);
         if (!stream_) {
             s += "Audio: stopped\n";
@@ -460,7 +551,7 @@ std::string DrumEngine::statsText()
 
     {
         std::lock_guard<std::mutex> lock(midiMutex_);
-        s += midiPort_ ? "MIDI: port open\n" : "MIDI: not connected\n";
+        s += midiPort_ ? "MIDI (Android): port open\n" : "MIDI (Android): not connected\n";
     }
     const int ln = lastNote_.load();
     snprintf(line, sizeof(line), "MIDI msgs %lld, notes %lld, last pad note %d -> kit %d, vel %d ch %d",

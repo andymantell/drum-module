@@ -39,6 +39,9 @@ add_library(drumengine SHARED
     DrumEngine.cpp
     MidiParser.cpp
     jni_bridge.cpp
+    usb/UacDescriptors.cpp
+    usb/UsbAudioDriver.cpp
+    usb/UsbIo.cpp
 )
 
 target_compile_options(drumengine PRIVATE -Wall -Wextra -O2)

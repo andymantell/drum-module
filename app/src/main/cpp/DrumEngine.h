@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "MidiParser.h"
+#include "usb/UsbAudioDriver.h"
 
 // Single-producer / single-consumer queue for note events triggered from the
 // UI ("Test hit" button). Lock-free so the audio callback never blocks.
@@ -64,6 +65,16 @@ public:
     int currentDeviceId();
     void setBufferBursts(int bursts);
 
+    // Direct USB output, bypassing Android's audio stack. fd is a usbfs file
+    // descriptor (owned by the caller, must stay open until stopUsbAudio).
+    // Stops the Oboe stream first. Returns true if streaming started; the
+    // setup log is available from usbReport() either way.
+    bool startUsbAudio(int fd, std::vector<uint8_t> descriptors, const UsbAudioOptions& options);
+    void stopUsbAudio();
+    bool usbActive();
+    bool usbGone();
+    std::string usbReport();
+
     // Loads an .sfz file. Blocks until sfizz has parsed it and preloaded the
     // sample heads; audio outputs silence meanwhile. Returns "" on success.
     std::string loadSfz(const std::string& path);
@@ -91,6 +102,9 @@ public:
 
 private:
     bool openStreamLocked();
+    // The whole real-time block: MIDI in, render, stats. Shared by the Oboe
+    // callback and the USB driver's audio thread (never both at once).
+    void renderAudio(float* out, int numFrames, int channels, int sampleRate);
     void pollMidi(int64_t nowNs);
     void handleMidi(const MidiMessage& m);
     int mapNote(int note) const { return noteMap_[note & 0x7F].load(std::memory_order_relaxed); }
@@ -116,6 +130,15 @@ private:
     AMidiDevice* midiDevice_ = nullptr;
     AMidiOutputPort* midiPort_ = nullptr;
     MidiParser parser_;
+
+    // Direct USB driver. usbMutex_ guards the pointer (start/stop/stats).
+    std::mutex usbMutex_;
+    std::unique_ptr<UsbAudioDriver> usb_;
+    std::string usbLastReport_;
+    bool usbRateApplied_ = false;
+    // MIDI read by the USB driver, handed over on its audio thread.
+    std::array<MidiMessage, 64> directMidi_ {};
+    int directMidiCount_ = 0;
 
     TestHitQueue testHits_;
     std::array<std::atomic<uint8_t>, 128> noteMap_ {};

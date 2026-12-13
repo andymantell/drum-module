@@ -15,6 +15,23 @@ final class NativeEngine {
 
     static native void stopAudio();
 
+    /**
+     * Starts the direct USB driver on an open UsbDeviceConnection's file descriptor
+     * (which must stay open until stopUsbAudio). Stops the Oboe stream first, unless
+     * probeOnly. Returns the setup report; usbActive() says whether it is streaming.
+     */
+    static native String startUsbAudio(int fd, byte[] rawDescriptors, int sampleRate, int urbMicros,
+            int urbCount, int firstChannel, boolean directMidi, boolean probeOnly);
+
+    static native void stopUsbAudio();
+
+    static native boolean usbActive();
+
+    /** True once the driver has noticed the device was unplugged. */
+    static native boolean usbGone();
+
+    static native String usbReport();
+
     /** Device id the stream is actually playing to, or -1 if stopped. */
     static native int currentDeviceId();
 

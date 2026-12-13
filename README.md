@@ -183,6 +183,52 @@ the onset easy to find in the waveform (no kit needs to be loaded).
   less feels immediate to a drummer.
 - For comparison, do the same with the xD3's own sounds.
 
+## Direct USB audio (experimental)
+
+The "Direct USB audio" section drives a USB audio interface from inside the app instead of
+through Android's audio stack. It exists for two reasons: some interfaces are never offered
+by Android as an audio device at all (the Behringer UMC1820 on an Oppo Find X9 Pro is one),
+and Android's own USB path can add tens of milliseconds.
+
+How to use it: plug the interface in, pick it in the list, press **Start**, and allow the
+USB permission prompt. **Probe** only reads the device's descriptors and reports which
+kernel driver holds each interface, without changing anything. **Stop** hands the interface
+back and returns to normal Android audio. The text under the buttons is the driver's setup
+log; it says exactly which step failed if it doesn't start.
+
+Settings:
+
+- **Rate**: 48000 unless the device can't do it.
+- **Outputs**: which pair of the interface's outputs gets the stereo mix.
+- **Packet block / queued**: the audio thread wakes once per block and keeps that many
+  blocks queued. Block x queued is the output buffer (default 1 ms x 4 = 4 ms). Lower it
+  until "Underruns" in the debug panel starts counting, then go back up a step.
+- **Also read this interface's MIDI directly**: normally leave off. Android reads USB MIDI
+  through its own userspace driver on the MIDI interface, which the audio driver doesn't
+  touch, so the normal MIDI input should keep working. If it doesn't on your phone, tick
+  this: the driver then takes the MIDI interface too and feeds notes straight to the synth.
+
+What it is: a generic USB Audio Class driver (`app/src/main/cpp/usb/`), written against
+Linux usbfs, not a UMC1820-specific one. It supports:
+
+- UAC2 and UAC1 devices, high speed and full speed
+- 16, 24 and 32-bit integer PCM, any channel count (stereo goes to one chosen pair)
+- asynchronous endpoints with an explicit feedback endpoint
+- asynchronous endpoints with implicit feedback (it runs the capture stream as the clock
+  reference and throws the samples away)
+- adaptive and synchronous endpoints
+
+What it doesn't do: recording, UAC3, non-PCM formats, volume/mute controls (a device that
+powers up muted stays muted), and per-device quirks (a device that needs a vendor command
+before it will stream won't work).
+
+Verification status: the descriptor parser, sample conversion, feedback decoding and the
+stream loop are tested against a simulated device (`sh app/src/test/cpp/run.sh`, also run
+in CI). **None of it has run on real hardware yet.** In particular these are unverified:
+whether the phone's kernel lets the app detach `snd-usb-audio` and claim the interfaces,
+whether isochronous transfers through usbfs work on it, and whether a normal-priority app
+thread wakes up reliably enough at 1 ms blocks.
+
 ## How it works
 
 - `app/src/main/cpp/DrumEngine.cpp`: owns the Oboe output stream and the sfizz synth.

@@ -54,6 +54,7 @@ public class MainActivity extends Activity {
     private AudioDeviceInfo currentOutput;
     private String currentOutputLabel = "none";
     private boolean audioStartedOnce;
+    private UsbDirectPanel usbPanel;
 
     private Spinner audioSpinner, burstSpinner, midiSpinner, kitSpinner;
     private EditText noteField;
@@ -102,7 +103,8 @@ public class MainActivity extends Activity {
                 for (AudioDeviceInfo d : added) usbAdded |= isUsb(d);
                 refreshAudioDevices(usbAdded);
                 // When a USB interface is plugged in after launch, move to it.
-                if (usbAdded && audioStartedOnce && !isUsb(currentOutput)) startAudio();
+                // (Not while the direct USB driver is running: that is a different interface.)
+                if (usbAdded && audioStartedOnce && !isUsb(currentOutput) && !usbPanel.isActive()) startAudio();
             }
 
             @Override
@@ -126,7 +128,9 @@ public class MainActivity extends Activity {
                 public void onDeviceRemoved(MidiDeviceInfo info) {
                     if (openMidiDevice != null && openMidiDevice.getInfo().getId() == info.getId()) {
                         disconnectMidi();
-                        status("MIDI device removed");
+                        status(usbPanel.isActive()
+                                ? "MIDI device removed. If it was the USB interface, tick \"Also read this interface's MIDI directly\" and press Start again."
+                                : "MIDI device removed");
                     }
                     refreshMidiDevices();
                 }
@@ -163,6 +167,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         ui.removeCallbacks(statsTick);
         disconnectMidi();
+        usbPanel.shutdown();
         NativeEngine.stopAudio();
         worker.shutdown();
         super.onDestroy();
@@ -219,6 +224,8 @@ public class MainActivity extends Activity {
     }
 
     private void startAudio() {
+        // Direct USB and Android audio are either/or.
+        if (usbPanel != null && usbPanel.isActive()) usbPanel.stop(false);
         int pos = audioSpinner.getSelectedItemPosition();
         AudioDeviceInfo dev = pos > 0 && pos < audioDevices.size() ? audioDevices.get(pos) : null;
         int bursts = burstSpinner.getSelectedItemPosition() + 1;
@@ -231,6 +238,7 @@ public class MainActivity extends Activity {
 
     /** Names the device the stream is really on (it falls back to default if unplugged). */
     private String actualOutputLabel() {
+        if (usbPanel != null && usbPanel.isActive()) return usbPanel.activeName() + " (direct USB)";
         int id = NativeEngine.currentDeviceId();
         if (id < 0) return "stopped";
         for (AudioDeviceInfo d : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
@@ -439,6 +447,20 @@ public class MainActivity extends Activity {
         audioRow.addView(button("Apply buffer", v -> NativeEngine.setBufferBursts(burstSpinner.getSelectedItemPosition() + 1)));
         root.addView(audioRow);
         root.addView(button("(Re)start audio on selected output", v -> startAudio()));
+
+        usbPanel = new UsbDirectPanel(this, new UsbDirectPanel.Host() {
+            @Override
+            public void status(String message) {
+                MainActivity.this.status(message);
+            }
+
+            @Override
+            public void resumeSystemAudio() {
+                refreshAudioDevices();
+                startAudio();
+            }
+        });
+        root.addView(usbPanel.view());
 
         root.addView(header("MIDI input"));
         midiSpinner = new Spinner(this);
