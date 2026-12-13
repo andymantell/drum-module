@@ -489,6 +489,10 @@ public class MainActivity extends Activity {
         testRow.addView(button("Test hit", v -> NativeEngine.testHit(parseNote(), 100)));
         testRow.addView(button("Reset stats", v -> NativeEngine.resetStats()));
         root.addView(testRow);
+        android.widget.CheckBox click = new android.widget.CheckBox(this);
+        click.setText("Latency click: pads play a sharp click instead of the kit");
+        click.setOnCheckedChangeListener((b, on) -> NativeEngine.setClickMode(on));
+        root.addView(click);
 
         statusView = new TextView(this);
         statusView.setPadding(0, pad, 0, pad);

@@ -34,6 +34,9 @@ final class NativeEngine {
 
     static native void resetNoteMap();
 
+    /** Latency test: pads play a short click instead of the kit. */
+    static native void setClickMode(boolean on);
+
     /** {hit count, last pad note or -1, last velocity}. */
     static native long[] lastHit();
 

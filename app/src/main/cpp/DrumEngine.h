@@ -77,6 +77,9 @@ public:
     void setNoteMap(int padNote, int kitNote);
     void resetNoteMap();
     void lastHit(int64_t& count, int& note, int& velocity) const;
+
+    // Latency test: pads play a short click instead of the kit.
+    void setClickMode(bool on) { clickMode_ = on; }
     void resetStats();
     std::string statsText();
 
@@ -115,6 +118,8 @@ private:
 
     TestHitQueue testHits_;
     std::array<std::atomic<uint8_t>, 128> noteMap_ {};
+    std::atomic<bool> clickMode_ { false };
+    std::atomic<bool> pendingClick_ { false };
     std::vector<float> left_, right_;
 
     // Stats written by the audio thread, read by the UI thread.

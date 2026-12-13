@@ -202,6 +202,17 @@ oboe::DataCallbackResult DrumEngine::onAudioReady(oboe::AudioStream* stream, voi
         activeVoices_.store(synth_.getNumActiveVoices(), std::memory_order_relaxed);
     }
 
+    // 2b. Latency click: a 2 ms full-scale square burst at the start of the
+    //     buffer after a pad hit, so the onset is easy to spot in a recording.
+    if (pendingClick_.exchange(false, std::memory_order_relaxed)) {
+        const int clickFrames = std::min(numFrames, stream->getSampleRate() / 500);
+        for (int i = 0; i < clickFrames; ++i) {
+            const float v = ((i / 12) & 1) ? -0.9f : 0.9f;
+            for (int c = 0; c < channels; ++c)
+                out[size_t(i) * channels + c] = v;
+        }
+    }
+
     // 3. Stats.
     callbacks_++;
     lastCallbackFrames_ = numFrames;
@@ -256,7 +267,10 @@ void DrumEngine::handleMidi(const MidiMessage& m)
     switch (type) {
     case 0x90:
         if (m.data2 > 0) {
-            synth_.noteOn(0, mapNote(m.data1), m.data2);
+            if (clickMode_.load(std::memory_order_relaxed))
+                pendingClick_.store(true, std::memory_order_relaxed);
+            else
+                synth_.noteOn(0, mapNote(m.data1), m.data2);
             lastNote_ = m.data1;
             lastVelocity_ = m.data2;
             notesOn_++;
