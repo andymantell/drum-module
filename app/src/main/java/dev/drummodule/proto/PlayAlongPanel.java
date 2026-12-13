@@ -122,7 +122,7 @@ final class PlayAlongPanel {
         toggle = new Button(activity);
         toggle.setAllCaps(false);
         toggle.setOnClickListener(v -> {
-            if (PlaybackCaptureService.running) stop();
+            if (DrumService.running) stop();
             else start();
         });
         root.addView(toggle);
@@ -148,9 +148,9 @@ final class PlayAlongPanel {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            boolean on = PlaybackCaptureService.running;
+            boolean on = DrumService.running;
             toggle.setText(on ? "Stop play-along capture" : "Start play-along capture");
-            statusView.setText(PlaybackCaptureService.status + "\n" + NativeEngine.captureStats());
+            statusView.setText(DrumService.status + "\n" + NativeEngine.captureStats());
             ui.postDelayed(this, 250);
         }
     };
@@ -173,12 +173,12 @@ final class PlayAlongPanel {
                 // and the single-app choice adds nothing here.
                 ? mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
                 : mpm.createScreenCaptureIntent();
-        PlaybackCaptureService.status = "Waiting for Android's capture prompt...";
+        DrumService.status = "Waiting for Android's capture prompt...";
         activity.startActivityForResult(consent, REQ_PROJECTION);
     }
 
     void stop() {
-        activity.startService(PlaybackCaptureService.stopIntent(activity));
+        activity.startService(DrumService.intent(activity, DrumService.ACTION_STOP_CAPTURE));
     }
 
     /** Forwarded from the activity. Returns true if it was ours. */
@@ -187,7 +187,7 @@ final class PlayAlongPanel {
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             requestProjection();
         } else {
-            PlaybackCaptureService.status = "Needs the microphone/recording permission: Android requires it "
+            DrumService.status = "Needs the microphone/recording permission: Android requires it "
                     + "for capturing other apps' audio (the microphone itself is not used).";
         }
         return true;
@@ -197,14 +197,16 @@ final class PlayAlongPanel {
     boolean onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode != REQ_PROJECTION) return false;
         if (resultCode != Activity.RESULT_OK || data == null) {
-            PlaybackCaptureService.status = "Capture prompt was cancelled";
+            DrumService.status = "Capture prompt was cancelled";
             return true;
         }
-        Intent svc = new Intent(activity, PlaybackCaptureService.class)
-                .putExtra(PlaybackCaptureService.EXTRA_RESULT_CODE, resultCode)
-                .putExtra(PlaybackCaptureService.EXTRA_RESULT_DATA, data)
-                .putExtra(PlaybackCaptureService.EXTRA_MUTE_SPEAKER, muteBox.isChecked());
-        PlaybackCaptureService.status = "Starting capture...";
+        Intent svc = DrumService.intent(activity, DrumService.ACTION_START_CAPTURE)
+                .putExtra(DrumService.EXTRA_RESULT_CODE, resultCode)
+                .putExtra(DrumService.EXTRA_RESULT_DATA, data)
+                .putExtra(DrumService.EXTRA_MUTE_SPEAKER, muteBox.isChecked());
+        DrumService.status = "Starting capture...";
+        // The service is normally already in the foreground (MainActivity
+        // starts it); startForegroundService covers the case where it isn't.
         activity.startForegroundService(svc);
         return true;
     }

@@ -168,6 +168,15 @@ public class MainActivity extends Activity {
         String lastKit = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_KIT, null);
         if (lastKit != null && new File(lastKit).isFile()) loadKit(new File(lastKit));
 
+        // Keep the engine (MIDI, kit, direct USB, play-along) running while
+        // YouTube or another app is in front. Must start while we're visible.
+        DrumService.onQuit = this::finish;
+        try {
+            startForegroundService(DrumService.intent(this, DrumService.ACTION_KEEP_ALIVE));
+        } catch (RuntimeException e) {
+            DrumService.serviceStatus = "Could not start the background service: " + e;
+        }
+
         ui.post(statsTick);
     }
 
@@ -188,8 +197,10 @@ public class MainActivity extends Activity {
         disconnectMidi();
         usbPanel.shutdown();
         playAlong.shutdown();
-        // Capture would keep running without anything to mix it into.
-        if (PlaybackCaptureService.running) playAlong.stop();
+        // Leaving the app (Back, or Quit in the notification) stops everything,
+        // including play-along capture and the background service.
+        DrumService.onQuit = null;
+        stopService(new Intent(this, DrumService.class));
         NativeEngine.stopAudio();
         worker.shutdown();
         super.onDestroy();
@@ -201,7 +212,7 @@ public class MainActivity extends Activity {
             String midi = openMidiDevice == null ? "none"
                     : openMidiDevice.getInfo().getProperties().getString(MidiDeviceInfo.PROPERTY_NAME, "?");
             updateLastHit();
-            statsView.setText("Output: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + NativeEngine.stats());
+            statsView.setText("Background: " + DrumService.serviceStatus + "\nOutput: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + NativeEngine.stats());
             ui.postDelayed(this, 250);
         }
     };
