@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
 
     private Spinner audioSpinner, burstSpinner, midiSpinner, kitSpinner;
     private EditText noteField;
-    private TextView statusView, statsView;
+    private TextView statusView, statsView, diagView;
 
     private final List<AudioDeviceInfo> audioDevices = new ArrayList<>();
     private final List<MidiPortChoice> midiChoices = new ArrayList<>();
@@ -472,6 +472,14 @@ public class MainActivity extends Activity {
         statsView.setTextIsSelectable(true);
         root.addView(statsView);
 
+        root.addView(header("USB diagnostics"));
+        root.addView(button("Show what Android sees on USB", v -> showUsbDiagnostics()));
+        diagView = new TextView(this);
+        diagView.setTypeface(Typeface.MONOSPACE);
+        diagView.setTextSize(11);
+        diagView.setTextIsSelectable(true);
+        root.addView(diagView);
+
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         // targetSdk 35+ draws edge-to-edge, so keep content clear of the status
@@ -483,6 +491,10 @@ public class MainActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(scroll);
+    }
+
+    private void showUsbDiagnostics() {
+        diagView.setText(UsbDiagnostics.report(getSystemService(android.hardware.usb.UsbManager.class), audioManager));
     }
 
     private int parseNote() {
