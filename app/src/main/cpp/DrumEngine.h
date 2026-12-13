@@ -61,6 +61,7 @@ public:
     // one is attached). bufferBursts = how many hardware bursts to buffer.
     bool startAudio(int deviceId, int bufferBursts);
     void stopAudio();
+    int currentDeviceId();
     void setBufferBursts(int bursts);
 
     // Loads an .sfz file. Blocks until sfizz has parsed it and preloaded the

@@ -113,6 +113,12 @@ bool DrumEngine::openStreamLocked()
     return true;
 }
 
+int DrumEngine::currentDeviceId()
+{
+    std::lock_guard<std::mutex> lock(streamMutex_);
+    return stream_ ? stream_->getDeviceId() : -1;
+}
+
 void DrumEngine::stopAudio()
 {
     std::lock_guard<std::mutex> lock(streamMutex_);

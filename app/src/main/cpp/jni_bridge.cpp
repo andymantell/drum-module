@@ -40,6 +40,11 @@ JNIEXPORT void JNICALL JNI_FN(stopAudio)(JNIEnv*, jclass)
     engine().stopAudio();
 }
 
+JNIEXPORT jint JNICALL JNI_FN(currentDeviceId)(JNIEnv*, jclass)
+{
+    return engine().currentDeviceId();
+}
+
 JNIEXPORT void JNICALL JNI_FN(setBufferBursts)(JNIEnv*, jclass, jint bursts)
 {
     engine().setBufferBursts(bursts);

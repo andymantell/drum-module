@@ -15,6 +15,9 @@ final class NativeEngine {
 
     static native void stopAudio();
 
+    /** Device id the stream is actually playing to, or -1 if stopped. */
+    static native int currentDeviceId();
+
     static native void setBufferBursts(int bursts);
 
     /** Blocking. Returns null on success, otherwise an error message. */
