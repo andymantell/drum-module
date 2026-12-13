@@ -18,6 +18,7 @@ out; use **Learn my module** in the app for those.
 | Alesis DM7X | DM7X Module User Guide rev B, Appendix https://www.alesis.com/rscdn/912/documents/dm7x_module___user_guide___revb.pdf |
 | Alesis Command | Command Drum Module User Guide v1.4M, "Default Trigger MIDI Note Assignments" https://www.alesis.com/rscdn/1867/documents/Command%20Drum%20Module%20-%20User%20Guide%20-%20v1.4M.pdf |
 | Alesis Crimson III | Crimson III Drum Module User Guide v1.0 §4.2.2 https://cdn.inmusicbrands.com/alesis/crimsonIII/CRIMSON%20III%20%20Drum%20Module%20-%20User%20Guide%20-%20v1.0.pdf |
+| Millenium MPS-1000 | Thomann MPS-1000 User Manual §11.4 p.44 https://images.static-thomann.de/pics/atg/atgdata/document/manual/c_511732_528678_v2_r4_en_online.pdf |
 | Simmons SD500 | SD500 Owner's Manual p.26 https://simmonsdrums.net/wp-content/uploads/2022/09/Simmons-SD500-Manual.pdf |
 | Simmons SD1200 / SD1250 | SD1200 and SD1250 Owner's Manuals, Appendix https://simmonsdrums.net/wp-content/uploads/2022/09/Simmons-SD1200-Manual-1.pdf , https://simmonsdrums.net/wp-content/uploads/2022/09/Simmons-SD1250-Manual.pdf |
 | Simmons Titan 50 | Titan 50 Owner's Manual p.28 https://simmonsdrums.net/wp-content/uploads/2022/09/Simmons-Titan-50-Manual.pdf |
@@ -35,6 +36,7 @@ out; use **Learn my module** in the app for those.
 - **Yamaha DTX-PRO / DTX6 / DTX8**: the DTX-PRO Data List v2.00 has no default note table.
 - **Roland TD-9, TD-11, TD-15**: their owner's manuals explain how to change notes but give no default table.
 - **Simmons SD2000, SD5K, SD9K, Titan 20, Titan 90**: the manual links on simmonsdrums.net returned stub pages, not PDFs.
+- **Yamaha DTX700, Millenium MPS-850**: notes are set per kit or the manual has no default table.
 - **Alesis Strike**: the module guide lists no default notes (it does document the
   "HiHat: Note+CC#4" option).
 

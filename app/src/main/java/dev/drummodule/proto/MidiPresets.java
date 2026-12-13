@@ -270,6 +270,34 @@ final class MidiPresets {
                         .add("Hi-hat pedal", 44, 44)
                         .add("Hi-hat splash (our choice: Open Hi-Hat)", 21, 46).z));
 
+        p.add(new Preset("Millenium MPS-1000",
+                "Thomann \"Millenium MPS-1000 E-Drum Module User Manual\" section 11.4 \"MIDI note list\" p.44 "
+                        + "https://images.static-thomann.de/pics/atg/atgdata/document/manual/c_511732_528678_v2_r4_en_online.pdf",
+                new B().add("Kick", 36, 36)
+                        .add("Snare head", 38, 38)
+                        .add("Snare cross-stick", 37, 37)
+                        .add("Snare rim", 40, 40)
+                        .add("Tom 1 head", 48, 48)
+                        .add("Tom 1 rim", 50, 48)
+                        .add("Tom 2 head", 45, 45)
+                        .add("Tom 2 rim", 47, 45)
+                        .add("Tom 3 head", 43, 43)
+                        .add("Tom 3 rim", 58, 43)
+                        .add("Ext head", 41, 41)
+                        .add("Ext rim", 39, 41)
+                        .add("Crash 1 bow", 49, 49)
+                        .add("Crash 1 edge", 55, 49)
+                        .add("Crash 2 bow", 57, 57)
+                        .add("Crash 2 edge", 52, 57)
+                        .add("Hi-hat open", 46, 46)
+                        .add("Hi-hat closed", 42, 42)
+                        .add("Hi-hat half-open (our choice: Open Hi-Hat)", 23, 46)
+                        .add("Hi-hat pedal chick", 44, 44)
+                        .add("Hi-hat pedal splash (our choice: Open Hi-Hat)", 21, 46)
+                        .add("Ride bow", 51, 51)
+                        .add("Ride bell", 53, 53)
+                        .add("Ride edge", 59, 51).z));
+
         p.add(new Preset("Simmons SD500",
                 "Simmons \"SD500 Owner's Manual\", \"Pad MIDI Note assignments\" p.26 "
                         + "https://simmonsdrums.net/wp-content/uploads/2022/09/Simmons-SD500-Manual.pdf",
