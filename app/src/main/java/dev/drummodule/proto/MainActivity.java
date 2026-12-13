@@ -62,7 +62,18 @@ public class MainActivity extends Activity {
     private long lastHitCount = -1;
     private int lastPadNote = -1;
     private final int[] noteMap = new int[128];
+    // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
+    private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
+    // CC maps: incoming CC -> {target CC, invert 0/1}.
+    private final java.util.TreeMap<Integer, int[]> ccMaps = new java.util.TreeMap<>();
     private static final String PREF_MAP = "noteMap";
+    private static final String PREF_SPLITS = "hhSplits";
+    private static final String PREF_CCMAP = "ccMap";
+    private static final String PREF_PRESET = "presetName";
+    private Spinner presetSpinner;
+    private TextView presetInfoView, learnPromptView, learnSummaryView;
+    private Button learnStartButton, learnSkipButton, learnNextButton;
+    private LearnWizard learn;
 
     private final List<AudioDeviceInfo> audioDevices = new ArrayList<>();
     private final List<MidiPortChoice> midiChoices = new ArrayList<>();
@@ -454,9 +465,61 @@ public class MainActivity extends Activity {
         kitHint.setTextSize(12);
         root.addView(kitHint);
 
+        root.addView(header("Module preset"));
+        TextView presetHint = new TextView(this);
+        presetHint.setText("Translate your drum module's default notes to the General MIDI notes most SFZ kits use. "
+                + "Applying a preset replaces the pad mapping below.");
+        presetHint.setTextSize(12);
+        root.addView(presetHint);
+        presetSpinner = new Spinner(this);
+        presetSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, MidiPresets.ALL));
+        presetSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                showPresetInfo(MidiPresets.ALL.get(position));
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
+        root.addView(presetSpinner);
+        root.addView(button("Apply preset", v -> applyPreset(MidiPresets.ALL.get(presetSpinner.getSelectedItemPosition()))));
+        presetInfoView = new TextView(this);
+        presetInfoView.setTextSize(11);
+        presetInfoView.setTextIsSelectable(true);
+        root.addView(presetInfoView);
+
+        root.addView(header("Learn my module"));
+        TextView learnHint = new TextView(this);
+        learnHint.setText("For modules with no published note map (such as the ATV xD3): the app asks you to "
+                + "hit each pad zone in turn and builds the mapping from what your module actually sends. "
+                + "Skip any zone your kit doesn't have.");
+        learnHint.setTextSize(12);
+        root.addView(learnHint);
+        learnPromptView = new TextView(this);
+        learnPromptView.setTextSize(18);
+        learnPromptView.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(learnPromptView);
+        LinearLayout learnRow = row();
+        learnStartButton = button("Start", v -> startLearn());
+        learnNextButton = button("Next", v -> learnNext());
+        learnSkipButton = button("Skip", v -> learnSkip());
+        learnRow.addView(learnStartButton);
+        learnRow.addView(learnNextButton);
+        learnRow.addView(learnSkipButton);
+        learnRow.addView(button("Cancel", v -> cancelLearn()));
+        root.addView(learnRow);
+        learnSummaryView = new TextView(this);
+        learnSummaryView.setTypeface(Typeface.MONOSPACE);
+        learnSummaryView.setTextSize(11);
+        learnSummaryView.setTextIsSelectable(true);
+        root.addView(learnSummaryView);
+        root.addView(button("Copy learned map", v -> copyLearnSummary()));
+        showLearnState();
+
         root.addView(header("Pad mapping"));
         TextView mapHint = new TextView(this);
-        mapHint.setText("Hit a pad, pick the kit sound it should play, then tap Map.");
+        mapHint.setText("Fine-tune: hit a pad, pick the kit sound it should play, then tap Map.");
         mapHint.setTextSize(12);
         root.addView(mapHint);
         lastHitView = new TextView(this);
@@ -526,6 +589,7 @@ public class MainActivity extends Activity {
 
     private void updateLastHit() {
         long[] hit = NativeEngine.lastHit();
+        if (learn != null) learn.tick(hit, NativeEngine.lastCc());
         if (hit[0] == lastHitCount || hit[1] < 0) return;
         lastHitCount = hit[0];
         lastPadNote = (int) hit[1];
@@ -542,6 +606,7 @@ public class MainActivity extends Activity {
         int kitNote = kitNoteSpinner.getSelectedItemPosition();
         noteMap[lastPadNote] = kitNote;
         NativeEngine.setNoteMap(lastPadNote, kitNote);
+        if (hhSplits.remove(lastPadNote) != null) NativeEngine.setHiHatSplit(lastPadNote, -1, -1);
         saveMappings();
         lastHitView.setText("Last pad hit: note " + lastPadNote + " plays " + GmDrums.label(kitNote));
         status("Pad note " + lastPadNote + " now plays " + GmDrums.label(kitNote));
@@ -549,8 +614,287 @@ public class MainActivity extends Activity {
 
     private void clearMappings() {
         for (int i = 0; i < 128; i++) noteMap[i] = i;
-        NativeEngine.resetNoteMap();
+        hhSplits.clear();
+        ccMaps.clear();
+        pushMappingsToEngine();
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_PRESET).apply();
         saveMappings();
+    }
+
+    private void pushMappingsToEngine() {
+        NativeEngine.resetNoteMap();
+        NativeEngine.resetCcMap();
+        for (int i = 0; i < 128; i++) if (noteMap[i] != i) NativeEngine.setNoteMap(i, noteMap[i]);
+        for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet())
+            NativeEngine.setHiHatSplit(e.getKey(), e.getValue()[0], e.getValue()[1]);
+        for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
+            NativeEngine.setCcMap(e.getKey(), e.getValue()[0], e.getValue()[1] != 0);
+    }
+
+    // ------------------------------------------------------------------ presets
+
+    private void showPresetInfo(MidiPresets.Preset p) {
+        if (p.zones.isEmpty()) {
+            presetInfoView.setText("Clears all mapping: every pad plays its own note number.");
+            return;
+        }
+        StringBuilder sb = new StringBuilder("Source: ").append(p.source).append('\n');
+        for (MidiPresets.Zone z : p.zones) {
+            sb.append(z.label).append(": ").append(z.padNote).append(" -> ").append(GmDrums.label(z.kitNote)).append('\n');
+        }
+        presetInfoView.setText(sb.toString().trim());
+    }
+
+    private void applyPreset(MidiPresets.Preset p) {
+        for (int i = 0; i < 128; i++) noteMap[i] = i;
+        hhSplits.clear();
+        ccMaps.clear();
+        for (MidiPresets.Zone z : p.zones) noteMap[z.padNote] = z.kitNote;
+        pushMappingsToEngine();
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_PRESET, p.name).apply();
+        saveMappings();
+        status("Applied preset: " + p.name);
+    }
+
+    // ------------------------------------------------------------------ learn wizard
+
+    private void startLearn() {
+        learn = new LearnWizard(NativeEngine.lastHit()[0], NativeEngine.lastCc()[0]);
+        learnSummaryView.setText("");
+        showLearnState();
+    }
+
+    private void learnNext() {
+        if (learn != null) {
+            learn.next();
+            afterLearnStep();
+        }
+    }
+
+    private void learnSkip() {
+        if (learn != null) {
+            learn.skip();
+            afterLearnStep();
+        }
+    }
+
+    private void cancelLearn() {
+        learn = null;
+        showLearnState();
+    }
+
+    private void afterLearnStep() {
+        if (learn != null && learn.done()) finishLearn();
+        else showLearnState();
+    }
+
+    private void showLearnState() {
+        boolean on = learn != null;
+        learnStartButton.setText(on ? "Restart" : "Start");
+        learnNextButton.setEnabled(on && learn.current().isPedal());
+        learnSkipButton.setEnabled(on);
+        learnPromptView.setText(on ? learn.promptText() : "");
+    }
+
+    private void finishLearn() {
+        LearnWizard.Result r = learn.build();
+        learn = null;
+        for (int i = 0; i < 128; i++) noteMap[i] = i;
+        hhSplits.clear();
+        ccMaps.clear();
+        for (java.util.Map.Entry<Integer, Integer> e : r.notes.entrySet()) noteMap[e.getKey()] = e.getValue();
+        hhSplits.putAll(r.splits);
+        if (r.pedalCc >= 0 && (r.pedalCc != 4 || r.invert)) ccMaps.put(r.pedalCc, new int[] { 4, r.invert ? 1 : 0 });
+        pushMappingsToEngine();
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_PRESET, "Learned").apply();
+        saveMappings();
+        learnSummaryView.setText(r.summary);
+        showLearnState();
+        status("Learned map applied");
+    }
+
+    private void copyLearnSummary() {
+        CharSequence text = learnSummaryView.getText();
+        if (text.length() == 0) {
+            status("Nothing learned yet");
+            return;
+        }
+        android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Learned MIDI map", text));
+        status("Copied learned map");
+    }
+
+    private final class LearnWizard {
+        private final long startHits;
+        private long seenHits, seenCcs;
+        private long ignoreUntil;
+        private int index;
+        // Raw note learned for each step (-1 = skipped), and pedal CC value at that hit.
+        private final int[] notes = new int[LearnSteps.ALL.size()];
+        private final int[] pedalAt = new int[LearnSteps.ALL.size()];
+        private final java.util.Map<Integer, int[]> ccRange = new java.util.HashMap<>();
+        private int pedalCc = -1;
+
+        LearnWizard(long hitCount, long ccCount) {
+            startHits = hitCount;
+            seenHits = hitCount;
+            seenCcs = ccCount;
+            java.util.Arrays.fill(notes, -1);
+            java.util.Arrays.fill(pedalAt, -1);
+            ignoreUntil = android.os.SystemClock.uptimeMillis() + 300;
+        }
+
+        LearnSteps.Step current() {
+            return LearnSteps.ALL.get(index);
+        }
+
+        boolean done() {
+            return index >= LearnSteps.ALL.size();
+        }
+
+        String promptText() {
+            if (done()) return "";
+            LearnSteps.Step s = current();
+            String head = "Step " + (index + 1) + " of " + LearnSteps.ALL.size() + ": ";
+            if (s.isPedal()) {
+                String seen = ccRange.isEmpty() ? "no CC seen yet" : "seen: " + describeCcRange();
+                return head + s.prompt + "\n(" + seen + ")";
+            }
+            return head + s.prompt;
+        }
+
+        private String describeCcRange() {
+            StringBuilder sb = new StringBuilder();
+            for (java.util.Map.Entry<Integer, int[]> e : ccRange.entrySet()) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append("CC").append(e.getKey()).append(' ').append(e.getValue()[0]).append('-').append(e.getValue()[1]);
+            }
+            return sb.toString();
+        }
+
+        void tick(long[] hit, long[] cc) {
+            if (done()) return;
+            if (current().isPedal()) {
+                if (cc[0] != seenCcs && cc[1] >= 0) {
+                    seenCcs = cc[0];
+                    int[] mm = ccRange.get((int) cc[1]);
+                    if (mm == null) ccRange.put((int) cc[1], new int[] { (int) cc[2], (int) cc[2] });
+                    else {
+                        mm[0] = Math.min(mm[0], (int) cc[2]);
+                        mm[1] = Math.max(mm[1], (int) cc[2]);
+                    }
+                    learnPromptView.setText(promptText());
+                }
+                return;
+            }
+            if (hit[0] == seenHits || hit[1] < 0) return;
+            seenHits = hit[0];
+            if (android.os.SystemClock.uptimeMillis() < ignoreUntil) return; // double hit / bleed
+            notes[index] = (int) hit[1];
+            pedalAt[index] = pedalCc >= 0 ? NativeEngine.ccValue(pedalCc) : -1;
+            advance();
+            afterLearnStep();
+        }
+
+        void next() {
+            if (current().isPedal()) {
+                int best = -1, bestRange = 0;
+                for (java.util.Map.Entry<Integer, int[]> e : ccRange.entrySet()) {
+                    int range = e.getValue()[1] - e.getValue()[0];
+                    if (range > bestRange) {
+                        bestRange = range;
+                        best = e.getKey();
+                    }
+                }
+                pedalCc = best;
+            }
+            advance();
+        }
+
+        void skip() {
+            advance();
+        }
+
+        private void advance() {
+            index++;
+            ignoreUntil = android.os.SystemClock.uptimeMillis() + 700;
+        }
+
+        final class Result {
+            final java.util.TreeMap<Integer, Integer> notes = new java.util.TreeMap<>();
+            final java.util.TreeMap<Integer, int[]> splits = new java.util.TreeMap<>();
+            int pedalCc = -1;
+            boolean invert;
+            String summary;
+        }
+
+        Result build() {
+            Result r = new Result();
+            r.pedalCc = pedalCc;
+            StringBuilder sb = new StringBuilder("Learned MIDI map\n");
+            if (pedalCc >= 0) {
+                int[] mm = ccRange.get(pedalCc);
+                sb.append("Hi-hat pedal: CC").append(pedalCc)
+                        .append(" (range seen ").append(mm[0]).append('-').append(mm[1]).append(")\n");
+            } else {
+                sb.append("Hi-hat pedal: no CC seen (or skipped)\n");
+            }
+            java.util.List<String> warnings = new java.util.ArrayList<>();
+            for (int i = 0; i < notes.length; i++) {
+                LearnSteps.Step s = LearnSteps.ALL.get(i);
+                if (s.isPedal()) continue;
+                sb.append(s.prompt).append(": ");
+                if (notes[i] < 0) {
+                    sb.append("skipped\n");
+                    continue;
+                }
+                sb.append("note ").append(notes[i]);
+                if (pedalAt[i] >= 0) sb.append(" (pedal CC=").append(pedalAt[i]).append(')');
+                sb.append('\n');
+            }
+            // Hi-hat open/closed pairs.
+            java.util.Set<Integer> handled = new java.util.HashSet<>();
+            for (int[] pair : LearnSteps.HH_PAIRS) {
+                int o = notes[pair[0]], c = notes[pair[1]];
+                LearnSteps.Step os = LearnSteps.ALL.get(pair[0]), cs = LearnSteps.ALL.get(pair[1]);
+                if (o >= 0 && c >= 0 && o == c) {
+                    if (pedalCc >= 0) {
+                        r.splits.put(o, new int[] { os.kitNote, cs.kitNote });
+                        handled.add(o);
+                        int ov = pedalAt[pair[0]], cv = pedalAt[pair[1]];
+                        if (ov >= 0 && cv >= 0 && ov > cv) r.invert = true;
+                    } else {
+                        warnings.add("Note " + o + " is sent for both open and closed hi-hat, but no pedal CC "
+                                + "was learned, so it always plays closed.");
+                        r.notes.put(o, cs.kitNote);
+                        handled.add(o);
+                    }
+                }
+            }
+            for (int i = 0; i < notes.length; i++) {
+                int n = notes[i];
+                if (n < 0 || handled.contains(n)) continue;
+                int target = LearnSteps.ALL.get(i).kitNote;
+                Integer prev = r.notes.get(n);
+                if (prev != null && prev != target) {
+                    warnings.add("Note " + n + " was hit for two different zones; it plays "
+                            + GmDrums.label(prev) + ".");
+                    continue;
+                }
+                r.notes.put(n, target);
+            }
+            sb.append("\nResulting map:\n");
+            for (java.util.Map.Entry<Integer, Integer> e : r.notes.entrySet())
+                sb.append("  ").append(e.getKey()).append(" -> ").append(GmDrums.label(e.getValue())).append('\n');
+            for (java.util.Map.Entry<Integer, int[]> e : r.splits.entrySet())
+                sb.append("  ").append(e.getKey()).append(" -> open ").append(e.getValue()[0])
+                        .append(" / closed ").append(e.getValue()[1]).append(" by pedal\n");
+            if (pedalCc >= 0 && (pedalCc != 4 || r.invert))
+                sb.append("  CC").append(pedalCc).append(" -> CC4").append(r.invert ? " (inverted)" : "").append('\n');
+            for (String w : warnings) sb.append("Note: ").append(w).append('\n');
+            r.summary = sb.toString().trim();
+            return r;
+        }
     }
 
     private void loadMappings() {
@@ -565,9 +909,37 @@ public class MainActivity extends Activity {
             } catch (NumberFormatException ignored) {
             }
         }
-        NativeEngine.resetNoteMap();
-        for (int i = 0; i < 128; i++) if (noteMap[i] != i) NativeEngine.setNoteMap(i, noteMap[i]);
+        hhSplits.clear();
+        for (int[] v : parseTriples(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_SPLITS, "")))
+            hhSplits.put(v[0], new int[] { v[1], v[2] });
+        ccMaps.clear();
+        for (int[] v : parseTriples(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_CCMAP, "")))
+            ccMaps.put(v[0], new int[] { v[1], v[2] });
+        pushMappingsToEngine();
         showMappings();
+    }
+
+    private static List<int[]> parseTriples(String saved) {
+        List<int[]> out = new ArrayList<>();
+        for (String item : saved.split(",")) {
+            String[] f = item.split(":");
+            if (f.length != 3) continue;
+            try {
+                int[] v = { Integer.parseInt(f[0]), Integer.parseInt(f[1]), Integer.parseInt(f[2]) };
+                if (v[0] >= 0 && v[0] < 128 && v[1] >= 0 && v[1] < 128 && v[2] >= 0 && v[2] < 128) out.add(v);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+
+    private static String joinTriples(java.util.Map<Integer, int[]> m) {
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<Integer, int[]> e : m.entrySet()) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(e.getKey()).append(':').append(e.getValue()[0]).append(':').append(e.getValue()[1]);
+        }
+        return sb.toString();
     }
 
     private void saveMappings() {
@@ -577,7 +949,11 @@ public class MainActivity extends Activity {
             if (sb.length() > 0) sb.append(',');
             sb.append(i).append(':').append(noteMap[i]);
         }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_MAP, sb.toString()).apply();
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(PREF_MAP, sb.toString())
+                .putString(PREF_SPLITS, joinTriples(hhSplits))
+                .putString(PREF_CCMAP, joinTriples(ccMaps))
+                .apply();
         showMappings();
     }
 
@@ -587,7 +963,16 @@ public class MainActivity extends Activity {
             if (noteMap[i] == i) continue;
             sb.append("pad ").append(i).append(" -> ").append(GmDrums.label(noteMap[i])).append('\n');
         }
-        mappingsView.setText(sb.length() == 0 ? "No mappings: pads play their own note numbers." : sb.toString().trim());
+        for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet())
+            sb.append("pad ").append(e.getKey()).append(" -> ").append(GmDrums.label(e.getValue()[0]))
+                    .append(" when pedal open, ").append(GmDrums.label(e.getValue()[1])).append(" when closed\n");
+        for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
+            sb.append("CC").append(e.getKey()).append(" -> CC").append(e.getValue()[0])
+                    .append(e.getValue()[1] != 0 ? " (inverted)" : "").append('\n');
+        String preset = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_PRESET, null);
+        String head = preset == null ? "" : "Based on: " + preset + "\n";
+        mappingsView.setText(sb.length() == 0 ? head + "No mappings: pads play their own note numbers."
+                : head + sb.toString().trim());
     }
 
     private void showUsbDiagnostics() {

@@ -34,6 +34,21 @@ final class NativeEngine {
 
     static native void resetNoteMap();
 
+    /** Incoming padNote plays openNote or closedNote by hi-hat pedal (CC4) position; -1s remove it. */
+    static native void setHiHatSplit(int padNote, int openNote, int closedNote);
+
+    /** Incoming CC fromCc is passed on as toCc, optionally inverted (127 - value). */
+    static native void setCcMap(int fromCc, int toCc, boolean invert);
+
+    /** Resets CC mapping to identity and removes all hi-hat splits. */
+    static native void resetCcMap();
+
+    /** Last raw value received for this CC, or -1 if none yet. */
+    static native int ccValue(int cc);
+
+    /** {CC message count, last CC number or -1, last CC value}. */
+    static native long[] lastCc();
+
     /** {hit count, last pad note or -1, last velocity}. */
     static native long[] lastHit();
 
