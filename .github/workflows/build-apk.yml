@@ -1,7 +1,11 @@
 name: Build APK
 
 on:
+  # Branches with an open PR are built by the pull_request event. Building on
+  # every push as well ran two identical builds at once, both downloading all
+  # of AGP's dependencies from Maven Central at the same moment.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -18,8 +22,13 @@ jobs:
           java-version: '17'
 
       # Caches Gradle's downloads between runs. Without it every run fetches
-      # all of AGP's dependencies from Maven Central, which rate-limits (429).
+      # all of AGP's dependencies from Maven Central, which rate-limits.
+      # setup-gradle only writes the cache from the default branch unless told
+      # otherwise, and main has no builds yet, so the cache was always empty.
+      # Writing from PR runs lets later runs of the same PR reuse it.
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: Install NDK, CMake and SDK platform
         run: |
@@ -36,8 +45,15 @@ jobs:
       - name: Test the USB audio driver against a simulated device
         run: sh app/src/test/cpp/run.sh
 
+      # Maven Central sometimes refuses a burst of requests from a fresh runner,
+      # which Gradle reports as "Could not find <artifact>". Whatever did
+      # download stays in ~/.gradle, so one retry after a pause usually passes.
       - name: Build release APK
-        run: ./gradlew assembleRelease --no-daemon
+        run: |
+          ./gradlew assembleRelease --no-daemon && exit 0
+          echo "Build failed; retrying once in 60 s in case Maven Central throttled us"
+          sleep 60
+          ./gradlew assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
