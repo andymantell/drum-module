@@ -12,7 +12,7 @@ android {
         // 29 = Android 10, the first version with the native AMidi API.
         minSdk 29
         targetSdk 36
-        versionCode 5
+        versionCode 7
         versionName '0.3.0'
 
         ndk {

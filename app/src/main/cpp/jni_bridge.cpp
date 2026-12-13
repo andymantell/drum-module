@@ -40,6 +40,11 @@ JNIEXPORT void JNICALL JNI_FN(stopAudio)(JNIEnv*, jclass)
     engine().stopAudio();
 }
 
+JNIEXPORT jint JNICALL JNI_FN(currentDeviceId)(JNIEnv*, jclass)
+{
+    return engine().currentDeviceId();
+}
+
 JNIEXPORT void JNICALL JNI_FN(setBufferBursts)(JNIEnv*, jclass, jint bursts)
 {
     engine().setBufferBursts(bursts);
@@ -72,6 +77,11 @@ JNIEXPORT void JNICALL JNI_FN(testHit)(JNIEnv*, jclass, jint note, jint velocity
 JNIEXPORT void JNICALL JNI_FN(setNoteMap)(JNIEnv*, jclass, jint padNote, jint kitNote)
 {
     engine().setNoteMap(padNote, kitNote);
+}
+
+JNIEXPORT void JNICALL JNI_FN(setClickMode)(JNIEnv*, jclass, jboolean on)
+{
+    engine().setClickMode(on);
 }
 
 JNIEXPORT void JNICALL JNI_FN(resetNoteMap)(JNIEnv*, jclass)

@@ -61,6 +61,7 @@ public:
     // one is attached). bufferBursts = how many hardware bursts to buffer.
     bool startAudio(int deviceId, int bufferBursts);
     void stopAudio();
+    int currentDeviceId();
     void setBufferBursts(int bursts);
 
     // Loads an .sfz file. Blocks until sfizz has parsed it and preloaded the
@@ -87,6 +88,9 @@ public:
     int ccValue(int cc) const { return ccIn_[cc & 0x7F].load(std::memory_order_relaxed); }
     void lastHit(int64_t& count, int& note, int& velocity) const;
     void lastCc(int64_t& count, int& cc, int& value) const;
+
+    // Latency test: pads play a short click instead of the kit.
+    void setClickMode(bool on) { clickMode_ = on; }
     void resetStats();
     std::string statsText();
 
@@ -141,6 +145,8 @@ private:
     std::array<std::atomic<int>, 128> ccIn_ {};         // last raw value per incoming CC (-1 = never)
     std::atomic<int> hhPedal_ { 0 };                    // last CC4 value sent to sfizz
     std::atomic<int64_t> ccMessages_ { 0 };
+    std::atomic<bool> clickMode_ { false };
+    std::atomic<bool> pendingClick_ { false };
     std::vector<float> left_, right_;
 
     // Stats written by the audio thread, read by the UI thread.

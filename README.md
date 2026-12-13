@@ -173,7 +173,9 @@ position.
 ### Measuring the real latency
 
 The numbers on screen are estimates. To measure the whole chain, record a stick hit
-on a pad and the app's output at the same time, then compare the two onsets:
+on a pad and the app's output at the same time, then compare the two onsets. Tick
+**Latency click** first: pads then play a 2 ms click instead of the kit, which makes
+the onset easy to find in the waveform (no kit needs to be loaded).
 
 - Put a microphone (or the phone's recorder on a second phone) next to the pad and the
   speaker or headphones, hit the pad, and measure the gap between the stick click and

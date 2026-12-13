@@ -15,6 +15,9 @@ final class NativeEngine {
 
     static native void stopAudio();
 
+    /** Device id the stream is actually playing to, or -1 if stopped. */
+    static native int currentDeviceId();
+
     static native void setBufferBursts(int bursts);
 
     /** Blocking. Returns null on success, otherwise an error message. */
@@ -48,6 +51,8 @@ final class NativeEngine {
 
     /** {CC message count, last CC number or -1, last CC value}. */
     static native long[] lastCc();
+    /** Latency test: pads play a short click instead of the kit. */
+    static native void setClickMode(boolean on);
 
     /** {hit count, last pad note or -1, last velocity}. */
     static native long[] lastHit();

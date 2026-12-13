@@ -185,7 +185,7 @@ public class MainActivity extends Activity {
             String midi = openMidiDevice == null ? "none"
                     : openMidiDevice.getInfo().getProperties().getString(MidiDeviceInfo.PROPERTY_NAME, "?");
             updateLastHit();
-            statsView.setText("Output: " + currentOutputLabel + "\nMIDI in: " + midi + "\n" + NativeEngine.stats());
+            statsView.setText("Output: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + NativeEngine.stats());
             ui.postDelayed(this, 250);
         }
     };
@@ -238,6 +238,16 @@ public class MainActivity extends Activity {
         currentOutput = dev;
         currentOutputLabel = dev == null ? "System default" : dev.getProductName() + " (" + audioTypeName(dev.getType()) + ")";
         status(ok ? "Audio started on " + currentOutputLabel : "Audio failed to start (see logcat tag DrumEngine)");
+    }
+
+    /** Names the device the stream is really on (it falls back to default if unplugged). */
+    private String actualOutputLabel() {
+        int id = NativeEngine.currentDeviceId();
+        if (id < 0) return "stopped";
+        for (AudioDeviceInfo d : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            if (d.getId() == id) return d.getProductName() + " (" + audioTypeName(d.getType()) + ")";
+        }
+        return currentOutputLabel + " (device id " + id + ")";
     }
 
     private static boolean isUsb(AudioDeviceInfo d) {
@@ -552,6 +562,10 @@ public class MainActivity extends Activity {
         testRow.addView(button("Test hit", v -> NativeEngine.testHit(parseNote(), 100)));
         testRow.addView(button("Reset stats", v -> NativeEngine.resetStats()));
         root.addView(testRow);
+        android.widget.CheckBox click = new android.widget.CheckBox(this);
+        click.setText("Latency click: pads play a sharp click instead of the kit");
+        click.setOnCheckedChangeListener((b, on) -> NativeEngine.setClickMode(on));
+        root.addView(click);
 
         statusView = new TextView(this);
         statusView.setPadding(0, pad, 0, pad);

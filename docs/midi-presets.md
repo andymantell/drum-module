@@ -1,0 +1,47 @@
+# Module MIDI presets: sources
+
+Each built-in preset (`MidiPresets.java`) translates a drum module's factory-default
+MIDI notes to the General MIDI drum notes most SFZ kits use. Module notes come only
+from the manufacturer's own documentation. Modules without a published map are left
+out; use **Learn my module** in the app for those.
+
+| Preset | Source |
+|---|---|
+| Roland TD-07 | Roland support, "TD-07: Default MIDI Note Map" https://support.roland.com/hc/en-us/articles/24553430488091 |
+| Roland TD-17 | Roland support, "TD-17KV2: Default MIDI Note Map" https://support.roland.com/hc/en-us/articles/39437297510683 |
+| Roland TD-25 | Roland support, "TD-25: Default MIDI Note Number Map" https://support.roland.com/hc/en-us/articles/115000201706 (no closed-edge note listed) |
+| Roland TD-27 | Roland support, "TD-27: Default MIDI Note Map" https://support.roland.com/hc/en-us/articles/4407474950811 |
+| Roland V71 | Roland support, "V71: Default MIDI Note Map" https://support.roland.com/hc/en-us/articles/34415345433627 |
+| Alesis Nitro / Nitro Max / Nitro Ultimate | Nitro Drum Module User Guide v1.2 (alesis.com), Nitro Ultimate Drum Module User Guide v1.1 §5.2 (cdn.inmusicbrands.com), Nitro Max Kit User Guide §5.2 |
+| Alesis Nitro Ultimate XL | Nitro Ultimate XL Drum Module User Guide v1.0 §5.2 https://cdn.inmusicbrands.com/alesis/nitro-ultimate-xl/Nitro_Ultimate_XL_Drum_Module_-_User_Guide_-_v1.0.pdf |
+| EFNOTE 3 / 5 / 7 | EFNOTE 3/5/7 User Guide, "About the MIDI messages" p.12 https://fullcompass.com/common/files/86060-EFNOTE357UserGuide.pdf |
+| Yamaha DTX402 / 432 / 452 | DTX402K/432K/452K MIDI Reference p.1 https://usa.yamaha.com/files/download/other_assets/8/1181128/dtx402k_432k_452k_en_rm_a0.pdf |
+
+## Not included, and why
+
+- **ATV xD3 (EXS-1 Mk2/2 Mk2/3/3CY/5)**: ATV publishes no MIDI note list. Checked the EXS-5,
+  EXS-3, EXS-3CY and EXS-1/2 Mk2 user's manuals (EN, JA, KO), the xD3 firmware 1.3 and 1.42
+  release notes, and ATV's Japanese support page. The manuals only give MIDI channel settings.
+- **ATV aD5**: the aD5 Reference Guide says note numbers are user-set per zone but lists no defaults.
+- **Roland TD-02**: Roland's note-map article needs a Roland Backstage login.
+- **Yamaha DTX-PRO / DTX6 / DTX8**: the DTX-PRO Data List v2.00 has no default note table.
+- **Alesis Strike**: the module guide lists no default notes (it does document the
+  "HiHat: Note+CC#4" option).
+
+## Mapping policy
+
+- Zones that already are a GM drum note keep it (36, 38, 40 rim shot, 37 cross-stick,
+  toms, 42/44/46, 49/57, 51, 53).
+- Tom rims play the tom's head note (GM has no tom rims; 39/47/50/58 are other GM sounds).
+- Cymbal edges and cups play the cymbal's bow note; hi-hat edges play the open/closed bow note.
+- Sounds with no GM equivalent are marked "our choice" in the app: hi-hat half-open and
+  foot splash play Open Hi-Hat (46); EFNOTE crash 3 plays Crash 2 (57).
+- Hi-hat pedal: CC4, 0 = open, 127 = closed, passed straight to the kit.
+
+## Learn my module
+
+The wizard records the hi-hat pedal CC (and its direction), then the note each zone
+actually sends. If the module sends the same note for open and closed hi-hat, the
+engine picks Open (46) or Closed (42) Hi-Hat from the pedal position (closed at
+CC4 >= 64). A pedal CC other than 4, or one running closed-to-open, is remapped to CC4
+running open-to-closed.
