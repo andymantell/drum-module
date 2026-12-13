@@ -69,6 +69,28 @@ JNIEXPORT void JNICALL JNI_FN(testHit)(JNIEnv*, jclass, jint note, jint velocity
     engine().testHit(note, velocity);
 }
 
+JNIEXPORT void JNICALL JNI_FN(setNoteMap)(JNIEnv*, jclass, jint padNote, jint kitNote)
+{
+    engine().setNoteMap(padNote, kitNote);
+}
+
+JNIEXPORT void JNICALL JNI_FN(resetNoteMap)(JNIEnv*, jclass)
+{
+    engine().resetNoteMap();
+}
+
+// Returns {hit count, last pad note (-1 if none), last velocity}.
+JNIEXPORT jlongArray JNICALL JNI_FN(lastHit)(JNIEnv* env, jclass)
+{
+    int64_t count = 0;
+    int note = -1, vel = 0;
+    engine().lastHit(count, note, vel);
+    jlong vals[3] = { count, note, vel };
+    jlongArray arr = env->NewLongArray(3);
+    env->SetLongArrayRegion(arr, 0, 3, vals);
+    return arr;
+}
+
 JNIEXPORT void JNICALL JNI_FN(resetStats)(JNIEnv*, jclass)
 {
     engine().resetStats();

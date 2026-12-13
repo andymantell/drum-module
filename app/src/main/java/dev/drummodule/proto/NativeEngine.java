@@ -29,5 +29,13 @@ final class NativeEngine {
 
     static native void resetStats();
 
+    /** Incoming pad note padNote will play kit note kitNote. */
+    static native void setNoteMap(int padNote, int kitNote);
+
+    static native void resetNoteMap();
+
+    /** {hit count, last pad note or -1, last velocity}. */
+    static native long[] lastHit();
+
     static native String stats();
 }

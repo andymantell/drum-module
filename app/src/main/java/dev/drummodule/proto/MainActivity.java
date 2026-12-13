@@ -57,7 +57,12 @@ public class MainActivity extends Activity {
 
     private Spinner audioSpinner, burstSpinner, midiSpinner, kitSpinner;
     private EditText noteField;
-    private TextView statusView, statsView, diagView;
+    private TextView statusView, statsView, diagView, lastHitView, mappingsView;
+    private Spinner kitNoteSpinner;
+    private long lastHitCount = -1;
+    private int lastPadNote = -1;
+    private final int[] noteMap = new int[128];
+    private static final String PREF_MAP = "noteMap";
 
     private final List<AudioDeviceInfo> audioDevices = new ArrayList<>();
     private final List<MidiPortChoice> midiChoices = new ArrayList<>();
@@ -138,6 +143,7 @@ public class MainActivity extends Activity {
         refreshAudioDevices();
         refreshMidiDevices();
         refreshKits();
+        loadMappings();
 
         startAudio();
         if (!midiChoices.isEmpty()) connectMidi();
@@ -167,6 +173,7 @@ public class MainActivity extends Activity {
         public void run() {
             String midi = openMidiDevice == null ? "none"
                     : openMidiDevice.getInfo().getProperties().getString(MidiDeviceInfo.PROPERTY_NAME, "?");
+            updateLastHit();
             statsView.setText("Output: " + currentOutputLabel + "\nMIDI in: " + midi + "\n" + NativeEngine.stats());
             ui.postDelayed(this, 250);
         }
@@ -447,6 +454,28 @@ public class MainActivity extends Activity {
         kitHint.setTextSize(12);
         root.addView(kitHint);
 
+        root.addView(header("Pad mapping"));
+        TextView mapHint = new TextView(this);
+        mapHint.setText("Hit a pad, pick the kit sound it should play, then tap Map.");
+        mapHint.setTextSize(12);
+        root.addView(mapHint);
+        lastHitView = new TextView(this);
+        lastHitView.setText("Last pad hit: none yet");
+        root.addView(lastHitView);
+        kitNoteSpinner = new Spinner(this);
+        List<String> noteLabels = new ArrayList<>();
+        for (int n = 0; n < 128; n++) noteLabels.add(GmDrums.label(n));
+        kitNoteSpinner.setAdapter(adapter(noteLabels));
+        root.addView(kitNoteSpinner);
+        LinearLayout mapRow = row();
+        mapRow.addView(button("Map", v -> mapLastHit()));
+        mapRow.addView(button("Preview", v -> NativeEngine.testHit(kitNoteSpinner.getSelectedItemPosition(), 100)));
+        mapRow.addView(button("Clear all", v -> clearMappings()));
+        root.addView(mapRow);
+        mappingsView = new TextView(this);
+        mappingsView.setTextSize(12);
+        root.addView(mappingsView);
+
         root.addView(header("Test"));
         LinearLayout testRow = row();
         TextView noteLabel = new TextView(this);
@@ -491,6 +520,74 @@ public class MainActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(scroll);
+    }
+
+    // ------------------------------------------------------------------ pad mapping
+
+    private void updateLastHit() {
+        long[] hit = NativeEngine.lastHit();
+        if (hit[0] == lastHitCount || hit[1] < 0) return;
+        lastHitCount = hit[0];
+        lastPadNote = (int) hit[1];
+        lastHitView.setText("Last pad hit: note " + lastPadNote + " (vel " + hit[2] + ") plays "
+                + GmDrums.label(noteMap[lastPadNote]));
+        kitNoteSpinner.setSelection(noteMap[lastPadNote]);
+    }
+
+    private void mapLastHit() {
+        if (lastPadNote < 0) {
+            status("Hit a pad first");
+            return;
+        }
+        int kitNote = kitNoteSpinner.getSelectedItemPosition();
+        noteMap[lastPadNote] = kitNote;
+        NativeEngine.setNoteMap(lastPadNote, kitNote);
+        saveMappings();
+        lastHitView.setText("Last pad hit: note " + lastPadNote + " plays " + GmDrums.label(kitNote));
+        status("Pad note " + lastPadNote + " now plays " + GmDrums.label(kitNote));
+    }
+
+    private void clearMappings() {
+        for (int i = 0; i < 128; i++) noteMap[i] = i;
+        NativeEngine.resetNoteMap();
+        saveMappings();
+    }
+
+    private void loadMappings() {
+        for (int i = 0; i < 128; i++) noteMap[i] = i;
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_MAP, "");
+        for (String pair : saved.split(",")) {
+            String[] ft = pair.split(":");
+            if (ft.length != 2) continue;
+            try {
+                int from = Integer.parseInt(ft[0]), to = Integer.parseInt(ft[1]);
+                if (from >= 0 && from < 128 && to >= 0 && to < 128) noteMap[from] = to;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        NativeEngine.resetNoteMap();
+        for (int i = 0; i < 128; i++) if (noteMap[i] != i) NativeEngine.setNoteMap(i, noteMap[i]);
+        showMappings();
+    }
+
+    private void saveMappings() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 128; i++) {
+            if (noteMap[i] == i) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(i).append(':').append(noteMap[i]);
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_MAP, sb.toString()).apply();
+        showMappings();
+    }
+
+    private void showMappings() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 128; i++) {
+            if (noteMap[i] == i) continue;
+            sb.append("pad ").append(i).append(" -> ").append(GmDrums.label(noteMap[i])).append('\n');
+        }
+        mappingsView.setText(sb.length() == 0 ? "No mappings: pads play their own note numbers." : sb.toString().trim());
     }
 
     private void showUsbDiagnostics() {

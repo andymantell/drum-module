@@ -72,6 +72,11 @@ public:
     void closeMidi();
 
     void testHit(int note, int velocity);
+
+    // Pad mapping: incoming note padNote plays kit note kitNote.
+    void setNoteMap(int padNote, int kitNote);
+    void resetNoteMap();
+    void lastHit(int64_t& count, int& note, int& velocity) const;
     void resetStats();
     std::string statsText();
 
@@ -84,6 +89,7 @@ private:
     bool openStreamLocked();
     void pollMidi(int64_t nowNs);
     void handleMidi(const MidiMessage& m);
+    int mapNote(int note) const { return noteMap_[note & 0x7F].load(std::memory_order_relaxed); }
 
     static constexpr int kMaxBlock = 1024;
 
@@ -108,6 +114,7 @@ private:
     MidiParser parser_;
 
     TestHitQueue testHits_;
+    std::array<std::atomic<uint8_t>, 128> noteMap_ {};
     std::vector<float> left_, right_;
 
     // Stats written by the audio thread, read by the UI thread.

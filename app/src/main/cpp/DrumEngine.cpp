@@ -42,6 +42,7 @@ DrumEngine::DrumEngine()
     synth_.setSamplesPerBlock(kMaxBlock);
     synth_.setSampleRate(48000.0f);
     synth_.setNumVoices(64);
+    resetNoteMap();
 }
 
 DrumEngine::~DrumEngine()
@@ -168,10 +169,9 @@ oboe::DataCallbackResult DrumEngine::onAudioReady(oboe::AudioStream* stream, voi
     if (synthReady) {
         pollMidi(startNs);
         testHits_.drain([&](const TestHitQueue::Item& it) {
+            // Test hits play the kit note directly (no pad mapping) and don't
+            // count as a pad hit, so they don't disturb "map last hit".
             synth_.noteOn(0, it.note, it.velocity);
-            lastNote_ = it.note;
-            lastVelocity_ = it.velocity;
-            notesOn_++;
         });
     } else {
         // Kit is loading: drain MIDI so stale hits don't fire afterwards.
@@ -256,24 +256,24 @@ void DrumEngine::handleMidi(const MidiMessage& m)
     switch (type) {
     case 0x90:
         if (m.data2 > 0) {
-            synth_.noteOn(0, m.data1, m.data2);
+            synth_.noteOn(0, mapNote(m.data1), m.data2);
             lastNote_ = m.data1;
             lastVelocity_ = m.data2;
             notesOn_++;
         } else {
-            synth_.noteOff(0, m.data1, 0);
+            synth_.noteOff(0, mapNote(m.data1), 0);
         }
         break;
     case 0x80:
-        synth_.noteOff(0, m.data1, m.data2);
+        synth_.noteOff(0, mapNote(m.data1), m.data2);
         break;
     case 0xB0: // e.g. CC4 hi-hat pedal position
         synth_.cc(0, m.data1, m.data2);
         lastCc_ = m.data1;
         lastCcValue_ = m.data2;
         break;
-    case 0xA0:
-        synth_.polyAftertouch(0, m.data1, m.data2);
+    case 0xA0: // cymbal choke on many modules
+        synth_.polyAftertouch(0, mapNote(m.data1), m.data2);
         break;
     case 0xC0:
         synth_.programChange(0, m.data1);
@@ -351,6 +351,25 @@ void DrumEngine::closeMidi()
 // UI helpers
 // ---------------------------------------------------------------------------
 
+void DrumEngine::setNoteMap(int padNote, int kitNote)
+{
+    if (padNote >= 0 && padNote < 128)
+        noteMap_[padNote].store(uint8_t(kitNote & 0x7F), std::memory_order_relaxed);
+}
+
+void DrumEngine::resetNoteMap()
+{
+    for (int i = 0; i < 128; ++i)
+        noteMap_[i].store(uint8_t(i), std::memory_order_relaxed);
+}
+
+void DrumEngine::lastHit(int64_t& count, int& note, int& velocity) const
+{
+    count = notesOn_.load();
+    note = lastNote_.load();
+    velocity = lastVelocity_.load();
+}
+
 void DrumEngine::testHit(int note, int velocity)
 {
     testHits_.push(uint8_t(note & 0x7F), uint8_t(std::clamp(velocity, 1, 127)), monotonicNs());
@@ -423,9 +442,10 @@ std::string DrumEngine::statsText()
         std::lock_guard<std::mutex> lock(midiMutex_);
         s += midiPort_ ? "MIDI: port open\n" : "MIDI: not connected\n";
     }
-    snprintf(line, sizeof(line), "MIDI msgs %lld, notes %lld, last note %d vel %d ch %d",
+    const int ln = lastNote_.load();
+    snprintf(line, sizeof(line), "MIDI msgs %lld, notes %lld, last pad note %d -> kit %d, vel %d ch %d",
              static_cast<long long>(midiMessages_.load()), static_cast<long long>(notesOn_.load()),
-             lastNote_.load(), lastVelocity_.load(), lastChannel_.load());
+             ln, ln >= 0 ? mapNote(ln) : -1, lastVelocity_.load(), lastChannel_.load());
     s += line;
     if (lastCc_.load() >= 0) {
         snprintf(line, sizeof(line), ", last CC%d=%d", lastCc_.load(), lastCcValue_.load());

@@ -148,6 +148,15 @@ Unzip the kit on the phone or your computer so it is a normal folder containing 
 5. Tap **Test hit** to check the audio path without MIDI (note 38 is a GM snare), then
    play the pads.
 
+### Pad mapping
+
+The xD3's note numbers won't necessarily match the kit's. To fix a pad, hit it, pick
+the kit sound it should play in the **Pad mapping** list (labelled with General MIDI
+drum names), tap **Preview** to check, then **Map**. Mappings are saved and apply to
+incoming notes, note-offs and poly aftertouch (cymbal chokes). Hi-hat open and closed
+usually arrive as different note numbers, so map each one while the pedal is in that
+position.
+
 ### The debug panel
 
 | Line | Meaning |
@@ -193,8 +202,7 @@ on a pad and the app's output at the same time, then compare the two onsets:
   one buffer (about 2 to 4 ms with typical settings).
 - Only the first two output channels (UMC1820 outputs 1 and 2) are used.
 - One MIDI input at a time; all MIDI channels are passed to sfizz.
-- No pad-to-note remapping yet: the kit's `.sfz` key mapping must match what the xD3
-  sends, or you edit the `.sfz`.
+- One pad mapping for all kits (it is not saved per kit yet).
 - arm64 only (add `x86_64` to `abiFilters` in `app/build.gradle` for the emulator).
 - The APK is signed with a public throwaway key. Fine for sideloading, not for
   distribution.
