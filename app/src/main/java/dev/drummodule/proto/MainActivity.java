@@ -3,6 +3,7 @@ package dev.drummodule.proto;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
@@ -18,6 +19,7 @@ import android.os.Looper;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -49,6 +51,9 @@ public class MainActivity extends Activity {
     private AudioManager audioManager;
     private MidiManager midiManager;
     private MidiDevice openMidiDevice;
+    private AudioDeviceInfo currentOutput;
+    private String currentOutputLabel = "none";
+    private boolean audioStartedOnce;
 
     private Spinner audioSpinner, burstSpinner, midiSpinner, kitSpinner;
     private EditText noteField;
@@ -88,7 +93,11 @@ public class MainActivity extends Activity {
         audioManager.registerAudioDeviceCallback(new AudioDeviceCallback() {
             @Override
             public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
-                refreshAudioDevices();
+                boolean usbAdded = false;
+                for (AudioDeviceInfo d : added) usbAdded |= isUsb(d);
+                refreshAudioDevices(usbAdded);
+                // When a USB interface is plugged in after launch, move to it.
+                if (usbAdded && audioStartedOnce && !isUsb(currentOutput)) startAudio();
             }
 
             @Override
@@ -102,7 +111,10 @@ public class MainActivity extends Activity {
                 @Override
                 public void onDeviceAdded(MidiDeviceInfo info) {
                     refreshMidiDevices();
-                    if (openMidiDevice == null) connectMidi();
+                    if (openMidiDevice == null
+                            || (info.getType() == MidiDeviceInfo.TYPE_USB && !isUsbMidiOpen())) {
+                        connectMidi();
+                    }
                 }
 
                 @Override
@@ -153,7 +165,9 @@ public class MainActivity extends Activity {
     private final Runnable statsTick = new Runnable() {
         @Override
         public void run() {
-            statsView.setText(NativeEngine.stats());
+            String midi = openMidiDevice == null ? "none"
+                    : openMidiDevice.getInfo().getProperties().getString(MidiDeviceInfo.PROPERTY_NAME, "?");
+            statsView.setText("Output: " + currentOutputLabel + "\nMIDI in: " + midi + "\n" + NativeEngine.stats());
             ui.postDelayed(this, 250);
         }
     };
@@ -161,6 +175,13 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ audio
 
     private void refreshAudioDevices() {
+        refreshAudioDevices(false);
+    }
+
+    /** Rebuilds the output list. Keeps the current pick unless preferUsb or it has gone. */
+    private void refreshAudioDevices(boolean preferUsb) {
+        int pos = audioSpinner.getSelectedItemPosition();
+        int prevId = pos > 0 && pos < audioDevices.size() ? audioDevices.get(pos).getId() : -1;
         audioDevices.clear();
         List<String> labels = new ArrayList<>();
         labels.add("System default");
@@ -169,7 +190,6 @@ public class MainActivity extends Activity {
             audioDevices.add(d);
             labels.add(d.getProductName() + " (" + audioTypeName(d.getType()) + ", id " + d.getId() + ")");
         }
-        int prev = audioSpinner.getSelectedItemPosition();
         audioSpinner.setAdapter(adapter(labels));
         // Prefer a USB device when one is present.
         int pick = 0;
@@ -180,7 +200,15 @@ public class MainActivity extends Activity {
                 break;
             }
         }
-        audioSpinner.setSelection(prev > 0 && prev < labels.size() ? prev : pick);
+        if (!preferUsb && prevId != -1) {
+            for (int i = 1; i < audioDevices.size(); i++) {
+                if (audioDevices.get(i).getId() == prevId) {
+                    pick = i;
+                    break;
+                }
+            }
+        }
+        audioSpinner.setSelection(pick);
     }
 
     private void startAudio() {
@@ -188,7 +216,15 @@ public class MainActivity extends Activity {
         AudioDeviceInfo dev = pos > 0 && pos < audioDevices.size() ? audioDevices.get(pos) : null;
         int bursts = burstSpinner.getSelectedItemPosition() + 1;
         boolean ok = NativeEngine.startAudio(dev == null ? 0 : dev.getId(), bursts);
-        status(ok ? "Audio started" : "Audio failed to start (see logcat tag DrumEngine)");
+        audioStartedOnce = true;
+        currentOutput = dev;
+        currentOutputLabel = dev == null ? "System default" : dev.getProductName() + " (" + audioTypeName(dev.getType()) + ")";
+        status(ok ? "Audio started on " + currentOutputLabel : "Audio failed to start (see logcat tag DrumEngine)");
+    }
+
+    private static boolean isUsb(AudioDeviceInfo d) {
+        return d != null && (d.getType() == AudioDeviceInfo.TYPE_USB_DEVICE
+                || d.getType() == AudioDeviceInfo.TYPE_USB_HEADSET);
     }
 
     private static String audioTypeName(int type) {
@@ -219,6 +255,7 @@ public class MainActivity extends Activity {
             }
             for (MidiDeviceInfo info : infos) {
                 String name = info.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME, "MIDI device");
+                name += " [" + midiTypeName(info.getType()) + "]";
                 for (MidiDeviceInfo.PortInfo p : info.getPorts()) {
                     // TYPE_OUTPUT = data coming out of the device, i.e. into this app.
                     if (p.getType() != MidiDeviceInfo.PortInfo.TYPE_OUTPUT) continue;
@@ -232,6 +269,13 @@ public class MainActivity extends Activity {
         for (MidiPortChoice c : midiChoices) labels.add(c.label);
         if (labels.isEmpty()) labels.add("(no MIDI devices with an output port)");
         midiSpinner.setAdapter(adapter(labels));
+        // Default to a USB device (e.g. the audio interface) over virtual ones.
+        for (int i = 0; i < midiChoices.size(); i++) {
+            if (midiChoices.get(i).info.getType() == MidiDeviceInfo.TYPE_USB) {
+                midiSpinner.setSelection(i);
+                break;
+            }
+        }
     }
 
     private void connectMidi() {
@@ -252,6 +296,19 @@ public class MainActivity extends Activity {
             boolean ok = NativeEngine.openMidi(device, choice.port);
             status(ok ? "MIDI connected: " + choice.label : "Failed to open MIDI port");
         }, ui);
+    }
+
+    private static String midiTypeName(int type) {
+        switch (type) {
+            case MidiDeviceInfo.TYPE_USB: return "USB";
+            case MidiDeviceInfo.TYPE_VIRTUAL: return "virtual/app";
+            case MidiDeviceInfo.TYPE_BLUETOOTH: return "Bluetooth";
+            default: return "type " + type;
+        }
+    }
+
+    private boolean isUsbMidiOpen() {
+        return openMidiDevice != null && openMidiDevice.getInfo().getType() == MidiDeviceInfo.TYPE_USB;
     }
 
     private void disconnectMidi() {
@@ -343,6 +400,12 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(pad, pad, pad, pad);
 
+        TextView title = new TextView(this);
+        title.setText(R.string.app_name);
+        title.setTextSize(22);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(title);
+
         root.addView(header("Audio output"));
         audioSpinner = new Spinner(this);
         root.addView(audioSpinner);
@@ -411,6 +474,14 @@ public class MainActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
+        // targetSdk 35+ draws edge-to-edge, so keep content clear of the status
+        // bar, navigation bar and camera cutout ourselves.
+        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsets.CONSUMED;
+        });
         setContentView(scroll);
     }
 
