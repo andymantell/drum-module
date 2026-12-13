@@ -25,28 +25,40 @@ import android.os.Looper;
 import android.os.Process;
 
 /**
- * Captures what other apps play (YouTube etc.) with Android's playback capture
- * API and feeds it to the native engine, which mixes it into the drum output.
+ * Foreground service that keeps the drum engine running while another app
+ * (YouTube) is in front: without it Android (and ColorOS in particular) may
+ * freeze or kill a backgrounded app, taking MIDI, the kit and the direct USB
+ * driver with it. The engine itself lives in native code in this process; the
+ * service just keeps the process in the foreground-service state.
  *
- * Android only allows playback capture inside a foreground service of type
- * mediaProjection, started after the user accepted the screen-capture prompt
- * (Android 14+ enforces that order), so this is a service rather than part of
- * the activity. State is published through static fields the UI polls.
+ * It also runs play-along capture: other apps' playback (AudioPlaybackCapture)
+ * fed to the native engine, which mixes it into the drum output. Android only
+ * allows that from a foreground service of type mediaProjection, entered after
+ * the user accepted the screen-capture prompt (Android 14+ enforces that
+ * order), so the service's types are raised when capture starts and lowered
+ * again when it stops. State is published through static fields the UI polls.
  */
-public final class PlaybackCaptureService extends Service {
+public final class DrumService extends Service {
     static final String EXTRA_RESULT_CODE = "resultCode";
     static final String EXTRA_RESULT_DATA = "resultData";
     static final String EXTRA_MUTE_SPEAKER = "muteSpeaker";
-    static final String ACTION_STOP = "dev.drummodule.proto.STOP_CAPTURE";
+    static final String ACTION_KEEP_ALIVE = "dev.drummodule.proto.KEEP_ALIVE";
+    static final String ACTION_START_CAPTURE = "dev.drummodule.proto.START_CAPTURE";
+    static final String ACTION_STOP_CAPTURE = "dev.drummodule.proto.STOP_CAPTURE";
+    static final String ACTION_QUIT = "dev.drummodule.proto.QUIT";
 
     static final int SAMPLE_RATE = 48000;
     private static final int CHUNK_FRAMES = 480; // 10 ms per read
-    private static final String CHANNEL_ID = "playalong";
+    private static final String CHANNEL_ID = "engine";
     private static final int NOTIFICATION_ID = 1;
 
     /** Read by the UI. */
-    static volatile boolean running;
+    static volatile boolean running;          // capture running
+    static volatile boolean serviceRunning;   // engine kept alive in the background
     static volatile String status = "Off";
+    static volatile String serviceStatus = "Not started";
+    /** Set by MainActivity: called on the main thread when the user picks Quit in the notification. */
+    static volatile Runnable onQuit;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private MediaProjection projection;
@@ -56,6 +68,10 @@ public final class PlaybackCaptureService extends Service {
     private int savedMusicVolume = -1;
     private String fgsTypes = "";
 
+    static Intent intent(Context c, String action) {
+        return new Intent(c, DrumService.class).setAction(action);
+    }
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -63,23 +79,45 @@ public final class PlaybackCaptureService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null || ACTION_STOP.equals(intent.getAction())) {
+        String action = intent == null ? ACTION_KEEP_ALIVE : intent.getAction();
+        if (ACTION_QUIT.equals(action)) {
+            Runnable q = onQuit;
+            if (q != null) q.run();
+            stopCapture();
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (running) return START_NOT_STICKY;
-
-        // Must be foreground (type mediaProjection) before getMediaProjection().
-        try {
-            startForegroundCompat();
-        } catch (RuntimeException e) {
-            fail("Could not start the capture service: " + e);
+        if (ACTION_STOP_CAPTURE.equals(action)) {
+            stopCapture();
+            goForeground(false);
             return START_NOT_STICKY;
         }
-
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            fail("Needs the recording permission");
+        if (ACTION_START_CAPTURE.equals(action)) {
+            startCapture(intent);
             return START_NOT_STICKY;
+        }
+        goForeground(false);
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        stopCapture();
+        serviceRunning = false;
+        serviceStatus = "Stopped";
+        super.onDestroy();
+    }
+
+    private void startCapture(Intent intent) {
+        if (running) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            status = "Needs the recording permission";
+            return;
+        }
+        // Must be foreground with type mediaProjection before getMediaProjection().
+        if (!goForeground(true)) {
+            status = "Could not start capture: " + serviceStatus;
+            return;
         }
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
         Intent data = resultData(intent);
@@ -87,44 +125,50 @@ public final class PlaybackCaptureService extends Service {
         try {
             projection = mpm.getMediaProjection(resultCode, data);
         } catch (RuntimeException e) {
-            fail("Android refused the capture permission: " + e.getMessage());
-            return START_NOT_STICKY;
+            failCapture("Android refused the capture permission: " + e.getMessage());
+            return;
         }
         if (projection == null) {
-            fail("Android refused the capture permission");
-            return START_NOT_STICKY;
+            failCapture("Android refused the capture permission");
+            return;
         }
         projection.registerCallback(new MediaProjection.Callback() {
             @Override
             public void onStop() {
                 // The user stopped sharing from the status bar, or another app
                 // started a capture.
+                if (!running) return;
+                stopCapture();
                 status = "Stopped by Android (capture ended from outside the app)";
-                main.post(PlaybackCaptureService.this::stopSelf);
+                goForeground(false);
             }
         }, main);
 
         String error = startRecording();
         if (error != null) {
-            fail(error);
-            return START_NOT_STICKY;
+            failCapture(error);
+            return;
         }
         if (intent.getBooleanExtra(EXTRA_MUTE_SPEAKER, false)) muteMusic();
         running = true;
-        return START_NOT_STICKY;
     }
 
-    @Override
-    public void onDestroy() {
+    private void failCapture(String message) {
+        stopCapture();
+        status = message;
+        goForeground(false);
+    }
+
+    private void stopCapture() {
         stopRecording();
         restoreMusic();
         if (projection != null) {
-            projection.stop();
+            MediaProjection p = projection;
             projection = null;
+            p.stop();
         }
+        if (running) status = "Off";
         running = false;
-        if (status.startsWith("Capturing")) status = "Off";
-        super.onDestroy();
     }
 
     @SuppressWarnings("deprecation")
@@ -132,41 +176,61 @@ public final class PlaybackCaptureService extends Service {
         return intent.getParcelableExtra(EXTRA_RESULT_DATA); // typed overload is API 33+
     }
 
-    private void fail(String message) {
-        status = message;
-        stopSelf();
-    }
-
-    private void startForegroundCompat() {
+    /**
+     * Enters (or updates) the foreground state. Always mediaPlayback (keeps the
+     * engine alive with another app in front); while capturing also
+     * mediaProjection and microphone. Returns false if Android refused.
+     */
+    private boolean goForeground(boolean capture) {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "Play-along capture",
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "Drum engine",
                 NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent stop = PendingIntent.getService(this, 1,
-                new Intent(this, PlaybackCaptureService.class).setAction(ACTION_STOP),
-                PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, CHANNEL_ID)
+        Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle("Mixing other apps' audio into the drums")
-                .setContentText("Play-along capture is on")
+                .setContentTitle(capture ? "Drums running, play-along capture on" : "Drums running")
+                .setContentText("Keeps the kit, MIDI and USB audio going while other apps are in front")
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
-                .setOngoing(true)
-                .build();
-        // Microphone type too: playback capture is checked like recording, and
-        // without it Android may silence the capture once YouTube is in front.
-        // It needs RECORD_AUDIO granted, so fall back to mediaProjection alone.
-        try {
-            if (Build.VERSION.SDK_INT < 30) throw new SecurityException("microphone type needs Android 11");
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                    | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-            fgsTypes = "mediaProjection + microphone";
-        } catch (SecurityException e) {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-            fgsTypes = "mediaProjection only (" + e.getMessage() + ")";
+                .setOngoing(true);
+        if (capture) {
+            b.addAction(new Notification.Action.Builder(null, "Stop play-along",
+                    PendingIntent.getService(this, 1, intent(this, ACTION_STOP_CAPTURE),
+                            PendingIntent.FLAG_IMMUTABLE)).build());
         }
+        b.addAction(new Notification.Action.Builder(null, "Quit",
+                PendingIntent.getService(this, 2, intent(this, ACTION_QUIT), PendingIntent.FLAG_IMMUTABLE)).build());
+        Notification n = b.build();
+
+        int base = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+        try {
+            if (!capture) {
+                startForeground(NOTIFICATION_ID, n, base);
+                fgsTypes = "mediaPlayback";
+            } else {
+                // Microphone type too: playback capture is checked like
+                // recording, and without it Android may silence the capture
+                // once YouTube is in front. It needs RECORD_AUDIO granted, so
+                // fall back to mediaProjection alone.
+                try {
+                    if (Build.VERSION.SDK_INT < 30) throw new SecurityException("microphone type needs Android 11");
+                    startForeground(NOTIFICATION_ID, n, base
+                            | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                            | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                    fgsTypes = "mediaPlayback + mediaProjection + microphone";
+                } catch (SecurityException e) {
+                    startForeground(NOTIFICATION_ID, n, base | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+                    fgsTypes = "mediaPlayback + mediaProjection (no microphone type: " + e.getMessage() + ")";
+                }
+            }
+        } catch (RuntimeException e) {
+            serviceStatus = "Android refused the foreground service: " + e;
+            return false;
+        }
+        serviceRunning = true;
+        serviceStatus = "Running in the background allowed (" + fgsTypes + ")";
+        return true;
     }
 
     /** Returns null on success, otherwise an error message. */
@@ -209,7 +273,7 @@ public final class PlaybackCaptureService extends Service {
         final int rate = record.getSampleRate();
         final boolean f = isFloat;
         final AudioRecord rec = record;
-        status = "Capturing at " + rate + " Hz (" + (f ? "float" : "16-bit") + "), service: " + fgsTypes;
+        status = "Capturing at " + rate + " Hz (" + (f ? "float" : "16-bit") + ")";
         NativeEngine.setCaptureActive(true, rate);
         stopThread = false;
         thread = new Thread(() -> readLoop(rec, f), "playalong-capture");
@@ -299,7 +363,4 @@ public final class PlaybackCaptureService extends Service {
         savedMusicVolume = -1;
     }
 
-    static Intent stopIntent(Context c) {
-        return new Intent(c, PlaybackCaptureService.class).setAction(ACTION_STOP);
-    }
 }
