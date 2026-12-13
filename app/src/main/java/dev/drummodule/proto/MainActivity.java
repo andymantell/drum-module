@@ -155,6 +155,9 @@ public class MainActivity extends Activity {
         refreshMidiDevices();
         refreshKits();
         loadMappings();
+        // First run of a build with presets: start from the xD3 preset (Andy's kit).
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).contains(PREF_PRESET)) applyPreset(MidiPresets.DEFAULT);
+        presetSpinner.setSelection(MidiPresets.ALL.indexOf(currentPresetOrDefault()));
 
         startAudio();
         if (!midiChoices.isEmpty()) connectMidi();
@@ -659,6 +662,12 @@ public class MainActivity extends Activity {
             sb.append('\n');
         }
         presetInfoView.setText(sb.toString().trim());
+    }
+
+    private MidiPresets.Preset currentPresetOrDefault() {
+        String name = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_PRESET, null);
+        for (MidiPresets.Preset p : MidiPresets.ALL) if (p.name.equals(name)) return p;
+        return MidiPresets.DEFAULT;
     }
 
     private void applyPreset(MidiPresets.Preset p) {
