@@ -43,6 +43,9 @@ DrumEngine::DrumEngine()
     synth_.setSampleRate(48000.0f);
     synth_.setNumVoices(64);
     resetNoteMap();
+    resetCcMap();
+    for (auto& v : ccIn_)
+        v.store(-1, std::memory_order_relaxed);
 }
 
 DrumEngine::~DrumEngine()
@@ -362,11 +365,19 @@ void DrumEngine::handleMidi(const MidiMessage& m)
     case 0x80:
         synth_.noteOff(0, mapNote(m.data1), m.data2);
         break;
-    case 0xB0: // e.g. CC4 hi-hat pedal position
-        synth_.cc(0, m.data1, m.data2);
+    case 0xB0: { // e.g. CC4 hi-hat pedal position
+        const uint8_t mapped = ccMap_[m.data1 & 0x7F].load(std::memory_order_relaxed);
+        const int cc = mapped & 0x7F;
+        const int value = (mapped & 0x80) ? 127 - m.data2 : m.data2;
+        if (cc == 4)
+            hhPedal_.store(value, std::memory_order_relaxed);
+        synth_.cc(0, cc, value);
+        ccIn_[m.data1 & 0x7F].store(m.data2, std::memory_order_relaxed);
         lastCc_ = m.data1;
         lastCcValue_ = m.data2;
+        ccMessages_++;
         break;
+    }
     case 0xA0: // cymbal choke on many modules
         synth_.polyAftertouch(0, mapNote(m.data1), m.data2);
         break;
@@ -456,6 +467,39 @@ void DrumEngine::resetNoteMap()
 {
     for (int i = 0; i < 128; ++i)
         noteMap_[i].store(uint8_t(i), std::memory_order_relaxed);
+}
+
+void DrumEngine::setHiHatSplit(int padNote, int openNote, int closedNote)
+{
+    if (padNote < 0 || padNote >= 128)
+        return;
+    if (openNote < 0 || closedNote < 0) {
+        hhOpen_[padNote].store(255, std::memory_order_relaxed);
+        return;
+    }
+    hhClosed_[padNote].store(uint8_t(closedNote & 0x7F), std::memory_order_relaxed);
+    hhOpen_[padNote].store(uint8_t(openNote & 0x7F), std::memory_order_relaxed);
+}
+
+void DrumEngine::setCcMap(int fromCc, int toCc, bool invert)
+{
+    if (fromCc >= 0 && fromCc < 128)
+        ccMap_[fromCc].store(uint8_t((toCc & 0x7F) | (invert ? 0x80 : 0)), std::memory_order_relaxed);
+}
+
+void DrumEngine::resetCcMap()
+{
+    for (int i = 0; i < 128; ++i) {
+        ccMap_[i].store(uint8_t(i), std::memory_order_relaxed);
+        hhOpen_[i].store(255, std::memory_order_relaxed);
+    }
+}
+
+void DrumEngine::lastCc(int64_t& count, int& cc, int& value) const
+{
+    count = ccMessages_.load();
+    cc = lastCc_.load();
+    value = lastCcValue_.load();
 }
 
 void DrumEngine::lastHit(int64_t& count, int& note, int& velocity) const

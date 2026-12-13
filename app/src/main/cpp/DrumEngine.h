@@ -88,7 +88,17 @@ public:
     // Pad mapping: incoming note padNote plays kit note kitNote.
     void setNoteMap(int padNote, int kitNote);
     void resetNoteMap();
+    // Hi-hat split: incoming padNote plays openNote or closedNote depending on
+    // the current hi-hat pedal position (CC4 after CC mapping, 0 = open,
+    // 127 = closed). Pass -1 for both notes to remove the split.
+    void setHiHatSplit(int padNote, int openNote, int closedNote);
+    // CC mapping: incoming CC fromCc is passed on as toCc, optionally inverted
+    // (value -> 127 - value). Used to turn a module's pedal CC into CC4.
+    void setCcMap(int fromCc, int toCc, bool invert);
+    void resetCcMap(); // also removes all hi-hat splits
+    int ccValue(int cc) const { return ccIn_[cc & 0x7F].load(std::memory_order_relaxed); }
     void lastHit(int64_t& count, int& note, int& velocity) const;
+    void lastCc(int64_t& count, int& cc, int& value) const;
 
     // Latency test: pads play a short click instead of the kit.
     void setClickMode(bool on) { clickMode_ = on; }
@@ -107,7 +117,17 @@ private:
     void renderAudio(float* out, int numFrames, int channels, int sampleRate);
     void pollMidi(int64_t nowNs);
     void handleMidi(const MidiMessage& m);
-    int mapNote(int note) const { return noteMap_[note & 0x7F].load(std::memory_order_relaxed); }
+    int mapNote(int note) const
+    {
+        const int n = note & 0x7F;
+        const int open = hhOpen_[n].load(std::memory_order_relaxed);
+        if (open < 128) {
+            return hhPedal_.load(std::memory_order_relaxed) >= kHiHatClosedFrom
+                ? hhClosed_[n].load(std::memory_order_relaxed) : open;
+        }
+        return noteMap_[n].load(std::memory_order_relaxed);
+    }
+    static constexpr int kHiHatClosedFrom = 64;
 
     static constexpr int kMaxBlock = 1024;
 
@@ -142,6 +162,12 @@ private:
 
     TestHitQueue testHits_;
     std::array<std::atomic<uint8_t>, 128> noteMap_ {};
+    std::array<std::atomic<uint8_t>, 128> hhOpen_ {};   // 255 = no split
+    std::array<std::atomic<uint8_t>, 128> hhClosed_ {};
+    std::array<std::atomic<uint8_t>, 128> ccMap_ {};    // target CC, bit 7 = invert
+    std::array<std::atomic<int>, 128> ccIn_ {};         // last raw value per incoming CC (-1 = never)
+    std::atomic<int> hhPedal_ { 0 };                    // last CC4 value sent to sfizz
+    std::atomic<int64_t> ccMessages_ { 0 };
     std::atomic<bool> clickMode_ { false };
     std::atomic<bool> pendingClick_ { false };
     std::vector<float> left_, right_;

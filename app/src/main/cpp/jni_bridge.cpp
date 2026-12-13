@@ -133,6 +133,26 @@ JNIEXPORT void JNICALL JNI_FN(resetNoteMap)(JNIEnv*, jclass)
     engine().resetNoteMap();
 }
 
+JNIEXPORT void JNICALL JNI_FN(setHiHatSplit)(JNIEnv*, jclass, jint padNote, jint openNote, jint closedNote)
+{
+    engine().setHiHatSplit(padNote, openNote, closedNote);
+}
+
+JNIEXPORT void JNICALL JNI_FN(setCcMap)(JNIEnv*, jclass, jint fromCc, jint toCc, jboolean invert)
+{
+    engine().setCcMap(fromCc, toCc, invert);
+}
+
+JNIEXPORT void JNICALL JNI_FN(resetCcMap)(JNIEnv*, jclass)
+{
+    engine().resetCcMap();
+}
+
+JNIEXPORT jint JNICALL JNI_FN(ccValue)(JNIEnv*, jclass, jint cc)
+{
+    return engine().ccValue(cc);
+}
+
 // Returns {hit count, last pad note (-1 if none), last velocity}.
 JNIEXPORT jlongArray JNICALL JNI_FN(lastHit)(JNIEnv* env, jclass)
 {
@@ -140,6 +160,18 @@ JNIEXPORT jlongArray JNICALL JNI_FN(lastHit)(JNIEnv* env, jclass)
     int note = -1, vel = 0;
     engine().lastHit(count, note, vel);
     jlong vals[3] = { count, note, vel };
+    jlongArray arr = env->NewLongArray(3);
+    env->SetLongArrayRegion(arr, 0, 3, vals);
+    return arr;
+}
+
+// Returns {CC message count, last CC number (-1 if none), last CC value}.
+JNIEXPORT jlongArray JNICALL JNI_FN(lastCc)(JNIEnv* env, jclass)
+{
+    int64_t count = 0;
+    int cc = -1, value = 0;
+    engine().lastCc(count, cc, value);
+    jlong vals[3] = { count, cc, value };
     jlongArray arr = env->NewLongArray(3);
     env->SetLongArrayRegion(arr, 0, 3, vals);
     return arr;
