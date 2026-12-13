@@ -676,7 +676,9 @@ public class MainActivity extends Activity {
         }
         StringBuilder sb = new StringBuilder("Source: ").append(p.source).append('\n');
         for (MidiPresets.Zone z : p.zones) {
-            sb.append(z.label).append(": ").append(z.padNote).append(" -> ").append(GmDrums.label(z.kitNote)).append('\n');
+            sb.append(z.label).append(": ").append(z.padNote).append(" -> ").append(GmDrums.label(z.kitNote));
+            if (z.closedKitNote >= 0) sb.append(" / closed ").append(GmDrums.label(z.closedKitNote));
+            sb.append('\n');
         }
         presetInfoView.setText(sb.toString().trim());
     }
@@ -685,7 +687,10 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 128; i++) noteMap[i] = i;
         hhSplits.clear();
         ccMaps.clear();
-        for (MidiPresets.Zone z : p.zones) noteMap[z.padNote] = z.kitNote;
+        for (MidiPresets.Zone z : p.zones) {
+            if (z.closedKitNote >= 0) hhSplits.put(z.padNote, new int[] { z.kitNote, z.closedKitNote });
+            else noteMap[z.padNote] = z.kitNote;
+        }
         pushMappingsToEngine();
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_PRESET, p.name).apply();
         saveMappings();

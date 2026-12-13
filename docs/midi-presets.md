@@ -7,6 +7,7 @@ out; use **Learn my module** in the app for those.
 
 | Preset | Source |
 |---|---|
+| ATV xD3 (unconfirmed) | No ATV MIDI documentation. Notes are the `noteNum` values in xD3 kit files (a kit exported from Andy's module, and ATV's add-on kits), per andymantell/ATV-EXS-5-kit-spec SPEC.md §6.1: kick 36; snare 38/40/37; toms 48, 45, 43; hi-hat bow 46, edge 26, foot 44; crash 49/55; ride 51/59/53; crash 2 57/52. Not yet confirmed that MIDI out sends the same notes, or which CC the pedal sends. |
 | Roland TD-07 | Roland support, "TD-07: Default MIDI Note Map" https://support.roland.com/hc/en-us/articles/24553430488091 |
 | Roland TD-17 | Roland support, "TD-17KV2: Default MIDI Note Map" https://support.roland.com/hc/en-us/articles/39437297510683 |
 | Roland TD-25 | Roland support, "TD-25: Default MIDI Note Number Map" https://support.roland.com/hc/en-us/articles/115000201706 (no closed-edge note listed) |
@@ -19,7 +20,7 @@ out; use **Learn my module** in the app for those.
 
 ## Not included, and why
 
-- **ATV xD3 (EXS-1 Mk2/2 Mk2/3/3CY/5)**: ATV publishes no MIDI note list. Checked the EXS-5,
+- **ATV xD3 (EXS-1 Mk2/2 Mk2/3/3CY/5)**: included above only as "unconfirmed". ATV publishes no MIDI note list. Checked the EXS-5,
   EXS-3, EXS-3CY and EXS-1/2 Mk2 user's manuals (EN, JA, KO), the xD3 firmware 1.3 and 1.42
   release notes, and ATV's Japanese support page. The manuals only give MIDI channel settings.
 - **ATV aD5**: the aD5 Reference Guide says note numbers are user-set per zone but lists no defaults.

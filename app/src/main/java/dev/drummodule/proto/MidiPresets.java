@@ -31,11 +31,14 @@ final class MidiPresets {
         final String label;
         final int padNote;
         final int kitNote;
+        // >= 0: hi-hat split. kitNote plays with the pedal open, closedKitNote with it closed.
+        final int closedKitNote;
 
-        Zone(String label, int padNote, int kitNote) {
+        Zone(String label, int padNote, int kitNote, int closedKitNote) {
             this.label = label;
             this.padNote = padNote;
             this.kitNote = kitNote;
+            this.closedKitNote = closedKitNote;
         }
     }
 
@@ -60,7 +63,12 @@ final class MidiPresets {
         final List<Zone> z = new ArrayList<>();
 
         B add(String label, int pad, int kit) {
-            z.add(new Zone(label, pad, kit));
+            z.add(new Zone(label, pad, kit, -1));
+            return this;
+        }
+
+        B split(String label, int pad, int openKit, int closedKit) {
+            z.add(new Zone(label, pad, openKit, closedKit));
             return this;
         }
     }
@@ -124,6 +132,32 @@ final class MidiPresets {
         List<Preset> p = new ArrayList<>();
 
         p.add(new Preset("None (pads play their own notes)", "", new ArrayList<>()));
+
+        p.add(new Preset("ATV xD3 (EXS series) - from kit files, unconfirmed",
+                "ATV publishes no MIDI note list for the xD3. These notes are the per-pad noteNum "
+                        + "values stored in xD3 kit files, identical in a kit exported from Andy's module "
+                        + "and ATV's add-on kits (andymantell/ATV-EXS-5-kit-spec, SPEC.md section 6.1). "
+                        + "That the module's MIDI out sends the same notes is not yet confirmed: run "
+                        + "Learn my module to check. The xD3 uses one bow note (46) at every pedal "
+                        + "position, so 46 and 26 switch open/closed by CC4; if the pedal sends a "
+                        + "different CC, use Learn my module instead.",
+                new B().add("Kick", 36, 36)
+                        .add("Snare head", 38, 38)
+                        .add("Snare rim", 40, 40)
+                        .add("Snare cross-stick", 37, 37)
+                        .add("Tom 1", 48, 48)
+                        .add("Tom 2", 45, 45)
+                        .add("Tom 3", 43, 43)
+                        .split("Hi-hat bow (open/closed by pedal)", 46, 46, 42)
+                        .split("Hi-hat edge (open/closed by pedal)", 26, 46, 42)
+                        .add("Hi-hat foot", 44, 44)
+                        .add("Crash bow", 49, 49)
+                        .add("Crash edge", 55, 49)
+                        .add("Ride bow", 51, 51)
+                        .add("Ride edge", 59, 51)
+                        .add("Ride bell", 53, 53)
+                        .add("Crash 2 bow", 57, 57)
+                        .add("Crash 2 edge", 52, 57).z));
 
         p.add(new Preset("Roland TD-07",
                 "Roland support: \"TD-07: Default MIDI Note Map\" "
