@@ -1,0 +1,134 @@
+#pragma once
+
+#include <amidi/AMidi.h>
+#include <oboe/Oboe.h>
+#include <sfizz.hpp>
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "MidiParser.h"
+
+// Single-producer / single-consumer queue for note events triggered from the
+// UI ("Test hit" button). Lock-free so the audio callback never blocks.
+class TestHitQueue {
+public:
+    bool push(uint8_t note, uint8_t velocity, int64_t timeNs)
+    {
+        const uint32_t w = write_.load(std::memory_order_relaxed);
+        const uint32_t next = (w + 1) % kSize;
+        if (next == read_.load(std::memory_order_acquire))
+            return false;
+        items_[w] = { note, velocity, timeNs };
+        write_.store(next, std::memory_order_release);
+        return true;
+    }
+    template <typename F>
+    void drain(F&& f)
+    {
+        uint32_t r = read_.load(std::memory_order_relaxed);
+        while (r != write_.load(std::memory_order_acquire)) {
+            f(items_[r]);
+            r = (r + 1) % kSize;
+            read_.store(r, std::memory_order_release);
+        }
+    }
+    struct Item {
+        uint8_t note;
+        uint8_t velocity;
+        int64_t timeNs;
+    };
+
+private:
+    static constexpr uint32_t kSize = 64;
+    std::array<Item, kSize> items_ {};
+    std::atomic<uint32_t> write_ { 0 };
+    std::atomic<uint32_t> read_ { 0 };
+};
+
+class DrumEngine : public oboe::AudioStreamDataCallback,
+                   public oboe::AudioStreamErrorCallback {
+public:
+    DrumEngine();
+    ~DrumEngine() override;
+
+    // Audio. deviceId 0 = let Android choose (normally the USB interface when
+    // one is attached). bufferBursts = how many hardware bursts to buffer.
+    bool startAudio(int deviceId, int bufferBursts);
+    void stopAudio();
+    void setBufferBursts(int bursts);
+
+    // Loads an .sfz file. Blocks until sfizz has parsed it and preloaded the
+    // sample heads; audio outputs silence meanwhile. Returns "" on success.
+    std::string loadSfz(const std::string& path);
+
+    // MIDI. The AMidiDevice is created by the JNI layer from a Java MidiDevice.
+    bool openMidi(AMidiDevice* device, int portNumber);
+    void closeMidi();
+
+    void testHit(int note, int velocity);
+    void resetStats();
+    std::string statsText();
+
+    // Oboe callbacks
+    oboe::DataCallbackResult onAudioReady(oboe::AudioStream* stream, void* audioData,
+                                          int32_t numFrames) override;
+    void onErrorAfterClose(oboe::AudioStream* stream, oboe::Result error) override;
+
+private:
+    bool openStreamLocked();
+    void pollMidi(int64_t nowNs);
+    void handleMidi(const MidiMessage& m);
+
+    static constexpr int kMaxBlock = 1024;
+
+    // Guarded by synthMutex_. The audio callback only ever try_locks it.
+    sfz::Sfizz synth_;
+    std::mutex synthMutex_;
+    std::string kitPath_;
+    std::string kitInfo_;
+
+    // Audio stream. streamMutex_ guards open/close and stats reads.
+    std::mutex streamMutex_;
+    std::shared_ptr<oboe::AudioStream> stream_;
+    int requestedDeviceId_ = 0;
+    std::atomic<int> bufferBursts_ { 2 };
+    std::atomic<bool> wantAudio_ { false };
+    std::atomic<int> streamRestarts_ { 0 };
+
+    // MIDI. midiMutex_ guards device/port lifetime; callback try_locks it.
+    std::mutex midiMutex_;
+    AMidiDevice* midiDevice_ = nullptr;
+    AMidiOutputPort* midiPort_ = nullptr;
+    MidiParser parser_;
+
+    TestHitQueue testHits_;
+    std::vector<float> left_, right_;
+
+    // Stats written by the audio thread, read by the UI thread.
+    std::atomic<int64_t> callbacks_ { 0 };
+    std::atomic<int64_t> midiMessages_ { 0 };
+    std::atomic<int64_t> notesOn_ { 0 };
+    std::atomic<int64_t> droppedWhileLoading_ { 0 };
+    std::atomic<int> lastNote_ { -1 };
+    std::atomic<int> lastVelocity_ { 0 };
+    std::atomic<int> lastChannel_ { 0 };
+    std::atomic<int> lastCc_ { -1 };
+    std::atomic<int> lastCcValue_ { 0 };
+    std::atomic<int> activeVoices_ { 0 };
+    // MIDI wait = time from Android timestamping the incoming MIDI bytes to
+    // the audio callback handing the note to sfizz (microseconds).
+    std::atomic<int64_t> midiWaitLastUs_ { 0 };
+    std::atomic<int64_t> midiWaitMaxUs_ { 0 };
+    std::atomic<int64_t> midiWaitSumUs_ { 0 };
+    std::atomic<int64_t> midiWaitCount_ { 0 };
+    // Callback load = render time / buffer duration (per mille).
+    std::atomic<int> loadLastPm_ { 0 };
+    std::atomic<int> loadMaxPm_ { 0 };
+    std::atomic<int> lastCallbackFrames_ { 0 };
+};

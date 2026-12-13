@@ -1,0 +1,82 @@
+#include <jni.h>
+
+#include <amidi/AMidi.h>
+
+#include <memory>
+#include <string>
+
+#include "DrumEngine.h"
+
+namespace {
+std::unique_ptr<DrumEngine> gEngine;
+
+DrumEngine& engine()
+{
+    if (!gEngine)
+        gEngine = std::make_unique<DrumEngine>();
+    return *gEngine;
+}
+
+std::string toString(JNIEnv* env, jstring s)
+{
+    const char* c = env->GetStringUTFChars(s, nullptr);
+    std::string out(c);
+    env->ReleaseStringUTFChars(s, c);
+    return out;
+}
+} // namespace
+
+#define JNI_FN(name) Java_dev_drummodule_proto_NativeEngine_##name
+
+extern "C" {
+
+JNIEXPORT jboolean JNICALL JNI_FN(startAudio)(JNIEnv*, jclass, jint deviceId, jint bursts)
+{
+    return engine().startAudio(deviceId, bursts);
+}
+
+JNIEXPORT void JNICALL JNI_FN(stopAudio)(JNIEnv*, jclass)
+{
+    engine().stopAudio();
+}
+
+JNIEXPORT void JNICALL JNI_FN(setBufferBursts)(JNIEnv*, jclass, jint bursts)
+{
+    engine().setBufferBursts(bursts);
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(loadSfz)(JNIEnv* env, jclass, jstring path)
+{
+    std::string err = engine().loadSfz(toString(env, path));
+    return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(openMidi)(JNIEnv* env, jclass, jobject midiDevice, jint port)
+{
+    AMidiDevice* device = nullptr;
+    if (AMidiDevice_fromJava(env, midiDevice, &device) != AMEDIA_OK || !device)
+        return JNI_FALSE;
+    return engine().openMidi(device, port);
+}
+
+JNIEXPORT void JNICALL JNI_FN(closeMidi)(JNIEnv*, jclass)
+{
+    engine().closeMidi();
+}
+
+JNIEXPORT void JNICALL JNI_FN(testHit)(JNIEnv*, jclass, jint note, jint velocity)
+{
+    engine().testHit(note, velocity);
+}
+
+JNIEXPORT void JNICALL JNI_FN(resetStats)(JNIEnv*, jclass)
+{
+    engine().resetStats();
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(stats)(JNIEnv* env, jclass)
+{
+    return env->NewStringUTF(engine().statsText().c_str());
+}
+
+} // extern "C"
