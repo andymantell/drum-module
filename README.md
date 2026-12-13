@@ -60,9 +60,8 @@ Versions the project expects (Android Studio offers to install any that are miss
 1. File > Open, and pick this folder.
 2. Let Gradle sync. The first native build takes a few minutes because it clones sfizz,
    abseil and the other dependencies into `.deps/` (ignored by git).
-3. Build > Select Build Variant, and choose **release**. The release build is signed
-   with the standard debug key, so it installs without setting up a keystore.
-   The debug build also works (native code is compiled with `-O2` in both).
+3. Build > Select Build Variant, and choose **release**. The debug build also works
+   (native code is compiled with `-O2` in both).
 4. Build > Build App Bundle(s) / APK(s) > Build APK(s).
 
 ### Option B: command line
@@ -78,9 +77,16 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 ### Option C: download from GitHub Actions
 
 Every push builds the APK in GitHub Actions (`.github/workflows/build-apk.yml`). Open the
-run on GitHub and download the `drum-module-apk` artifact. Each machine signs with its
-own debug key, so if you switch between a CI build and a local build, uninstall the app
-first.
+run on GitHub and download the `drum-module-apk` artifact.
+
+### Signing
+
+All builds are signed with `app/prototype.keystore`, a throwaway key committed to the
+repo (password `prototype`). That way a build from Android Studio, CI or anywhere else
+installs over the previous one. Android refuses to update an app whose signature has
+changed: if you see "App not installed" or `INSTALL_FAILED_UPDATE_INCOMPATIBLE`,
+uninstall the app first (this deletes imported kits). Don't reuse this key for anything
+that gets distributed.
 
 ## Installing on the phone (sideloading)
 
@@ -190,7 +196,7 @@ on a pad and the app's output at the same time, then compare the two onsets:
 - No pad-to-note remapping yet: the kit's `.sfz` key mapping must match what the xD3
   sends, or you edit the `.sfz`.
 - arm64 only (add `x86_64` to `abiFilters` in `app/build.gradle` for the emulator).
-- The release APK is signed with the debug key. Fine for sideloading, not for
+- The APK is signed with a public throwaway key. Fine for sideloading, not for
   distribution.
 
 ## Licences
