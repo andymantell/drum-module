@@ -127,6 +127,8 @@ final class MidiPresets {
     }
 
     static final List<Preset> ALL;
+    /** Applied on first run: Andy's kit. */
+    static final Preset DEFAULT;
 
     static {
         List<Preset> p = new ArrayList<>();
@@ -208,6 +210,186 @@ final class MidiPresets {
                         .add("Hi-hat open rim", 26, 46)
                         .add("Hi-hat closed rim", 22, 42).z));
 
+        p.add(new Preset("Alesis DM7X",
+                "Alesis \"DM7X Module User Guide\" rev B, Appendix \"Pad MIDI Note Numbers\" "
+                        + "https://www.alesis.com/rscdn/912/documents/dm7x_module___user_guide___revb.pdf",
+                alesisNitro(new B()).z));
+
+        p.add(new Preset("Alesis Command",
+                "Alesis \"Command Drum Module User Guide v1.4M\", \"Default Trigger MIDI Note Assignments\" "
+                        + "https://www.alesis.com/rscdn/1867/documents/Command%20Drum%20Module%20-%20User%20Guide%20-%20v1.4M.pdf",
+                new B().add("Kick", 36, 36)
+                        .add("Snare center", 38, 38)
+                        .add("Snare rim", 40, 40)
+                        .add("Tom 1 center", 48, 48)
+                        .add("Tom 1 rim", 50, 48)
+                        .add("Tom 2 center", 45, 45)
+                        .add("Tom 2 rim", 47, 45)
+                        .add("Tom 3 center", 43, 43)
+                        .add("Tom 3 rim", 58, 43)
+                        .add("Tom 4 center", 41, 41)
+                        .add("Tom 4 rim", 39, 41)
+                        .add("Ride bow", 51, 51)
+                        .add("Ride edge", 59, 51)
+                        .add("Ride bell", 53, 53)
+                        .add("Crash 1", 49, 49)
+                        .add("Crash 1 edge", 55, 49)
+                        .add("Crash 2", 57, 57)
+                        .add("Crash 2 edge", 52, 57)
+                        .add("Hi-hat open", 46, 46)
+                        .add("Hi-hat closed", 42, 42)
+                        .add("Hi-hat pedal", 44, 44)
+                        .add("Hi-hat splash (our choice: Open Hi-Hat)", 21, 46).z));
+
+        p.add(new Preset("Alesis Crimson III",
+                "Alesis \"Crimson III Drum Module User Guide v1.0\" section 4.2.2 p.18 "
+                        + "(cdn.inmusicbrands.com/alesis/crimsonIII/)",
+                new B().add("Kick", 36, 36)
+                        .add("Snare head", 38, 38)
+                        .add("Snare cross-stick", 37, 37)
+                        .add("Snare rim", 40, 40)
+                        .add("Tom 1 head", 48, 48)
+                        .add("Tom 1 rim", 50, 48)
+                        .add("Tom 2 head", 45, 45)
+                        .add("Tom 2 rim", 47, 45)
+                        .add("Tom 3 head", 43, 43)
+                        .add("Tom 3 rim", 58, 43)
+                        .add("Tom 4 head", 41, 41)
+                        .add("Tom 4 rim", 39, 41)
+                        .add("Ride bow", 51, 51)
+                        .add("Ride edge", 59, 51)
+                        .add("Ride bell", 53, 53)
+                        .add("Crash 1 bow", 49, 49)
+                        .add("Crash 1 edge", 55, 49)
+                        .add("Crash 2 bow", 57, 57)
+                        .add("Crash 2 edge", 52, 57)
+                        .add("Hi-hat bow open", 46, 46)
+                        .add("Hi-hat bow closed", 42, 42)
+                        .add("Hi-hat edge open", 26, 46)
+                        .add("Hi-hat edge closed", 22, 42)
+                        .add("Hi-hat pedal", 44, 44)
+                        .add("Hi-hat splash (our choice: Open Hi-Hat)", 21, 46).z));
+
+        p.add(new Preset("Millenium MPS-1000",
+                "Thomann \"Millenium MPS-1000 E-Drum Module User Manual\" section 11.4 \"MIDI note list\" p.44 "
+                        + "https://images.static-thomann.de/pics/atg/atgdata/document/manual/c_511732_528678_v2_r4_en_online.pdf",
+                new B().add("Kick", 36, 36)
+                        .add("Snare head", 38, 38)
+                        .add("Snare cross-stick", 37, 37)
+                        .add("Snare rim", 40, 40)
+                        .add("Tom 1 head", 48, 48)
+                        .add("Tom 1 rim", 50, 48)
+                        .add("Tom 2 head", 45, 45)
+                        .add("Tom 2 rim", 47, 45)
+                        .add("Tom 3 head", 43, 43)
+                        .add("Tom 3 rim", 58, 43)
+                        .add("Ext head", 41, 41)
+                        .add("Ext rim", 39, 41)
+                        .add("Crash 1 bow", 49, 49)
+                        .add("Crash 1 edge", 55, 49)
+                        .add("Crash 2 bow", 57, 57)
+                        .add("Crash 2 edge", 52, 57)
+                        .add("Hi-hat open", 46, 46)
+                        .add("Hi-hat closed", 42, 42)
+                        .add("Hi-hat half-open (our choice: Open Hi-Hat)", 23, 46)
+                        .add("Hi-hat pedal chick", 44, 44)
+                        .add("Hi-hat pedal splash (our choice: Open Hi-Hat)", 21, 46)
+                        .add("Ride bow", 51, 51)
+                        .add("Ride bell", 53, 53)
+                        .add("Ride edge", 59, 51).z));
+
+        p.add(new Preset("Simmons SD500",
+                "Simmons \"SD500 Owner's Manual\", \"Pad MIDI Note assignments\" p.26 "
+                        + "https://simmonsdrums.net/wp-content/uploads/2022/09/Simmons-SD500-Manual.pdf",
+                new B().add("Kick", 36, 36)
+                        .add("Snare center", 38, 38)
+                        .add("Snare rim", 40, 40)
+                        .add("Tom 1", 48, 48)
+                        .add("Tom 2", 45, 45)
+                        .add("Tom 3", 43, 43)
+                        .add("Hi-hat open", 46, 46)
+                        .add("Hi-hat closed", 42, 42)
+                        .add("Hi-hat pedal", 44, 44)
+                        .add("Crash", 49, 49)
+                        .add("Ride", 51, 51).z));
+
+        p.add(new Preset("Simmons SD1200 / SD1250",
+                "Simmons \"SD1200 Owner's Manual\" and \"SD1250 Owner's Manual\", Appendix \"MIDI Note Assignments\" "
+                        + "(simmonsdrums.net/wp-content/uploads/2022/09/Simmons-SD1200-Manual-1.pdf, "
+                        + "Simmons-SD1250-Manual.pdf). SD1250 hi-hat pedal: CC4 by default.",
+                new B().add("Kick", 36, 36)
+                        .add("Snare", 38, 38)
+                        .add("Snare rim shot", 40, 40)
+                        .add("Tom 1", 48, 48)
+                        .add("Tom 1 rim", 50, 48)
+                        .add("Tom 2", 45, 45)
+                        .add("Tom 2 rim", 47, 45)
+                        .add("Tom 3", 43, 43)
+                        .add("Tom 3 rim", 58, 43)
+                        .add("Tom 4", 41, 41)
+                        .add("Tom 4 rim", 39, 41)
+                        .add("Hi-hat pedal", 44, 44)
+                        .add("Hi-hat closed bow", 42, 42)
+                        .add("Hi-hat open bow", 46, 46)
+                        .add("Hi-hat closed edge", 22, 42)
+                        .add("Hi-hat open edge", 26, 46)
+                        .add("Hi-hat half-open bow (our choice: Open Hi-Hat)", 86, 46)
+                        .add("Hi-hat half-open edge (our choice: Open Hi-Hat)", 24, 46)
+                        .add("Hi-hat splash (our choice: Open Hi-Hat)", 85, 46)
+                        .add("Crash 1 bow", 49, 49)
+                        .add("Crash 1 edge", 55, 49)
+                        .add("Crash 2 bow", 57, 57)
+                        .add("Crash 2 edge", 52, 57)
+                        .add("Ride bow", 51, 51)
+                        .add("Ride edge", 59, 51)
+                        .add("Ride bell", 53, 53).z));
+
+        p.add(new Preset("Simmons Titan 50",
+                "Simmons \"Titan 50 Owner's Manual\", \"MIDI Note Defaults\" p.28 "
+                        + "https://simmonsdrums.net/wp-content/uploads/2022/09/Simmons-Titan-50-Manual.pdf. "
+                        + "Hi-hat pedal: CC4. The manual itself suggests playing half-open as open.",
+                new B().add("Kick", 36, 36)
+                        .add("Snare center", 38, 38)
+                        .add("Snare rim", 40, 40)
+                        .add("Tom 1", 48, 48)
+                        .add("Tom 2", 45, 45)
+                        .add("Tom 3", 43, 43)
+                        .add("Tom 4", 41, 41)
+                        .add("Hi-hat open", 46, 46)
+                        .add("Hi-hat closed", 42, 42)
+                        .add("Hi-hat pedal", 44, 44)
+                        .add("Hi-hat splash (our choice: Open Hi-Hat)", 85, 46)
+                        .add("Hi-hat semi-open (Open Hi-Hat, as the manual suggests)", 86, 46)
+                        .add("Crash", 49, 49)
+                        .add("Crash 2", 57, 57)
+                        .add("Ride", 51, 51).z));
+
+        p.add(new Preset("Simmons Titan 70",
+                "Simmons \"Titan 70 Owner's Manual\", \"MIDI Note Defaults\" p.28 "
+                        + "https://simmonsdrums.net/wp-content/uploads/2023/12/Simmons-Titan-70-Manual.pdf. "
+                        + "Hi-hat pedal: CC4. EXP pad inputs (77-80) are left unmapped.",
+                new B().add("Kick", 36, 36)
+                        .add("Snare center", 38, 38)
+                        .add("Snare rim", 40, 40)
+                        .add("Tom 1", 48, 48)
+                        .add("Tom 1 rim", 50, 48)
+                        .add("Tom 2", 45, 45)
+                        .add("Tom 2 rim", 47, 45)
+                        .add("Tom 3", 43, 43)
+                        .add("Tom 3 rim", 58, 43)
+                        .add("Tom 4", 41, 41)
+                        .add("Tom 4 rim", 39, 41)
+                        .add("Hi-hat open", 46, 46)
+                        .add("Hi-hat closed", 42, 42)
+                        .add("Hi-hat pedal", 44, 44)
+                        .add("Hi-hat splash (our choice: Open Hi-Hat)", 85, 46)
+                        .add("Hi-hat semi-open (Open Hi-Hat, as the manual suggests)", 86, 46)
+                        .add("Crash", 49, 49)
+                        .add("Crash 2", 57, 57)
+                        .add("Ride bow", 51, 51)
+                        .add("Ride bell", 53, 53)
+                        .add("Ride edge", 59, 51).z));
+
         p.add(new Preset("EFNOTE 3 / 5 / 7",
                 "EFNOTE 3/5/7 User Guide, \"About the MIDI messages\" p.12 "
                         + "(fullcompass.com/common/files/86060-EFNOTE357UserGuide.pdf). "
@@ -260,5 +442,6 @@ final class MidiPresets {
                         .add("Extra pad on KP65 kick", 57, 57).z));
 
         ALL = Collections.unmodifiableList(p);
+        DEFAULT = p.get(1);
     }
 }
