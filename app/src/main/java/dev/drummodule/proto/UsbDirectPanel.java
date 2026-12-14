@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
@@ -25,9 +26,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * "Direct USB audio" section of the screen. Opens a USB audio interface through
- * UsbManager and hands its file descriptor to the native driver, which streams
- * to the device itself instead of going through Android's audio stack.
+ * USB audio interface handling. This is the app's main audio path: when a USB
+ * audio interface is plugged in, the app opens it through UsbManager and the
+ * native driver streams to it directly (and reads its MIDI), bypassing
+ * Android's audio stack. With no interface attached the app uses phone audio.
+ *
+ * Two views: summaryView() is the short status card on the Setup page,
+ * view() holds the tuning controls and the driver report for Advanced.
  */
 final class UsbDirectPanel {
     interface Host {
@@ -35,6 +40,9 @@ final class UsbDirectPanel {
 
         /** Called when direct USB stops or fails, so normal Android audio can resume. */
         void resumeSystemAudio();
+
+        /** The last interface was unplugged: start phone audio again if nothing is playing. */
+        void resumeSystemAudioIfStopped();
 
         /**
          * The driver is about to read this device's MIDI itself: close the app's Android
@@ -47,25 +55,41 @@ final class UsbDirectPanel {
     }
 
     private static final String ACTION_PERMISSION = "dev.drummodule.proto.USB_PERMISSION";
-    private static final int[] URB_MICROS = {500, 1000, 2000, 4000};
     private static final int[] RATES = {48000, 44100, 96000};
+    // One latency choice instead of separate block size and queue depth:
+    // {microseconds of audio per block, blocks kept queued}.
+    private static final String[] LATENCY_LABELS = {
+        "Lowest (2 ms, may crackle)", "Low (4 ms)", "Safe (8 ms)", "Safest (16 ms)"};
+    private static final int[][] LATENCY = {{1000, 2}, {1000, 4}, {2000, 4}, {4000, 4}};
+    private static final int LATENCY_DEFAULT = 1;
+    private static final String PREF_AUTO = "usbAuto", PREF_LATENCY = "usbLatency", PREF_RATE = "usbRate",
+            PREF_PAIR = "usbPair", PREF_MIDI = "usbMidi";
 
     private final Activity activity;
     private final Host host;
     private final UsbManager usb;
+    private final SharedPreferences prefs;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final LinearLayout root;
-    private final Spinner deviceSpinner, rateSpinner, urbSpinner, queueSpinner, pairSpinner;
-    private final CheckBox directMidiBox;
+    private final LinearLayout root, summary;
+    private final TextView summaryText;
+    private final Button summaryButton;
+    private final Spinner deviceSpinner, rateSpinner, latencySpinner, pairSpinner;
+    private final CheckBox autoBox, directMidiBox;
     private final TextView reportView;
     private final List<UsbDevice> devices = new ArrayList<>();
 
     private UsbDeviceConnection connection;
     private String activeName = "";
     private boolean pendingProbeOnly;
-    private boolean receiverRegistered;
+    private boolean receiversRegistered;
     private UsbDevice activeDevice;
     private boolean tookMidi;
+    /** Device the user stopped by hand: don't auto-start it again until it is replugged. */
+    private String pausedDevice;
+    /** Hot-plugged device we are waiting to be given permission for. */
+    private String awaitingPermission;
+    private long awaitingUntil;
+    private String lastFailure;
 
     private final Runnable delayedResume = new Runnable() {
         @Override
@@ -74,19 +98,29 @@ final class UsbDirectPanel {
         }
     };
 
-    private final BroadcastReceiver permissionReceiver = new BroadcastReceiver() {
+    private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (!ACTION_PERMISSION.equals(intent.getAction())) return;
-            UsbDevice device = selectedDevice();
-            if (device != null && usb.hasPermission(device)) {
-                open(device, pendingProbeOnly);
-            } else {
-                host.status("USB permission was not granted");
+            String action = intent.getAction();
+            if (ACTION_PERMISSION.equals(action)) {
+                UsbDevice device = selectedDevice();
+                if (device != null && usb.hasPermission(device)) {
+                    open(device, pendingProbeOnly);
+                } else {
+                    lastFailure = "USB permission was not granted";
+                    host.status(lastFailure);
+                    host.resumeSystemAudio();
+                }
+            } else if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(action)) {
+                onUsbChanged(false);
+            } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(action)) {
+                // Let the driver notice first if it was streaming to that device.
+                ui.postDelayed(() -> onUsbChanged(false), 400);
             }
         }
     };
 
+    /** Runs twice a second: unplug detection, permission arriving, status text. */
     private final Runnable watchdog = new Runnable() {
         @Override
         public void run() {
@@ -94,75 +128,97 @@ final class UsbDirectPanel {
                 String report = NativeEngine.usbReport();
                 stop(false);
                 reportView.setText(report);
-                host.status("USB interface disconnected; back on Android audio");
+                host.status("USB interface unplugged; using phone audio");
                 refreshDevices();
             }
+            if (awaitingPermission != null && connection == null) {
+                UsbDevice d = selectedDevice();
+                if (d == null || !d.getDeviceName().equals(awaitingPermission)
+                        || android.os.SystemClock.uptimeMillis() > awaitingUntil) {
+                    awaitingPermission = null;
+                } else if (usb.hasPermission(d)) {
+                    awaitingPermission = null;
+                    open(d, false);
+                }
+            }
+            updateSummary();
             ui.postDelayed(this, 500);
         }
     };
 
-    UsbDirectPanel(Activity activity, Host host) {
+    UsbDirectPanel(Activity activity, Host host, SharedPreferences prefs) {
         this.activity = activity;
         this.host = host;
+        this.prefs = prefs;
         this.usb = activity.getSystemService(UsbManager.class);
 
+        // --- Setup page summary ---
+        summary = new LinearLayout(activity);
+        summary.setOrientation(LinearLayout.VERTICAL);
+        summaryText = new TextView(activity);
+        summaryText.setTextSize(14);
+        summary.addView(summaryText);
+        summaryButton = button("Start", v -> start(false));
+        summaryButton.setVisibility(View.GONE);
+        summary.addView(summaryButton);
+
+        // --- Advanced controls ---
         root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
 
-        TextView title = new TextView(activity);
-        title.setText("Direct USB audio (experimental)");
-        title.setTextSize(16);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(0, dp(12), 0, dp(4));
-        root.addView(title);
-
-        TextView hint = new TextView(activity);
-        hint.setText("Drives a USB audio interface from inside the app, bypassing Android audio. "
-                + "For interfaces Android won't use, or for lower latency. Android asks for "
-                + "permission the first time.");
-        hint.setTextSize(12);
-        root.addView(hint);
+        autoBox = new CheckBox(activity);
+        autoBox.setText("Use a USB audio interface automatically when it is plugged in "
+                + "(and keep the phone speaker silent while it is)");
+        autoBox.setTextSize(12);
+        autoBox.setChecked(prefs.getBoolean(PREF_AUTO, true));
+        autoBox.setOnCheckedChangeListener((b, on) -> {
+            prefs.edit().putBoolean(PREF_AUTO, on).apply();
+            if (on) {
+                pausedDevice = null;
+                onUsbChanged(true);
+            } else {
+                host.resumeSystemAudioIfStopped();
+            }
+        });
+        root.addView(autoBox);
 
         deviceSpinner = new Spinner(activity);
         root.addView(deviceSpinner);
 
         LinearLayout row1 = row();
-        row1.addView(label("Rate "));
-        rateSpinner = spinner(new String[] {"48000", "44100", "96000"}, 0);
-        row1.addView(rateSpinner);
-        row1.addView(label(" Outputs "));
-        String[] pairs = new String[16];
-        for (int i = 0; i < pairs.length; i++) pairs[i] = (i * 2 + 1) + "-" + (i * 2 + 2);
-        pairSpinner = spinner(pairs, 0);
-        row1.addView(pairSpinner);
+        row1.addView(label("Latency "));
+        latencySpinner = spinner(LATENCY_LABELS, clamp(prefs.getInt(PREF_LATENCY, LATENCY_DEFAULT), LATENCY.length));
+        row1.addView(latencySpinner);
         root.addView(row1);
+        TextView latencyHint = new TextView(activity);
+        latencyHint.setText("How much audio is queued ahead of the interface. Lower feels tighter; "
+                + "if you hear crackles (Underruns in Debug counts up), pick the next one up. "
+                + "Applies on the next Start.");
+        latencyHint.setTextSize(12);
+        root.addView(latencyHint);
 
         LinearLayout row2 = row();
-        row2.addView(label("Packet block (ms) "));
-        urbSpinner = spinner(new String[] {"0.5", "1", "2", "4"}, 1);
-        row2.addView(urbSpinner);
-        row2.addView(label(" queued "));
-        queueSpinner = spinner(new String[] {"2", "3", "4", "5", "6", "8"}, 2);
-        row2.addView(queueSpinner);
+        row2.addView(label("Rate "));
+        rateSpinner = spinner(new String[] {"48000", "44100", "96000"}, clamp(prefs.getInt(PREF_RATE, 0), RATES.length));
+        row2.addView(rateSpinner);
+        row2.addView(label(" Outputs "));
+        String[] pairs = new String[16];
+        for (int i = 0; i < pairs.length; i++) pairs[i] = (i * 2 + 1) + "-" + (i * 2 + 2);
+        pairSpinner = spinner(pairs, clamp(prefs.getInt(PREF_PAIR, 0), pairs.length));
+        row2.addView(pairSpinner);
         root.addView(row2);
 
         directMidiBox = new CheckBox(activity);
-        directMidiBox.setText("Read this interface's MIDI in the driver too (recommended: notes "
-                + "go straight to the synth. Untick to keep using the MIDI input section below)");
+        directMidiBox.setText("Read the interface's MIDI input in the driver (untick to use the "
+                + "MIDI input chosen on the Setup page for it instead)");
         directMidiBox.setTextSize(12);
-        directMidiBox.setChecked(true);
+        directMidiBox.setChecked(prefs.getBoolean(PREF_MIDI, true));
         root.addView(directMidiBox);
 
         LinearLayout row3 = row();
         row3.addView(button("Start", v -> start(false)));
-        row3.addView(button("Stop", v -> {
-            if (connection != null) {
-                stop(true);
-                host.status("Direct USB stopped; back on Android audio");
-            }
-        }));
+        row3.addView(button("Stop", v -> stopByUser()));
         row3.addView(button("Probe", v -> start(true)));
-        row3.addView(button("Rescan", v -> refreshDevices()));
         root.addView(row3);
 
         reportView = new TextView(activity);
@@ -171,10 +227,29 @@ final class UsbDirectPanel {
         reportView.setTextIsSelectable(true);
         root.addView(reportView);
 
+        IntentFilter filter = new IntentFilter(ACTION_PERMISSION);
+        filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
+        filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            // Not exported: only the system (USB events) and this app (the
+            // permission result) can send to it.
+            activity.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiverLegacy(filter);
+        }
+        receiversRegistered = true;
+
         refreshDevices();
+        updateSummary();
         ui.postDelayed(watchdog, 500);
     }
 
+    /** Short status card for the Setup page. */
+    View summaryView() {
+        return summary;
+    }
+
+    /** Tuning controls and driver report for the Advanced page. */
     View view() {
         return root;
     }
@@ -187,29 +262,118 @@ final class UsbDirectPanel {
         return activeName;
     }
 
+    /**
+     * True while a USB audio interface is attached and automatic use is on:
+     * the app must then not play through the phone's own speaker.
+     */
+    boolean speakerBlocked() {
+        return autoBox.isChecked() && hasAudioDevice();
+    }
+
+    /**
+     * Called at launch. If an interface is attached and automatic use is on,
+     * starts it (asking for permission if needed) and returns true: the
+     * caller should then not start phone audio.
+     */
+    boolean autoStartIfPresent() {
+        refreshDevices();
+        if (!autoBox.isChecked() || selectedDevice() == null) return false;
+        onUsbChanged(true);
+        return true;
+    }
+
+    /**
+     * A USB device was attached or detached, or the app was opened for one.
+     * mayAsk: show Android's permission prompt ourselves if needed. On a
+     * hot-plug Android shows its own "open Drum Module?" prompt, so there we
+     * only wait for the permission to appear.
+     */
+    void onUsbChanged(boolean mayAsk) {
+        refreshDevices();
+        UsbDevice d = selectedDevice();
+        if (d == null) {
+            pausedDevice = null;
+            awaitingPermission = null;
+            lastFailure = null;
+            if (connection == null) host.resumeSystemAudioIfStopped();
+            updateSummary();
+            return;
+        }
+        if (connection != null || !autoBox.isChecked() || d.getDeviceName().equals(pausedDevice)) {
+            updateSummary();
+            return;
+        }
+        if (usb.hasPermission(d)) {
+            open(d, false);
+        } else if (mayAsk) {
+            start(false);
+        } else {
+            awaitingPermission = d.getDeviceName();
+            awaitingUntil = android.os.SystemClock.uptimeMillis() + 120_000;
+        }
+        updateSummary();
+    }
+
+    private boolean hasAudioDevice() {
+        if (usb == null) return false;
+        for (UsbDevice d : usb.getDeviceList().values()) if (isAudio(d)) return true;
+        return false;
+    }
+
+    private static boolean isAudio(UsbDevice d) {
+        for (int i = 0; i < d.getInterfaceCount(); i++) {
+            if (d.getInterface(i).getInterfaceClass() == 1 && d.getInterface(i).getInterfaceSubclass() == 2) return true;
+        }
+        return false;
+    }
+
     /** Lists attached devices that have a USB audio streaming interface. */
     void refreshDevices() {
+        UsbDevice previous = selectedDevice();
         devices.clear();
         List<String> labels = new ArrayList<>();
+        int pick = 0;
         if (usb != null) {
             for (UsbDevice d : usb.getDeviceList().values()) {
-                boolean audio = false;
-                for (int i = 0; i < d.getInterfaceCount(); i++) {
-                    audio |= d.getInterface(i).getInterfaceClass() == 1
-                            && d.getInterface(i).getInterfaceSubclass() == 2;
-                }
-                if (!audio) continue;
+                if (!isAudio(d)) continue;
+                if (previous != null && previous.getDeviceName().equals(d.getDeviceName())) pick = devices.size();
                 devices.add(d);
                 labels.add(String.format("%s (%04x:%04x)", name(d), d.getVendorId(), d.getProductId()));
             }
         }
         if (labels.isEmpty()) labels.add("(no USB audio interface attached)");
         deviceSpinner.setAdapter(adapter(labels.toArray(new String[0])));
+        deviceSpinner.setSelection(pick);
     }
 
     private UsbDevice selectedDevice() {
         int pos = deviceSpinner.getSelectedItemPosition();
         return pos >= 0 && pos < devices.size() ? devices.get(pos) : null;
+    }
+
+    private void updateSummary() {
+        UsbDevice d = selectedDevice();
+        String text, action = null;
+        if (isActive()) {
+            text = activeName + " is running" + (tookMidi ? ", with its MIDI input." : ".")
+                    + " The phone speaker is off.";
+        } else if (d == null) {
+            text = "No USB audio interface plugged in. Using phone audio.";
+        } else if (!autoBox.isChecked()) {
+            text = name(d) + " is plugged in. Automatic use is switched off (Advanced).";
+            action = "Start";
+        } else if (!usb.hasPermission(d)) {
+            text = name(d) + " is plugged in. Android needs your OK before the app can use it.";
+            action = "Allow USB access";
+        } else {
+            text = name(d) + " is plugged in but not running"
+                    + (lastFailure != null ? " (" + lastFailure + ")" : "")
+                    + ". The phone speaker is kept silent.";
+            action = "Start";
+        }
+        if (!text.contentEquals(summaryText.getText())) summaryText.setText(text);
+        summaryButton.setVisibility(action == null ? View.GONE : View.VISIBLE);
+        if (action != null && !action.contentEquals(summaryButton.getText())) summaryButton.setText(action);
     }
 
     private void start(boolean probeOnly) {
@@ -222,29 +386,31 @@ final class UsbDirectPanel {
             host.status("No USB audio interface attached");
             return;
         }
+        if (!probeOnly) pausedDevice = null;
         if (usb.hasPermission(device)) {
             open(device, probeOnly);
             return;
         }
         pendingProbeOnly = probeOnly;
-        if (!receiverRegistered) {
-            IntentFilter filter = new IntentFilter(ACTION_PERMISSION);
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
-                activity.registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiverLegacy(filter);
-            }
-            receiverRegistered = true;
-        }
         Intent intent = new Intent(ACTION_PERMISSION).setPackage(activity.getPackageName());
         int flags = android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
         usb.requestPermission(device, PendingIntent.getBroadcast(activity, 0, intent, flags));
         host.status("Waiting for USB permission...");
     }
 
+    private void stopByUser() {
+        if (connection == null) return;
+        pausedDevice = activeDevice == null ? null : activeDevice.getDeviceName();
+        lastFailure = "stopped by you";
+        stop(true);
+        host.status(speakerBlocked()
+                ? "Direct USB stopped. The phone speaker stays off while the interface is plugged in."
+                : "Direct USB stopped; using phone audio");
+    }
+
     @SuppressWarnings("UnspecifiedRegisterReceiverFlag")
     private void registerReceiverLegacy(IntentFilter filter) {
-        activity.registerReceiver(permissionReceiver, filter);
+        activity.registerReceiver(receiver, filter);
     }
 
     /** The USB device whose MIDI the driver is reading (Android must not open it), or null. */
@@ -256,6 +422,7 @@ final class UsbDirectPanel {
         // Restarting: close the old stream without falling back to Android audio.
         boolean hadMidi = connection != null && closeStream();
         ui.removeCallbacks(delayedResume);
+        awaitingPermission = null;
         boolean wantMidi = directMidiBox.isChecked() && !probeOnly;
         if (wantMidi) host.releaseAndroidMidi(device);
         UsbDeviceConnection conn;
@@ -265,29 +432,34 @@ final class UsbDirectPanel {
             conn = null;
         }
         if (conn == null) {
+            lastFailure = "Android refused to open it";
             host.status("Android refused to open the USB device");
+            if (wantMidi || hadMidi) host.restoreAndroidMidi();
+            if (!probeOnly) host.resumeSystemAudio();
             return;
         }
+        int latency = latencySpinner.getSelectedItemPosition();
         int rate = RATES[rateSpinner.getSelectedItemPosition()];
-        int urbMicros = URB_MICROS[urbSpinner.getSelectedItemPosition()];
-        int queued = Integer.parseInt((String) queueSpinner.getSelectedItem());
         int firstChannel = pairSpinner.getSelectedItemPosition() * 2;
+        prefs.edit().putInt(PREF_LATENCY, latency).putInt(PREF_RATE, rateSpinner.getSelectedItemPosition())
+                .putInt(PREF_PAIR, pairSpinner.getSelectedItemPosition())
+                .putBoolean(PREF_MIDI, directMidiBox.isChecked()).apply();
         String report = NativeEngine.startUsbAudio(conn.getFileDescriptor(), conn.getRawDescriptors(),
-                rate, urbMicros, queued, firstChannel, wantMidi, probeOnly);
+                rate, LATENCY[latency][0], LATENCY[latency][1], firstChannel, wantMidi, probeOnly);
         reportView.setText(report);
         if (NativeEngine.usbActive()) {
             connection = conn;
             activeDevice = device;
             activeName = name(device);
+            lastFailure = null;
             tookMidi = NativeEngine.usbMidiActive();
             if (wantMidi && !tookMidi) {
-                host.status("Direct USB audio running on " + activeName
-                        + ", but the driver could not read its MIDI (see the report); using Android MIDI");
+                host.status("USB audio running on " + activeName
+                        + ", but the driver could not read its MIDI (see the report in Advanced); using Android MIDI");
                 host.restoreAndroidMidi();
             } else {
                 if (!tookMidi && hadMidi) host.restoreAndroidMidi();
-                host.status("Direct USB audio running on " + activeName
-                        + (tookMidi ? ", MIDI read by the driver" : ""));
+                host.status("USB audio running on " + activeName + (tookMidi ? ", with its MIDI input" : ""));
             }
         } else {
             conn.close();
@@ -295,10 +467,12 @@ final class UsbDirectPanel {
             if (probeOnly) {
                 host.status("Probe done (nothing was changed)");
             } else {
-                host.status("Direct USB failed to start: see the report below");
+                lastFailure = "it failed to start, see the report in Advanced";
+                host.status("USB audio failed to start: see the report in Setup > Advanced");
                 host.resumeSystemAudio();
             }
         }
+        updateSummary();
     }
 
     /**
@@ -329,23 +503,27 @@ final class UsbDirectPanel {
             // Cancelled if direct USB is started again in the meantime.
             ui.postDelayed(delayedResume, 300);
         }
+        updateSummary();
     }
 
     void shutdown() {
-        ui.removeCallbacks(watchdog);
-        ui.removeCallbacks(delayedResume);
+        ui.removeCallbacksAndMessages(null);
         if (connection != null) {
             NativeEngine.stopUsbAudio();
             connection.close();
             connection = null;
         }
-        if (receiverRegistered) {
-            activity.unregisterReceiver(permissionReceiver);
-            receiverRegistered = false;
+        if (receiversRegistered) {
+            activity.unregisterReceiver(receiver);
+            receiversRegistered = false;
         }
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private static int clamp(int v, int size) {
+        return v < 0 || v >= size ? 0 : v;
+    }
 
     private static String name(UsbDevice d) {
         try {
@@ -389,9 +567,5 @@ final class UsbDirectPanel {
         s.setAdapter(adapter(items));
         s.setSelection(selected);
         return s;
-    }
-
-    private int dp(int v) {
-        return Math.round(v * activity.getResources().getDisplayMetrics().density);
     }
 }

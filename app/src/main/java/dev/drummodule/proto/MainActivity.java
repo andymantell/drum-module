@@ -167,8 +167,10 @@ public class MainActivity extends Activity {
         if (!getSharedPreferences(PREFS, MODE_PRIVATE).contains(PREF_PRESET)) applyPreset(MidiPresets.DEFAULT);
         presetSpinner.setSelection(MidiPresets.ALL.indexOf(currentPresetOrDefault()));
 
-        startAudio();
-        if (!midiChoices.isEmpty()) connectMidi();
+        // A plugged-in USB audio interface is the main output; phone audio is
+        // the fallback when there is none.
+        if (!usbPanel.autoStartIfPresent()) startAudio();
+        if (!midiChoices.isEmpty() && usbPanel.midiOwnerDevice() == null) connectMidi();
 
         refreshPadAvailability();
         String lastKit = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_KIT, null);
@@ -184,6 +186,16 @@ public class MainActivity extends Activity {
         }
 
         ui.post(statsTick);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // Android opened us for a USB interface that was just plugged in (and
+        // has thereby given permission to use it).
+        if (android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction()))
+            usbPanel.onUsbChanged(false);
     }
 
     @Override
@@ -311,7 +323,23 @@ public class MainActivity extends Activity {
         audioStartedOnce = true;
         currentOutput = dev;
         currentOutputLabel = dev == null ? "System default" : dev.getProductName() + " (" + audioTypeName(dev.getType()) + ")";
+        if (ok && usbPanel != null && usbPanel.speakerBlocked() && isPhoneSpeaker(NativeEngine.currentDeviceId())) {
+            // A USB interface is plugged in: never fall back to the phone's own speaker.
+            NativeEngine.stopAudio();
+            status("USB interface plugged in: phone speaker kept silent");
+            return;
+        }
         status(ok ? "Audio started on " + currentOutputLabel : "Audio failed to start (see logcat tag DrumEngine)");
+    }
+
+    private boolean isPhoneSpeaker(int deviceId) {
+        for (AudioDeviceInfo d : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            if (d.getId() != deviceId) continue;
+            int t = d.getType();
+            return t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || t == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    || t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE;
+        }
+        return false;
     }
 
     /** Names the device the stream is really on (it falls back to default if unplugged). */
@@ -766,7 +794,7 @@ public class MainActivity extends Activity {
             int id = NativeEngine.currentDeviceId();
             AudioDeviceInfo dev = null;
             for (AudioDeviceInfo d : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) if (d.getId() == id) dev = d;
-            if (id < 0) where = "Stopped";
+            if (id < 0) where = usbPanel != null && usbPanel.speakerBlocked() ? "USB not running" : "Stopped";
             else if (dev == null) where = "Android";
             else if (isUsb(dev)) where = "Android USB";
             else if (dev.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) where = "Speaker";
@@ -1271,23 +1299,6 @@ public class MainActivity extends Activity {
     private View buildSetupMain() {
         LinearLayout col = pageColumn();
 
-        LinearLayout audio = Skin.card(this);
-        audioSpinner = new Spinner(this);
-        audio.addView(audioSpinner);
-        LinearLayout audioRow = Skin.row(this, 8);
-        audioRow.addView(Skin.text(this, "Buffer (bursts)", 13, Skin.regular, Skin.BODY2));
-        burstSpinner = new Spinner(this);
-        List<String> bursts = new ArrayList<>();
-        for (int i = 1; i <= 8; i++) bursts.add(String.valueOf(i));
-        burstSpinner.setAdapter(adapter(bursts));
-        burstSpinner.setSelection(1); // 2 bursts: Google's recommended starting point
-        audioRow.addView(burstSpinner);
-        audioRow.addView(button("Apply buffer", v -> NativeEngine.setBufferBursts(burstSpinner.getSelectedItemPosition() + 1)));
-        audio.addView(audioRow);
-        audio.addView(Skin.primary(button("(Re)start audio on selected output", v -> startAudio())));
-        col.addView(section("Audio output (Android)", audio));
-
-        LinearLayout usb = Skin.card(this);
         usbPanel = new UsbDirectPanel(this, new UsbDirectPanel.Host() {
             @Override
             public void status(String message) {
@@ -1301,6 +1312,11 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void resumeSystemAudioIfStopped() {
+                if (!usbPanel.isActive() && NativeEngine.currentDeviceId() < 0) resumeSystemAudio();
+            }
+
+            @Override
             public void releaseAndroidMidi(android.hardware.usb.UsbDevice device) {
                 if (openMidiDevice != null && isSameUsbDevice(openMidiDevice.getInfo(), device)) disconnectMidi();
             }
@@ -1310,19 +1326,20 @@ public class MainActivity extends Activity {
                 refreshMidiDevices();
                 if (openMidiDevice == null && !midiChoices.isEmpty()) connectMidi();
             }
-        });
-        View usbView = usbPanel.view();
-        Skin.styleTree(usbView);
-        usb.addView(usbView);
-        col.addView(section("USB direct", usb));
+        }, getSharedPreferences(PREFS, MODE_PRIVATE));
+        LinearLayout audio = Skin.card(this);
+        View usbSummary = usbPanel.summaryView();
+        Skin.styleTree(usbSummary);
+        audio.addView(usbSummary);
+        col.addView(section("Audio output", audio));
 
         LinearLayout midi = Skin.card(this);
         midiSpinner = new Spinner(this);
         midi.addView(midiSpinner);
         LinearLayout midiRow = Skin.row(this, 8);
         midiRow.addView(button("Connect", v -> connectMidi()));
-        midiRow.addView(button("Rescan", v -> refreshMidiDevices()));
         midi.addView(midiRow);
+        midi.addView(Skin.hint(this, "Only needed when the pads don't come in through the USB audio interface's own MIDI socket."));
         col.addView(section("MIDI input", midi));
 
         LinearLayout mapNav = Skin.navRow(this, "Pad mapping", "Preset: none", false, v -> showSetupPage(SETUP_MAPPING));
@@ -1330,7 +1347,7 @@ public class MainActivity extends Activity {
         col.addView(section("Pads", mapNav,
                 Skin.navRow(this, "Learn my module", "Hit each pad when asked; the app records its notes", false,
                         v -> showSetupPage(SETUP_LEARN))));
-        col.addView(Skin.navRow(this, "Advanced: latency, debug, USB diagnostics", null, true,
+        col.addView(Skin.navRow(this, "Advanced: latency, phone audio, debug", null, true,
                 v -> showSetupPage(SETUP_ADVANCED)));
         return col;
     }
@@ -1408,6 +1425,29 @@ public class MainActivity extends Activity {
     private View buildSetupAdvanced() {
         LinearLayout col = pageColumn();
         col.addView(Skin.backLink(this, "Setup", v -> showSetupPage(SETUP_MAIN)));
+
+        LinearLayout usb = Skin.card(this);
+        View usbView = usbPanel.view();
+        Skin.styleTree(usbView);
+        usb.addView(usbView);
+        col.addView(section("USB audio interface", usb));
+
+        LinearLayout audio = Skin.card(this);
+        audio.addView(Skin.hint(this, "Used when no USB audio interface is plugged in."));
+        audioSpinner = new Spinner(this);
+        audio.addView(audioSpinner);
+        LinearLayout audioRow = Skin.row(this, 8);
+        audioRow.addView(Skin.text(this, "Buffer (bursts)", 13, Skin.regular, Skin.BODY2));
+        burstSpinner = new Spinner(this);
+        List<String> bursts = new ArrayList<>();
+        for (int i = 1; i <= 8; i++) bursts.add(String.valueOf(i));
+        burstSpinner.setAdapter(adapter(bursts));
+        burstSpinner.setSelection(1); // 2 bursts: Google's recommended starting point
+        audioRow.addView(burstSpinner);
+        audioRow.addView(button("Apply", v -> NativeEngine.setBufferBursts(burstSpinner.getSelectedItemPosition() + 1)));
+        audio.addView(audioRow);
+        audio.addView(button("Restart on selected output", v -> startAudio()));
+        col.addView(section("Phone audio (Android)", audio));
 
         LinearLayout test = Skin.card(this);
         LinearLayout testRow = Skin.row(this, 8);
