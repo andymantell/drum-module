@@ -103,6 +103,48 @@ Not verified:
 - Note maps were checked from sample names and sfizz output, not by ear on a phone
   with a module plugged in.
 
+## Adding a kit to the store
+
+Follow these steps for every new kit, so it installs and plays correctly with no setup.
+
+1. **Source and licence.** Use a stable direct URL: a release asset, an archive.org file,
+   or a GitHub snapshot pinned to a commit, never a branch. Confirm the licence allows
+   redistribution and note the author for the card.
+2. **Size and checksum.** Download the file once. Record its exact byte size and SHA-256,
+   and the unpacked size. A GitHub snapshot has no fixed checksum, so leave `sha256` null.
+3. **Pick one program.** List every `.sfz` in the archive. Expose only the one meant for
+   a drum kit: prefer an "e-kit" or GM program, stereo rather than per-mic, and the full
+   kit rather than single drums. Expose two only for a real alternative (sticks and
+   brushes). Skip a kit if it can't sound on 36, 38, 42/46/44, a tom and a cymbal.
+4. **Check it loads where it is.** Load the chosen `.sfz` in the sfizz version the app
+   pins (f9336e5, a Linux build is enough). If its `#include` paths only work from
+   another folder (Karoryfer e-kits), add a `withCopies` step.
+5. **Audit every pad slot.** For each internal note (kick 36, snare 38, rim 40,
+   cross-stick 37, toms 48/45/43/41 and rims 50/47, hi-hat 42 closed / 46 open / 44 pedal,
+   crash 49 and 57, ride 51, bell 53), list which sample files sfizz plays for that key,
+   using region key ranges and sample file names. Don't trust "GM layout" claims: AVL
+   puts a hi-hat swish on 48, and Salamander has its own layout.
+6. **Write the note map.** For every slot that plays the wrong thing or nothing, add
+   `{appNote, kitNote}` to `withNotes`. Spread missing toms over the nearest ones, and use
+   another cymbal when there is no second crash. Never fix notes by editing kit files.
+   The map is applied after the module preset, so it works for every module.
+7. **Check the hi-hat pedal.** The app uses the e-kit direction: CC4 127 = closed. Play
+   46 at CC4 0 and 127. It should ring for seconds when open and be short when closed.
+   Sleep between render blocks, or sfizz's background loader cuts every tail at about
+   170 ms. If the direction is backwards, add `withEdits` steps. Each find text must occur
+   exactly once in the file, so start it with `\n` to avoid matching commented-out copies.
+8. **Catalogue entry.** Add the `Kit` to `KitCatalog.KITS`: id, name, author, licence,
+   one-line description, URL, format, strip-top-folder, sizes, SHA-256, entries and
+   labels. Then copies, edits and notes as needed.
+9. **Kits already installed.** If you change copies or edits for a kit people may have
+   installed, bump `KitInstaller.RECIPE_VERSION`. A note map needs no bump, because it
+   is read from the catalogue when the kit loads.
+10. **Test.** Run the install test against the real file (below) with
+    `KITSTORE_KEEP_DIR` set. Load the installed result in sfizz and repeat steps 5 and 7
+    on it. Run all unit tests. Then add the kit and its map to the tables in this file.
+11. **On the phone.** Install the kit from the store, hit every pad, and work the
+    hi-hat pedal. Until then, say the kit is untested on a device.
+
 ## Adding a source
 
 Add a `Kit` to `KitCatalog.KITS` with the URL, format, whether to strip a top folder,
