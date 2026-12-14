@@ -36,13 +36,22 @@ FetchContent_MakeAvailable(sfizz)
 find_package(oboe REQUIRED CONFIG)
 
 add_library(drumengine SHARED
+    CymbalChoke.cpp
     DrumEngine.cpp
     DrumFx.cpp
+    KitMixer.cpp
     KitVelocityLayers.cpp
     Metronome.cpp
+    FilePlayer.cpp
+    jni_file_player.cpp
     MidiParser.cpp
     SfzGroupRouting.cpp
     jni_bridge.cpp
+    take/FlacEncoder.cpp
+    take/TakeFiles.cpp
+    take/TakePlayer.cpp
+    take/TakeRecorder.cpp
+    take/TakeRender.cpp
     usb/UacDescriptors.cpp
     usb/UsbAudioDriver.cpp
     usb/UsbIo.cpp

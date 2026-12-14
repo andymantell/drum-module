@@ -15,3 +15,9 @@
 // (velocity only changes the volume); empty = no regions on that key.
 // Call with the synth locked, right after loading.
 std::array<std::vector<uint8_t>, 128> velocityLayersByKey(sfz::Sfizz& synth);
+
+// For each MIDI key, the sorted, distinct hi-hat pedal (CC4) ranges, packed
+// lo << 8 | hi (0..127), that its attack regions are limited to (locc4/hicc4).
+// Regions open to the whole range are left out, so a key with no CC4 zones
+// is empty. Call with the synth locked, right after loading.
+std::array<std::vector<uint16_t>, 128> pedalZonesByKey(sfz::Sfizz& synth);

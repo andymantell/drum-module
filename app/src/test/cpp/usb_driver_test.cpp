@@ -307,6 +307,8 @@ struct Rig {
     FakeIo* io;
     std::unique_ptr<UsbAudioDriver> drv;
     int64_t rendered = 0;
+    int firstOut = 0;
+    int renderChannels = 0;
     std::vector<int> midi;
     Rig(const Bytes& desc)
     {
@@ -317,10 +319,13 @@ struct Rig {
     UsbAudioDriver::Callbacks callbacks()
     {
         UsbAudioDriver::Callbacks cb;
-        cb.render = [this](float* s, int n) {
+        cb.render = [this](float* s, int n, int channels) {
+            renderChannels = channels;
             for (int i = 0; i < n; ++i) {
-                s[i * 2] = 0.5f;
-                s[i * 2 + 1] = -0.25f;
+                for (int c = 0; c < channels; ++c)
+                    s[i * channels + c] = 0.0f;
+                s[i * channels + firstOut] = 0.5f;
+                s[i * channels + firstOut + 1] = -0.25f;
             }
             rendered += n;
         };
@@ -357,8 +362,9 @@ static void testParser()
     CHECK(out && out->clockId == 41);
     CHECK(out && out->hasFeedback && out->feedback.address == 0x81);
     CHECK(out && out->data.syncType() == uac::SyncType::Async);
-    CHECK(uac::choosePlaybackAlt(dev, 8) != nullptr);
-    CHECK(uac::choosePlaybackAlt(dev, 9) == nullptr);
+    CHECK(uac::choosePlaybackAlt(dev, 10) != nullptr);
+    CHECK(uac::choosePlaybackAlt(dev, 11) == nullptr);
+    CHECK(uac::choosePlaybackAlt(dev, 2, true) == out);
 
     d = uac2Device(48, false, false);
     dev = uac::parse(d.data(), d.size());
@@ -388,15 +394,15 @@ static void testConvert()
     printf("sample conversion\n");
     const float s[4] = { 1.0f, -1.0f, 0.5f, 2.0f };
     uint8_t b[64];
-    UsbAudioDriver::convertSamples(s, 2, b, 2, 2, 0);
+    UsbAudioDriver::convertSamples(s, 2, b, 2, 2);
     CHECK(int16_t(b[0] | (b[1] << 8)) == 32767 && int16_t(b[2] | (b[3] << 8)) == -32767);
     CHECK(int16_t(b[4] | (b[5] << 8)) == 16384 && int16_t(b[6] | (b[7] << 8)) == 32767); // clipped
-    UsbAudioDriver::convertSamples(s, 1, b, 2, 3, 0);
+    UsbAudioDriver::convertSamples(s, 1, b, 2, 3);
     CHECK(b[0] == 0xFF && b[1] == 0xFF && b[2] == 0x7F && b[3] == 0x01 && b[4] == 0x00 && b[5] == 0x80);
-    UsbAudioDriver::convertSamples(s, 1, b, 4, 4, 2); // stereo pair on channels 3-4 of 4
+    UsbAudioDriver::convertSamples(s, 1, b, 4, 4); // one frame of 4 channels
     int32_t v[4];
     memcpy(v, b, 16);
-    CHECK(v[0] == 0 && v[1] == 0 && v[2] == 2147483647 && v[3] == -2147483647);
+    CHECK(v[0] == 2147483647 && v[1] == -2147483647 && v[2] == 1073741824 && v[3] == 2147483647);
 }
 
 static void testFeedbackDecode()
@@ -467,10 +473,12 @@ static void testImplicitFeedback()
     rig.io->deviceRate = 47990;
     UsbAudioOptions opt;
     opt.directMidi = true;
-    opt.firstChannel = 2;
+    opt.minChannels = 4;
+    rig.firstOut = 2;
     opt.urbMicros = 2000;
     opt.urbCount = 3;
     CHECK(rig.drv->start(opt, rig.callbacks(), false));
+    CHECK(rig.drv->outputChannels() == 10);
     CHECK(rig.io->claimedNow.size() == 4); // control, playback, capture, MIDI
     CHECK(rig.io->altNow[2] == 1);
     rig.run(0.5);

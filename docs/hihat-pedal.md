@@ -1,0 +1,70 @@
+# Setup > Hi-hat pedal
+
+A live picture of the hi-hat pedal, a guided calibration, and foot chick / splash
+handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
+`DrumEngine::setHiHatPedal`, `setFootSplash`, `hiHatState`, `kitPedalZones`.
+
+## What the page does
+
+- **Graphic.** Top bar: the raw value the module sends on the pedal CC, laid out
+  from the open stop (left) to the closed stop (right), with draggable OPEN and
+  CLOSED stops. Bottom bar: CC4 as the kit hears it (0 open, 127 closed), split into
+  the sounds the loaded kit plays along the travel: the kit's own `locc4`/`hicc4`
+  zones on the open hi-hat note, and, where the pad mapping has a hi-hat split, the
+  closed note from the CLOSED FROM marker up. The marker is draggable; a dashed
+  line on the top bar shows where that point is on the pedal. A red needle follows
+  the pedal through both bars. Recent hi-hat hits show as dots at the CC4 they were
+  played at (orange = closed).
+- **Calibration (3 steps).** 1) Rock the pedal fully open and closed: the app
+  watches every CC and picks the one with the widest range (any CC number, either
+  direction). 2) Foot off: that value is the open stop; the far end of the range
+  seen is the closed stop. 3) Press to where the cymbals just meet and tap Next:
+  that becomes CLOSED FROM (or Skip).
+- **Curve.** Linear, Stays open longer (t²), Closes sooner (1 − (1 − t)²).
+- **Foot.** Lists every foot note (pads mapped to app note 44) with velocity and
+  pedal position, so you can see whether the module sends anything for a splash.
+  Optional app-made splash: when CC4 reaches CLOSED FROM and drops back more than
+  24 below it within the window (default 200 ms), the engine plays the kit's open
+  hi-hat (app note 46), louder the faster. Off by default. Chick volume is set in
+  Velocity check (per-pad scaling on the foot note).
+
+## Engine
+
+- `setHiHatPedal(cc, lut[128], closedFrom)`: CC `cc` becomes CC4 through `lut`
+  (raw → CC4) instead of the CC map; any other CC mapped to CC4 is dropped while it
+  is on. `closedFrom` replaces the old fixed split point (64) and applies whether
+  calibrated or not.
+- The hit log packs CC4 at the hit into bits 24-30 (`hitsSince`).
+- `kitPedalZones(kitNote)`: the CC4 ranges of the kit's attack regions on that key,
+  read from sfizz at load (`pedalZonesByKey`). sfizz stores `hicc N` just below
+  (N + 1) / 127.
+
+## Research (2026-12-14)
+
+- ATV publishes no MIDI implementation for the xD3, so the pedal CC number and
+  direction are unknown; the calibration finds both. The xD3 has HH Closed Adjust
+  (close point; raise it until the hat sounds fully closed) and Pedal HH Sens
+  (foot-close and foot-splash volume); firmware v1.3 recommended for the hi-hat.
+  Source: aDrums, "ATV Product Focus: Hi-Hat",
+  https://www.adrums.global/post/atv-product-focus-hi-hat
+- Inside xD3 kit files the hi-hat bow/edge use four openness bands split at CC-like
+  values 60 / 95 / 126 / 127 (half, slight, loose, close), and the foot tone has a
+  foot-splash band (63) and a foot-close band (127)
+  (andymantell/ATV-EXS-5-kit-spec SPEC.md §8.3). So the module itself works on
+  0 = open .. 127 = closed internally; whether MIDI out matches is unconfirmed.
+- Roland TD-30: the pedal CC is selectable (CC1, 2, 4, 11, 16-19), values 0-127;
+  foot close/splash notes come from the hi-hat note map (44 pedal hi-hat by
+  default). Source: TD-30 MIDI Implementation,
+  https://static.roland.com/assets/media/pdf/TD-30_MIDI_Imple_e01.pdf
+- MegaDrum's pedal settings (calibration low/high, auto levels, reverse, curves,
+  open/closed thresholds on a 0 open .. 127 closed scale, chick delay, splash by
+  press speed) were the model for this page:
+  https://azdrums.github.io/megadrum/hihat-pedal-settings
+- Alesis Nitro Ultimate XL sends pedal movement as aftertouch (docs/midi-presets.md);
+  not handled by this page.
+
+## Not verified
+
+Nothing here has run on a phone or with the xD3 / aD-H14 yet. The graphic and
+page layout are checked with the Robolectric screenshot test (18-20) only; the
+app-made splash timing and the kit zone reading have not been tried with real kits.

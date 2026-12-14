@@ -2,6 +2,8 @@
 
 #include <amidi/AMidi.h>
 
+#include <atomic>
+#include <atomic>
 #include <ctime>
 #include <algorithm>
 #include <memory>
@@ -9,6 +11,8 @@
 #include <vector>
 
 #include "DrumEngine.h"
+#include "take/TakeFiles.h"
+#include "take/TakeRender.h"
 
 namespace {
 std::unique_ptr<DrumEngine> gEngine;
@@ -20,6 +24,15 @@ DrumEngine& engine()
     return *gEngine;
 }
 
+// Offline take jobs (export, re-render): one at a time, from a Java worker thread.
+std::atomic<float> gJobProgress { 0.0f };
+std::atomic<bool> gJobCancel { false };
+
+jstring errOrNull(JNIEnv* env, const std::string& err)
+{
+    return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
+}
+
 std::string toString(JNIEnv* env, jstring s)
 {
     const char* c = env->GetStringUTFChars(s, nullptr);
@@ -28,6 +41,9 @@ std::string toString(JNIEnv* env, jstring s)
     return out;
 }
 } // namespace
+
+// For the other JNI files (jni_file_player.cpp).
+DrumEngine& jniEngine() { return engine(); }
 
 #define JNI_FN(name) Java_dev_drummodule_proto_NativeEngine_##name
 
@@ -41,7 +57,7 @@ JNIEXPORT jboolean JNICALL JNI_FN(startAudio)(JNIEnv*, jclass, jint deviceId, ji
 // Returns the setup report; usbActive() says whether it worked.
 JNIEXPORT jstring JNICALL JNI_FN(startUsbAudio)(JNIEnv* env, jclass, jint fd, jbyteArray descriptors,
                                                jint rate, jint urbMicros, jint urbCount,
-                                               jint firstChannel, jboolean directMidi,
+                                               jint minChannels, jboolean directMidi,
                                                jboolean probeOnly)
 {
     std::vector<uint8_t> desc;
@@ -54,7 +70,7 @@ JNIEXPORT jstring JNICALL JNI_FN(startUsbAudio)(JNIEnv* env, jclass, jint fd, jb
     opt.preferredRate = rate;
     opt.urbMicros = urbMicros;
     opt.urbCount = urbCount;
-    opt.firstChannel = firstChannel;
+    opt.minChannels = minChannels;
     opt.directMidi = directMidi;
     opt.probeOnly = probeOnly;
     engine().startUsbAudio(fd, std::move(desc), opt);
@@ -148,6 +164,11 @@ JNIEXPORT void JNICALL JNI_FN(setClickMode)(JNIEnv*, jclass, jboolean on)
     engine().setClickMode(on);
 }
 
+JNIEXPORT void JNICALL JNI_FN(setChokeGroup)(JNIEnv*, jclass, jint padNote, jint group)
+{
+    engine().setChokeGroup(padNote, group);
+}
+
 JNIEXPORT void JNICALL JNI_FN(resetNoteMap)(JNIEnv*, jclass)
 {
     engine().resetNoteMap();
@@ -166,6 +187,42 @@ JNIEXPORT void JNICALL JNI_FN(setCcMap)(JNIEnv*, jclass, jint fromCc, jint toCc,
 JNIEXPORT void JNICALL JNI_FN(resetCcMap)(JNIEnv*, jclass)
 {
     engine().resetCcMap();
+}
+
+JNIEXPORT void JNICALL JNI_FN(setHiHatPedal)(JNIEnv* env, jclass, jint pedalCc, jbyteArray lut, jint closedFrom)
+{
+    if (lut && env->GetArrayLength(lut) >= 128) {
+        uint8_t buf[128];
+        env->GetByteArrayRegion(lut, 0, 128, reinterpret_cast<jbyte*>(buf));
+        engine().setHiHatPedal(pedalCc, buf, closedFrom);
+    } else {
+        engine().setHiHatPedal(-1, nullptr, closedFrom);
+    }
+}
+
+JNIEXPORT void JNICALL JNI_FN(setFootSplash)(JNIEnv*, jclass, jint kitNote, jint windowMs)
+{
+    engine().setFootSplash(kitNote, windowMs);
+}
+
+JNIEXPORT jintArray JNICALL JNI_FN(hiHatState)(JNIEnv* env, jclass)
+{
+    int v[4];
+    engine().hiHatState(v);
+    jint vals[4] = { v[0], v[1], v[2], v[3] };
+    jintArray arr = env->NewIntArray(4);
+    env->SetIntArrayRegion(arr, 0, 4, vals);
+    return arr;
+}
+
+JNIEXPORT jintArray JNICALL JNI_FN(kitPedalZones)(JNIEnv* env, jclass, jint kitNote)
+{
+    const std::vector<uint16_t> zones = engine().kitPedalZones(kitNote);
+    std::vector<jint> vals(zones.begin(), zones.end());
+    jintArray arr = env->NewIntArray(jsize(vals.size()));
+    if (!vals.empty())
+        env->SetIntArrayRegion(arr, 0, jsize(vals.size()), vals.data());
+    return arr;
 }
 
 JNIEXPORT jint JNICALL JNI_FN(ccValue)(JNIEnv*, jclass, jint cc)
@@ -383,6 +440,203 @@ JNIEXPORT jfloat JNICALL JNI_FN(fxTakeGainReduction)(JNIEnv*, jclass)
 JNIEXPORT void JNICALL JNI_FN(setMasterVolume)(JNIEnv*, jclass, jfloat gain)
 {
     engine().setMasterVolume(gain);
+}
+
+// ---- Kit mixer and output routing ----
+
+JNIEXPORT void JNICALL JNI_FN(mixSetChannel)(JNIEnv*, jclass, jint channel, jfloat gain, jfloat pan,
+                                             jboolean mute, jboolean solo)
+{
+    engine().mixer().setChannel(channel, gain, pan, mute, solo);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetTune)(JNIEnv*, jclass, jint channel, jfloat cents)
+{
+    engine().setChannelTune(channel, cents);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetRoute)(JNIEnv*, jclass, jint channel, jint dest, jboolean alsoMain)
+{
+    engine().mixer().setRoute(channel, dest, alsoMain);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetSourceRoute)(JNIEnv*, jclass, jint source, jint dest, jboolean alsoMain)
+{
+    engine().mixer().setSourceRoute(source, dest, alsoMain);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetMainOutput)(JNIEnv*, jclass, jint firstChannel)
+{
+    engine().mixer().setMainOutput(firstChannel);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(mixChannelsNeeded)(JNIEnv*, jclass)
+{
+    return engine().mixer().channelsNeeded();
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixTakePeaks)(JNIEnv* env, jclass, jfloatArray out)
+{
+    if (!out)
+        return;
+    const jsize n = std::min<jsize>(env->GetArrayLength(out), KitMixer::kNumChannels);
+    float v[KitMixer::kNumChannels];
+    for (int c = 0; c < n; ++c)
+        v[c] = engine().mixer().takePeak(c);
+    env->SetFloatArrayRegion(out, 0, n, v);
+}
+
+JNIEXPORT void JNICALL JNI_FN(setKitNoteChannels)(JNIEnv* env, jclass, jbyteArray channels)
+{
+    if (!channels || env->GetArrayLength(channels) < 128)
+        return;
+    uint8_t t[128];
+    env->GetByteArrayRegion(channels, 0, 128, reinterpret_cast<jbyte*>(t));
+    engine().setKitNoteChannels(t);
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(mixerState)(JNIEnv* env, jclass)
+{
+    std::string why;
+    const int s = engine().mixerState(why);
+    const std::string text = std::to_string(s) + ":" + why;
+    return env->NewStringUTF(text.c_str());
+}
+
+JNIEXPORT jint JNICALL JNI_FN(outputChannels)(JNIEnv*, jclass)
+{
+    return engine().outputChannels();
+}
+
+// ---- Recording takes ----
+
+JNIEXPORT jstring JNICALL JNI_FN(recStart)(JNIEnv* env, jclass, jstring dir, jint maxSeconds)
+{
+    std::string err;
+    engine().recorder().start(toString(env, dir), maxSeconds, err);
+    return errOrNull(env, err);
+}
+
+JNIEXPORT void JNICALL JNI_FN(recStop)(JNIEnv*, jclass)
+{
+    engine().recorder().stop();
+}
+
+// {recording, sample rate, frames, dropped frames, peak drums, peak click, peak track, events}
+JNIEXPORT jdoubleArray JNICALL JNI_FN(recStatus)(JNIEnv* env, jclass)
+{
+    const TakeRecorder::Status s = engine().recorder().status();
+    const jdouble v[8] = { s.recording ? 1.0 : 0.0, double(s.sampleRate), double(s.frames), double(s.dropped),
+                           s.peak[0], s.peak[1], s.peak[2], double(s.events) };
+    jdoubleArray out = env->NewDoubleArray(8);
+    env->SetDoubleArrayRegion(out, 0, 8, v);
+    return out;
+}
+
+// Why the last take ended by itself, then any error; "" if neither.
+JNIEXPORT jstring JNICALL JNI_FN(recMessage)(JNIEnv* env, jclass)
+{
+    const TakeRecorder::Status s = engine().recorder().status();
+    std::string m;
+    if (!s.endReason.empty())
+        m = "Recording stopped because " + s.endReason + ".";
+    if (!s.error.empty())
+        m += (m.empty() ? "" : " ") + s.error;
+    return env->NewStringUTF(m.c_str());
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(takeOpen)(JNIEnv* env, jclass, jobjectArray stems)
+{
+    std::vector<std::string> paths;
+    const jsize n = env->GetArrayLength(stems);
+    for (jsize i = 0; i < n; ++i) {
+        jstring s = static_cast<jstring>(env->GetObjectArrayElement(stems, i));
+        paths.push_back(s ? toString(env, s) : std::string());
+        if (s)
+            env->DeleteLocalRef(s);
+    }
+    std::string err;
+    engine().takePlayer().open(paths, err);
+    return errOrNull(env, err);
+}
+
+JNIEXPORT void JNICALL JNI_FN(takeClose)(JNIEnv*, jclass)
+{
+    engine().takePlayer().close();
+}
+
+JNIEXPORT void JNICALL JNI_FN(takePlay)(JNIEnv*, jclass)
+{
+    engine().takePlayer().play();
+}
+
+JNIEXPORT void JNICALL JNI_FN(takePause)(JNIEnv*, jclass)
+{
+    engine().takePlayer().pause();
+}
+
+JNIEXPORT void JNICALL JNI_FN(takeSeek)(JNIEnv*, jclass, jlong frame)
+{
+    engine().takePlayer().seek(frame);
+}
+
+JNIEXPORT void JNICALL JNI_FN(takeSetGain)(JNIEnv*, jclass, jint stem, jfloat gain)
+{
+    engine().takePlayer().setGain(stem, gain);
+}
+
+// {loaded, playing, sample rate, position, length}
+JNIEXPORT jlongArray JNICALL JNI_FN(takeStatus)(JNIEnv* env, jclass)
+{
+    const TakePlayer::Status s = engine().takePlayer().status();
+    const jlong v[5] = { s.loaded, s.playing, s.sampleRate, s.position, s.length };
+    jlongArray out = env->NewLongArray(5);
+    env->SetLongArrayRegion(out, 0, 5, v);
+    return out;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(takeExport)(JNIEnv* env, jclass, jstring dir, jstring outPath, jint format,
+                                            jfloatArray gains)
+{
+    float g[3] = { 1.0f, 1.0f, 1.0f };
+    env->GetFloatArrayRegion(gains, 0, std::min<jsize>(3, env->GetArrayLength(gains)), g);
+    gJobProgress.store(0.0f);
+    gJobCancel.store(false);
+    return errOrNull(env, takefiles::exportMix(toString(env, dir), toString(env, outPath), format, g, &gJobProgress,
+                                               &gJobCancel));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(takeWriteMidi)(JNIEnv* env, jclass, jstring dir, jstring outPath,
+                                               jbyteArray table, jdouble bpm, jint rate)
+{
+    uint8_t t[128];
+    env->GetByteArrayRegion(table, 0, 128, reinterpret_cast<jbyte*>(t));
+    return errOrNull(env, takefiles::writeMidi(toString(env, dir), toString(env, outPath), t, bpm, rate));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(takeRerender)(JNIEnv* env, jclass, jstring dir, jstring outWav, jstring kitPath,
+                                              jbyteArray table, jfloatArray fx)
+{
+    unsigned char t[128];
+    env->GetByteArrayRegion(table, 0, 128, reinterpret_cast<jbyte*>(t));
+    float f[15] = {};
+    env->GetFloatArrayRegion(fx, 0, std::min<jsize>(15, env->GetArrayLength(fx)), f);
+    uint8_t channels[128];
+    engine().kitNoteChannels(channels);
+    gJobProgress.store(0.0f);
+    gJobCancel.store(false);
+    return errOrNull(env, rerenderDrums(toString(env, dir), toString(env, outWav), toString(env, kitPath), t, f,
+                                        &gJobProgress, &gJobCancel, channels));
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(takeJobProgress)(JNIEnv*, jclass)
+{
+    return gJobProgress.load();
+}
+
+JNIEXPORT void JNICALL JNI_FN(takeJobCancel)(JNIEnv*, jclass)
+{
+    gJobCancel.store(true);
 }
 
 } // extern "C"

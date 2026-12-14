@@ -21,7 +21,7 @@ final class NativeEngine {
      * probeOnly. Returns the setup report; usbActive() says whether it is streaming.
      */
     static native String startUsbAudio(int fd, byte[] rawDescriptors, int sampleRate, int urbMicros,
-            int urbCount, int firstChannel, boolean directMidi, boolean probeOnly);
+            int urbCount, int minChannels, boolean directMidi, boolean probeOnly);
 
     static native void stopUsbAudio();
 
@@ -58,6 +58,13 @@ final class NativeEngine {
     /** Incoming pad note padNote will play kit note kitNote. */
     static native void setNoteMap(int padNote, int kitNote);
 
+    /**
+     * Cymbal choke group of an incoming pad note (0 = none). Poly aftertouch on
+     * a pad fades out every kit note played by pads in the same group. Cleared
+     * by {@link #resetNoteMap()}.
+     */
+    static native void setChokeGroup(int padNote, int group);
+
     static native void resetNoteMap();
 
     /** Incoming padNote plays openNote or closedNote by hi-hat pedal (CC4) position; -1s remove it. */
@@ -68,6 +75,23 @@ final class NativeEngine {
 
     /** Resets CC mapping to identity and removes all hi-hat splits. */
     static native void resetCcMap();
+
+    // ---- Hi-hat pedal (Setup > Hi-hat pedal) ----
+
+    /**
+     * Incoming CC pedalCc becomes CC4 through lut (128 bytes: raw value -> CC4, 127 = closed);
+     * pedalCc -1 or a null lut turns that off. Hi-hat splits play closed from CC4 >= closedFrom.
+     */
+    static native void setHiHatPedal(int pedalCc, byte[] lut, int closedFrom);
+
+    /** Splash made in the app when the pedal closes and snaps open within windowMs; kitNote -1 = off. */
+    static native void setFootSplash(int kitNote, int windowMs);
+
+    /** {last raw pedal CC value or -1, last CC4, closedFrom, app splashes played}. */
+    static native int[] hiHatState();
+
+    /** The loaded kit's CC4 zones on this kit note, packed lo << 8 | hi; empty if none. */
+    static native int[] kitPedalZones(int kitNote);
 
     /** Last raw value received for this CC, or -1 if none yet. */
     static native int ccValue(int cc);
@@ -89,7 +113,8 @@ final class NativeEngine {
 
     /**
      * {total hit count, then each pad hit since {@code since} (last 256 at most), oldest first,
-     * packed as padNote << 16 | raw velocity << 8 | played velocity}. Pass the count back next time.
+     * packed as CC4 at the hit << 24 | padNote << 16 | raw velocity << 8 | played velocity}.
+     * Pass the count back next time.
      */
     static native long[] hitsSince(long since);
 
@@ -167,4 +192,86 @@ final class NativeEngine {
      * underruns, skips, dropped frames}. Peaks reset on each call: poll from one place.
      */
     static native double[] captureInfo();
+
+    // ---- Kit mixer and output routing (see KitMixer.h) ----
+
+    /** Volume (linear gain, 1 = unity), pan (-1..1), mute and solo of a mixer channel. */
+    static native void mixSetChannel(int channel, float gain, float pan, boolean mute, boolean solo);
+
+    /** Tuning of a mixer channel in cents; applies to hits that start afterwards. */
+    static native void mixSetTune(int channel, float cents);
+
+    /**
+     * Where a mixer channel goes: -1 = main mix, else a 0-based interface
+     * channel (stereo pair from there), | 0x100 for that one output alone.
+     * alsoMain keeps it in the main mix too.
+     */
+    static native void mixSetRoute(int channel, int dest, boolean alsoMain);
+
+    /** Same, for the click (0) and the play-along audio (1). */
+    static native void mixSetSourceRoute(int source, int dest, boolean alsoMain);
+
+    /** First interface channel of the main mix (0 = outputs 1-2). */
+    static native void mixSetMainOutput(int firstChannel);
+
+    /** Interface channels the current routing needs. */
+    static native int mixChannelsNeeded();
+
+    /** Post-fader peak per mixer channel since the last call (linear). */
+    static native void mixTakePeaks(float[] out);
+
+    /** Mixer channel of each kit note (128 entries). */
+    static native void setKitNoteChannels(byte[] channels);
+
+    /** "1:", "0:reason" (tuning only) or "-1:reason" (no per-pad control) for the loaded kit. */
+    static native String mixerState();
+
+    /** Channels of the running output (0 when stopped). */
+    static native int outputChannels();
+
+    // ---- Recording takes (see take/TakeRecorder.h): drums, click and play-along as
+    //      separate stems, recorded before master volume, plus every note/CC the kit got. ----
+
+    /** Starts recording into dir (must exist). Returns null, or an error message. */
+    static native String recStart(String dir, int maxSeconds);
+
+    /** Stops and finishes the files (blocks briefly). */
+    static native void recStop();
+
+    /** {recording 0/1, sample rate, frames, dropped frames, peak drums, peak click, peak track, events}. */
+    static native double[] recStatus();
+
+    /** Why the last take ended by itself and/or what went wrong; "" if nothing. */
+    static native String recMessage();
+
+    /** Loads a take's stems {drums, click, track} for playback (null/missing entries skipped). */
+    static native String takeOpen(String[] stemPaths);
+
+    static native void takeClose();
+
+    static native void takePlay();
+
+    static native void takePause();
+
+    static native void takeSeek(long frame);
+
+    /** stem 0 drums, 1 click, 2 track; gain 0..2. */
+    static native void takeSetGain(int stem, float gain);
+
+    /** {loaded, playing, sample rate, position frames, length frames}. */
+    static native long[] takeStatus();
+
+    /** Blocking (worker thread). format: 0 WAV 24-bit, 1 FLAC 24-bit, 2 WAV 16, 3 FLAC 16. */
+    static native String takeExport(String dir, String outPath, int format, float[] gains);
+
+    /** Writes the take's hits as a MIDI file; table maps recorded kit notes to written notes (-1 drops). */
+    static native String takeWriteMidi(String dir, String outPath, byte[] table, double bpm, int sampleRate);
+
+    /** Blocking (worker thread). Renders the take's hits with another kit to outWav. */
+    static native String takeRerender(String dir, String outWav, String kitPath, byte[] table, float[] fx);
+
+    /** 0..1 progress of the running export or re-render. */
+    static native float takeJobProgress();
+
+    static native void takeJobCancel();
 }

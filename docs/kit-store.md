@@ -77,6 +77,13 @@ Checked by reading the sample file names each note plays in sfizz f9336e5 (2026-
 | Virtuosity Drums | 45->48, 43->41, 47->50, 37->88 | Two toms: 48 high, 41 low (43 and 45 are its off-centre and rimshot). 47 is a tom cross-stick, so tom 2's rim plays the high tom's off-centre (50). 37 is a stick shot; the cross-stick is on 88. |
 | SM Drums | 40->39, 45->47, 43->45, 41->43, 50->48, 44->50, 49->56, 51->62, 53->63 | Own layout: toms 48/47/45/43, 40 is a second snare (39 is the rimshot), 44 a loose hat (50 is the foot), 49 a foot-open hat, crashes 54-57, rides 60-63. |
 
+Snare cross-stick (internal note 37), checked 2026-12-14 by sample names in sfizz or the
+kit's keymap: AVL (all four) 37 side stick, Salamander 41 (mapped), Big Rusty 37
+`sn_ss`, Unruly sticks and brushes 37 `s14_sstick`, Naked Drums 37 sidestick, SM Drums 37
+sidestick, Virtuosity 88 (mapped). No cross-stick sample exists in Swirly (brush kit, 37
+plays the rim 40), MuldjordKit (37 plays its rimshot) or Sam's Sonor (37 is a snare hit;
+the kit has no rim samples either), so those three can't be fixed by a note map.
+
 Hi-hat pedal (CC4): the app follows the e-kit convention, 127 = closed. Big Rusty and
 Unruly e-kit programs and Naked Drums already do. Swirly's keymap ships with the
 keyboard direction (127 = open), so the installer switches it to the e-kit block that

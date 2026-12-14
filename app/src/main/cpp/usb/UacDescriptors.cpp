@@ -1,5 +1,6 @@
 #include "UacDescriptors.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace uac {
@@ -235,18 +236,18 @@ Device parse(const uint8_t* raw, size_t size)
     return dev;
 }
 
-const StreamAlt* choosePlaybackAlt(const Device& dev, int firstChannel)
+const StreamAlt* choosePlaybackAlt(const Device& dev, int minChannels, bool widest)
 {
     const StreamAlt* best = nullptr;
     int bestScore = -1;
     for (const auto& a : dev.alts) {
-        if (!a.isOutput || !a.usable() || a.channels < firstChannel + 2)
+        if (!a.isOutput || !a.usable() || a.channels < std::max(2, minChannels))
             continue;
         if (a.data.maxPacketBytes < a.frameBytes())
             continue;
         int score = a.bitResolution == 24 ? 3000 : a.bitResolution >= 32 ? 2000
             : a.bitResolution >= 16 ? 1000 : 0;
-        score += 500 - a.channels; // fewer channels = less bandwidth
+        score += widest ? a.channels : 500 - a.channels; // fewer channels = less bandwidth
         if (score > bestScore) {
             bestScore = score;
             best = &a;

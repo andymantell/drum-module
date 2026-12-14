@@ -1,9 +1,10 @@
 // Checks SfzGroupRouting against a real sfizz build (not in run.sh: it needs
 // sfizz f9336e5 built for the host first, and -DNDEBUG to match a Release
-// build of it). Used for the FX PR: kit notes land on the right outputs, kits
-// with their own <effect> are left alone, a header/library mismatch is refused.
+// build of it). Kit notes land on their mixer channel's output, a kit note
+// map moves them, per-channel tuning changes the pitch, kits with their own
+// <effect> are left on output 0 (but can be retuned).
 #include "SfzGroupRouting.h"
-#include "DrumFx.h"
+#include "KitMixer.h"
 #include <sfizz.hpp>
 #include <cmath>
 #include <cstdio>
@@ -27,34 +28,61 @@ static void wav(const std::string& path, float freq) {
 }
 
 // Plays `note` and returns the energy per output (5 stereo pairs).
-static std::vector<double> play(sfz::Sfizz& s, int note) {
+
+static constexpr int NO = KitMixer::kNumChannels;
+
+// Plays `note` and returns the energy per output, plus the zero crossings per
+// second of the loudest output (pitch).
+static std::vector<double> play(sfz::Sfizz& s, int note, double* hz = nullptr) {
     s.allSoundOff();
-    std::vector<std::vector<float>> ch(10, std::vector<float>(1024));
-    float* p[10]; for (int i = 0; i < 10; ++i) p[i] = ch[i].data();
-    for (int b = 0; b < 4; ++b) s.renderBlock(p, 1024, 5); // flush
+    std::vector<std::vector<float>> ch(2 * NO, std::vector<float>(1024));
+    float* p[2 * NO]; for (int i = 0; i < 2 * NO; ++i) p[i] = ch[size_t(i)].data();
+    for (int b = 0; b < 4; ++b) s.renderBlock(p, 1024, NO); // flush
     s.noteOn(0, note, 100);
-    std::vector<double> e(5, 0.0);
+    std::vector<double> e(NO, 0.0);
+    std::vector<int> zc(NO, 0);
+    std::vector<float> last(NO, 0.0f);
     for (int b = 0; b < 8; ++b) {
-        s.renderBlock(p, 1024, 5);
-        for (int o = 0; o < 5; ++o) for (int i = 0; i < 1024; ++i) e[o] += double(ch[2*o][i]) * ch[2*o][i] + double(ch[2*o+1][i]) * ch[2*o+1][i];
+        s.renderBlock(p, 1024, NO);
+        for (int o = 0; o < NO; ++o) for (int i = 0; i < 1024; ++i) {
+            const float l = ch[size_t(2*o)][size_t(i)], r = ch[size_t(2*o+1)][size_t(i)];
+            e[size_t(o)] += double(l) * l + double(r) * r;
+            if ((l >= 0) != (last[size_t(o)] >= 0) && b >= 1) zc[size_t(o)]++;
+            last[size_t(o)] = l;
+        }
     }
     s.noteOff(0, note, 0);
+    if (hz) {
+        int best = 0; for (int o = 1; o < NO; ++o) if (e[size_t(o)] > e[size_t(best)]) best = o;
+        *hz = zc[size_t(best)] / 2.0 / (7 * 1024 / 48000.0);
+    }
     return e;
 }
+
+static KitRegions regions;
+static uint8_t table[128];
+static float tune[NO];
 
 static bool load(sfz::Sfizz& s, const std::string& path, std::string& routing) {
     const std::string w = groupRoutingWrapper(path);
     const std::string dir = path.substr(0, path.find_last_of('/'));
     if (!s.loadSfzString(dir + "/.drum-module-fx-wrapper.sfz", w)) return false;
-    std::string why;
-    int r = routeRegionsByGroup(s, why);
-    routing = r >= 0 ? std::to_string(r) + " routed" : "not routed: " + why;
+    regions = collectKitRegions(s);
+    for (int n = 0; n < 128; ++n) table[n] = uint8_t(KitMixer::channelForGmNote(n));
+    for (float& t : tune) t = 0.0f;
+    int r = applyRegionSettings(regions, table, tune, NO);
+    routing = regions.routable ? std::to_string(r) + " routed" : "not routed: " + regions.why;
     return true;
+}
+
+static int loudest(const std::vector<double>& e) {
+    int best = 0; for (int o = 1; o < NO; ++o) if (e[size_t(o)] > e[size_t(best)]) best = o;
+    return best;
 }
 
 int main() {
     const std::string dir = "/tmp/routetest/kit";
-    mkdir(dir.c_str(), 0755); mkdir((dir + "/samples").c_str(), 0755);
+    mkdir("/tmp/routetest", 0755); mkdir(dir.c_str(), 0755); mkdir((dir + "/samples").c_str(), 0755);
     wav(dir + "/samples/a.wav", 220);
     // A typical drum kit layout: control default_path, groups, includes.
     std::ofstream(dir + "/inc.sfz") << "<group> key=42 <region> sample=a.wav\n";
@@ -63,35 +91,60 @@ int main() {
         "<group> key=36 <region> sample=a.wav lovel=1 hivel=64 <region> sample=a.wav lovel=65 hivel=127\n"
         "<group> key=38 <region> sample=a.wav\n"
         "<group> key=48 <region> sample=a.wav\n"
+        "<group> key=45 <region> sample=a.wav tune=100\n"
         "#include \"inc.sfz\"\n"
         "<group> key=56 <region> sample=a.wav\n";
     sfz::Sfizz s; s.setSampleRate(48000); s.setSamplesPerBlock(1024);
     std::string routing;
     CHECK(load(s, dir + "/kit.sfz", routing), "load failed");
     printf("regions %d, %s\n", s.getNumRegions(), routing.c_str());
-    CHECK(s.getNumRegions() == 7, "regions %d (6 + placeholder)", s.getNumRegions());
-    CHECK(routing == "5 routed", "%s", routing.c_str());
-    const int notes[] = { 36, 38, 48, 42, 56 };
-    const int want[] = { DrumFx::Kick, DrumFx::Snare, DrumFx::Toms, DrumFx::Cymbals, DrumFx::Other };
-    for (int k = 0; k < 5; ++k) {
+    CHECK(s.getNumRegions() == 8, "regions %d (7 + placeholder)", s.getNumRegions());
+    CHECK(routing == "6 routed", "%s", routing.c_str());
+    const int notes[] = { 36, 38, 48, 45, 42, 56 };
+    const int want[] = { KitMixer::Kick, KitMixer::Snare, KitMixer::Tom1, KitMixer::Tom2, KitMixer::HiHat, KitMixer::Other };
+    for (int k = 0; k < 6; ++k) {
         auto e = play(s, notes[k]);
-        printf("note %d:", notes[k]); for (double x : e) printf(" %.1f", x); printf("\n");
-        for (int o = 0; o < 5; ++o) {
-            if (o == want[k]) CHECK(e[o] > 1.0, "note %d silent on output %d", notes[k], o);
-            else CHECK(e[o] == 0.0, "note %d leaked to output %d", notes[k], o);
+        printf("note %d -> output %d\n", notes[k], loudest(e));
+        for (int o = 0; o < NO; ++o) {
+            if (o == want[k]) CHECK(e[size_t(o)] > 1.0, "note %d silent on output %d", notes[k], o);
+            else CHECK(e[size_t(o)] == 0.0, "note %d leaked to output %d", notes[k], o);
         }
     }
     // Note 0 vel 1 (placeholder) is silent.
     { s.allSoundOff(); auto e = play(s, 0); double t = 0; for (double x : e) t += x; CHECK(t == 0.0, "placeholder made sound"); }
 
-    // Kit with its own <effect>: left alone, everything on output 0.
+    // Tuning: kick up an octave; tom 2 keeps its own tune=100 on top.
+    double hz0 = 0, hz1 = 0, hzTom = 0, hzTom2 = 0;
+    play(s, 36, &hz0);
+    play(s, 45, &hzTom);
+    tune[KitMixer::Kick] = 1200.0f;
+    tune[KitMixer::Tom2] = -100.0f;
+    applyRegionSettings(regions, table, tune, NO);
+    play(s, 36, &hz1);
+    play(s, 45, &hzTom2);
+    printf("kick %.1f Hz -> %.1f Hz; tom 2 %.1f Hz -> %.1f Hz\n", hz0, hz1, hzTom, hzTom2);
+    CHECK(std::abs(hz0 - 220) < 5 && std::abs(hz1 - 440) < 8, "kick tune %.1f -> %.1f", hz0, hz1);
+    CHECK(std::abs(hzTom - 233.1) < 5 && std::abs(hzTom2 - 220) < 5, "tom tune %.1f -> %.1f", hzTom, hzTom2);
+    tune[KitMixer::Kick] = 0.0f;
+    tune[KitMixer::Tom2] = 0.0f;
+
+    // A kit note map: this kit's note 56 is really the ride.
+    table[56] = KitMixer::Ride;
+    applyRegionSettings(regions, table, tune, NO);
+    { auto e = play(s, 56); CHECK(loudest(e) == KitMixer::Ride && e[0] == 0.0, "remapped note not on Ride"); }
+
+    // Kit with its own <effect>: left on output 0, but tuning still works.
     std::ofstream(dir + "/fxkit.sfz") << "<control> default_path=samples/\n<effect> type=lofi bitred=90\n"
         "<group> key=36 <region> sample=a.wav\n";
     sfz::Sfizz s2; s2.setSampleRate(48000); s2.setSamplesPerBlock(1024);
     CHECK(load(s2, dir + "/fxkit.sfz", routing), "fx kit load failed");
     printf("fx kit: %s\n", routing.c_str());
     CHECK(routing.find("own effects") != std::string::npos, "%s", routing.c_str());
+    CHECK(regions.layoutOk, "fx kit layout not ok");
     { auto e = play(s2, 36); CHECK(e[0] > 1.0 && e[1] == 0.0, "fx kit kick not on output 0"); }
+    tune[KitMixer::Kick] = 1200.0f;
+    applyRegionSettings(regions, table, tune, NO);
+    { double hz = 0; auto e = play(s2, 36, &hz); printf("fx kit kick tuned: %.1f Hz\n", hz); CHECK(e[0] > 1.0, "fx kit silent after tune"); }
 
     // Missing kit: load fails or has only the placeholder.
     sfz::Sfizz s3;

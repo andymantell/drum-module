@@ -14,10 +14,15 @@
 #include <vector>
 
 #include "DrumFx.h"
+#include "KitMixer.h"
+#include "SfzGroupRouting.h"
 #include "Metronome.h"
 #include "CaptureMixer.h"
+#include "FilePlayer.h"
 #include "MidiParser.h"
 #include "usb/UsbAudioDriver.h"
+#include "take/TakePlayer.h"
+#include "take/TakeRecorder.h"
 
 // Single-producer / single-consumer queue for note events triggered from the
 // UI ("Test hit" button). Lock-free so the audio callback never blocks.
@@ -95,14 +100,35 @@ public:
     // Pad mapping: incoming note padNote plays kit note kitNote.
     void setNoteMap(int padNote, int kitNote);
     void resetNoteMap();
+    // Cymbal choke group of an incoming pad note (0 = none: aftertouch on it
+    // chokes only its own kit note). Poly aftertouch on a pad chokes every
+    // kit note played by pads in the same group (bow, edge and bell of one
+    // cymbal), whatever the kit maps them to.
+    void setChokeGroup(int padNote, int group);
     // Hi-hat split: incoming padNote plays openNote or closedNote depending on
     // the current hi-hat pedal position (CC4 after CC mapping, 0 = open,
-    // 127 = closed). Pass -1 for both notes to remove the split.
+    // 127 = closed; closed from setHiHatPedal's closedFrom, default 64).
+    // Pass -1 for both notes to remove the split.
     void setHiHatSplit(int padNote, int openNote, int closedNote);
     // CC mapping: incoming CC fromCc is passed on as toCc, optionally inverted
     // (value -> 127 - value). Used to turn a module's pedal CC into CC4.
     void setCcMap(int fromCc, int toCc, bool invert);
     void resetCcMap(); // also removes all hi-hat splits
+
+    // Hi-hat pedal calibration (Setup > Hi-hat pedal). When pedalCc >= 0,
+    // incoming CC pedalCc is turned into CC4 through lut (128 entries, raw
+    // value -> CC4, 0 = open, 127 = closed) instead of the CC map. pedalCc -1
+    // turns the calibration off. closedFrom is where hi-hat splits switch to
+    // the closed note (CC4 >= closedFrom), calibrated or not.
+    void setHiHatPedal(int pedalCc, const uint8_t* lut, int closedFrom);
+    // App-made foot splash: when CC4 reaches closedFrom and then drops back
+    // below closedFrom - kSplashDrop within windowMs, play kitNote. -1 = off.
+    void setFootSplash(int kitNote, int windowMs);
+    // {last raw value of the pedal CC (-1 none), last CC4, closedFrom, splashes played}.
+    void hiHatState(int out[4]) const;
+    // CC4 ranges (lo << 8 | hi) that the loaded kit's regions on kitNote are limited to.
+    std::vector<uint16_t> kitPedalZones(int kitNote);
+    static constexpr int kSplashDrop = 24;
     int ccValue(int cc) const { return ccIn_[cc & 0x7F].load(std::memory_order_relaxed); }
     void lastHit(int64_t& count, int& note, int& velocity) const;
 
@@ -110,7 +136,8 @@ public:
     // maps[padNote * 128 + v]. maps must hold 128 * 128 bytes; 0 entries mean 1.
     void setVelocityMaps(const uint8_t* maps);
     // Every pad hit since `since` (at most the last kHitLogSize), oldest first,
-    // packed as padNote << 16 | raw velocity << 8 | played velocity. Returns
+    // packed as CC4 at the hit << 24 | padNote << 16 | raw velocity << 8 |
+    // played velocity. Returns
     // the total hit count, to pass as `since` next time.
     int64_t hitsSince(int64_t since, std::vector<uint32_t>& out) const;
     static constexpr int kHitLogSize = 256;
@@ -124,11 +151,39 @@ public:
     // Drum-bus effects (compressor, reverb with per-group sends). Setters are
     // thread-safe; see DrumFx.h.
     DrumFx& fx() { return fx_; }
+    // Kit mixer (per-pad volume, pan, mute/solo) and output routing of pads,
+    // click and play-along. Setters are thread-safe; see KitMixer.h.
+    KitMixer& mixer() { return mixer_; }
+    // Which mixer channel each kit note (the note the loaded kit plays, after
+    // the kit's note map) belongs to. 128 entries. Takes effect on the next
+    // audio block.
+    void setKitNoteChannels(const uint8_t channels[128]);
+    // Per-channel tuning in cents (applies to hits that start afterwards).
+    void setChannelTune(int channel, float cents);
+    // Whether the loaded kit's pads have their own mixer channels (1), can
+    // only be retuned (0), or neither (-1), with the reason.
+    int mixerState(std::string& why);
+    // Interface channels of the running output (2 for phone audio, the
+    // interface's channel count for direct USB, 0 when stopped).
+    int outputChannels() const { return outputChannels_.load(std::memory_order_relaxed); }
     // Master volume, 0..1 linear gain on the whole output. Thread-safe.
     void setMasterVolume(float gain) { masterGain_.store(std::max(0.0f, std::min(gain, 1.0f)), std::memory_order_relaxed); }
     // Audio captured from other apps (playback capture), mixed into the output.
     CaptureMixer& capture() { return capture_; }
     std::string captureStatsText();
+    // Recording takes (stems + events, see take/TakeRecorder.h) and playing
+    // them back through the output. Both are thread-safe from the UI side.
+    TakeRecorder& recorder() { return recorder_; }
+    TakePlayer& takePlayer() { return takePlayer_; }
+    // The kit mixer channel of each kit note (for re-rendering takes).
+    void kitNoteChannels(uint8_t out[128]) const
+    {
+        for (int n = 0; n < 128; ++n)
+            out[n] = noteChannel_[size_t(n)].load(std::memory_order_relaxed);
+    }
+    // A song file played by the app (play-along from files), mixed in like
+    // the capture. Setters are thread-safe; see FilePlayer.h.
+    FilePlayer& filePlayer() { return filePlayer_; }
 
     // Latency test: pads play a short click instead of the kit.
     void setClickMode(bool on) { clickMode_ = on; }
@@ -147,17 +202,20 @@ private:
     void renderAudio(float* out, int numFrames, int channels, int sampleRate);
     void pollMidi(int64_t nowNs);
     void handleMidi(const MidiMessage& m);
+    void chokeCymbal(int padNote, int value);
+    static constexpr float kChokeSeconds = 0.1f;
     int mapNote(int note) const
     {
         const int n = note & 0x7F;
         const int open = hhOpen_[n].load(std::memory_order_relaxed);
         if (open < 128) {
-            return hhPedal_.load(std::memory_order_relaxed) >= kHiHatClosedFrom
+            return hhPedal_.load(std::memory_order_relaxed) >= hhClosedFrom_.load(std::memory_order_relaxed)
                 ? hhClosed_[n].load(std::memory_order_relaxed) : open;
         }
         return noteMap_[n].load(std::memory_order_relaxed);
     }
-    static constexpr int kHiHatClosedFrom = 64;
+    static constexpr int kHiHatClosedFrom = 64; // default for hhClosedFrom_
+    void footSplashCheck(int cc4);
 
     static constexpr int kMaxBlock = 1024;
 
@@ -193,11 +251,13 @@ private:
     int directMidiCount_ = 0;
 
     CaptureMixer capture_;
+    FilePlayer filePlayer_;
 
     TestHitQueue testHits_;
     std::array<std::atomic<uint8_t>, 128> noteMap_ {};
     std::array<std::atomic<uint8_t>, 128> hhOpen_ {};   // 255 = no split
     std::array<std::atomic<uint8_t>, 128> hhClosed_ {};
+    std::array<std::atomic<uint8_t>, 128> chokeGroup_ {};
     std::array<std::atomic<uint8_t>, 128> ccMap_ {};    // target CC, bit 7 = invert
     std::array<std::atomic<int>, 128> ccIn_ {};         // last raw value per incoming CC (-1 = never)
     std::array<std::array<std::atomic<uint8_t>, 128>, 128> velMap_ {}; // [pad note][raw] -> played
@@ -206,15 +266,39 @@ private:
     std::mutex layersMutex_;
     std::array<std::vector<uint8_t>, 128> kitLayers_;
     std::atomic<int> hhPedal_ { 0 };                    // last CC4 value sent to sfizz
+    std::atomic<int> hhClosedFrom_ { kHiHatClosedFrom };
+    std::atomic<int> pedalCc_ { -1 };                   // calibrated pedal CC, -1 = off
+    std::atomic<int> pedalRaw_ { -1 };
+    std::array<std::atomic<uint8_t>, 128> pedalLut_ {};
+    std::atomic<int> splashNote_ { -1 };
+    std::atomic<int> splashWindowMs_ { 200 };
+    std::atomic<int64_t> splashes_ { 0 };
+    int64_t closedAtNs_ = -1;                           // audio thread: when CC4 last reached closed
+    bool splashArmed_ = false;
+    std::array<std::vector<uint16_t>, 128> kitZones_;   // guarded by layersMutex_
     std::atomic<int64_t> ccMessages_ { 0 };
     std::atomic<bool> clickMode_ { false };
     std::atomic<bool> pendingClick_ { false };
     std::vector<float> left_, right_;
+    std::array<std::vector<float>, 2 * KitMixer::kNumChannels> padBufs_;
     std::array<std::vector<float>, 2 * DrumFx::kNumGroups> groupBufs_;
+    std::vector<float> sourceBuf_; // interleaved stereo, kMaxBlock frames
+    KitMixer mixer_;
+    // Region routing/tuning. kitRegions_ is guarded by synthMutex_; the
+    // tables are atomics written by the UI and applied by whoever holds the
+    // synth lock when regionsDirty_ is set.
+    KitRegions kitRegions_;
+    std::array<std::atomic<uint8_t>, 128> noteChannel_ {};
+    std::array<std::atomic<float>, KitMixer::kNumChannels> tuneCents_ {};
+    std::atomic<bool> regionsDirty_ { false };
+    int applyRegionsLocked(); // returns the regions not on channel 0
+    std::atomic<int> outputChannels_ { 0 };
     DrumFx fx_;
     std::atomic<float> masterGain_ { 1.0f };
     float masterNow_ = 1.0f; // audio thread
     Metronome metronome_;
+    TakeRecorder recorder_;
+    TakePlayer takePlayer_;
 
     // Stats written by the audio thread, read by the UI thread.
     std::atomic<int64_t> callbacks_ { 0 };
@@ -226,6 +310,11 @@ private:
     std::atomic<int> lastChannel_ { 0 };
     std::atomic<int> lastCc_ { -1 };
     std::atomic<int> lastCcValue_ { 0 };
+    // Poly aftertouch (cymbal choke) received, and what it did.
+    std::atomic<int64_t> chokeMessages_ { 0 };
+    std::atomic<int> lastChokeNote_ { -1 };
+    std::atomic<int> lastChokeValue_ { 0 };
+    std::atomic<int> lastChokeVoices_ { 0 };
     std::atomic<int> activeVoices_ { 0 };
     // MIDI wait = time from Android timestamping the incoming MIDI bytes to
     // the audio callback handing the note to sfizz (microseconds).

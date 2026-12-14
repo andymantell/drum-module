@@ -1,4 +1,6 @@
 #include "DrumEngine.h"
+
+#include "CymbalChoke.h"
 #include "KitVelocityLayers.h"
 #include "SfzGroupRouting.h"
 
@@ -43,6 +45,13 @@ DrumEngine::DrumEngine()
 {
     for (auto& b : groupBufs_)
         b.assign(kMaxBlock, 0.0f);
+    for (auto& b : padBufs_)
+        b.assign(kMaxBlock, 0.0f);
+    sourceBuf_.assign(size_t(2 * kMaxBlock), 0.0f);
+    for (int n = 0; n < 128; ++n)
+        noteChannel_[size_t(n)].store(uint8_t(KitMixer::channelForGmNote(n)), std::memory_order_relaxed);
+    for (auto& t : tuneCents_)
+        t.store(0.0f, std::memory_order_relaxed);
     synth_.setSamplesPerBlock(kMaxBlock);
     synth_.setSampleRate(48000.0f);
     synth_.setNumVoices(64);
@@ -134,6 +143,7 @@ void DrumEngine::stopAudio()
 {
     std::lock_guard<std::mutex> lock(streamMutex_);
     wantAudio_ = false;
+    outputChannels_.store(0, std::memory_order_relaxed);
     if (stream_) {
         stream_->stop();
         stream_->close();
@@ -185,6 +195,7 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
 
     std::unique_lock<std::mutex> synthLock(synthMutex_, std::try_to_lock);
     const bool synthReady = synthLock.owns_lock();
+    recorder_.beginBlock(numFrames, sampleRate);
 
     // 1. MIDI from the USB device. Events are applied at the start of this
     //    buffer (delay 0), so worst-case jitter is one buffer.
@@ -196,6 +207,7 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
             // Test hits play the kit note directly (no pad mapping) and don't
             // count as a pad hit, so they don't disturb "map last hit".
             synth_.noteOn(0, it.note, it.velocity);
+            recorder_.midi(0x90, it.note, it.velocity);
         });
     } else {
         // Kit is loading: drain MIDI so stale hits don't fire afterwards.
@@ -205,49 +217,99 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
     }
     directMidiCount_ = 0;
 
-    // 2. Render. sfizz renders one stereo output per drum group (see
-    //    SfzGroupRouting.h); DrumFx sends each group to the reverb at its
-    //    own level and compresses the sum. Everything mixed in after this
-    //    (metronome, latency click, play-along) never goes through the FX.
-    if (!synthReady) {
-        std::fill(out, out + size_t(numFrames) * channels, 0.0f);
-    } else {
+    outputChannels_.store(channels, std::memory_order_relaxed);
+    if (synthReady && regionsDirty_.exchange(false, std::memory_order_acq_rel))
+        applyRegionsLocked();
+
+    // 2. Render. sfizz renders one stereo output per mixer channel (pad, see
+    //    SfzGroupRouting.h). KitMixer applies each pad's volume, pan and
+    //    mute/solo, sends separately routed pads straight to their own
+    //    interface outputs (dry), and sums the rest by drum group for DrumFx,
+    //    which sends each group to the reverb at its own level and compresses
+    //    the sum. Everything mixed in after this (metronome, latency click,
+    //    play-along) never goes through the FX.
+    std::fill(out, out + size_t(numFrames) * channels, 0.0f);
+    if (synthReady) {
         int done = 0;
         while (done < numFrames) {
             const int n = std::min(kMaxBlock, numFrames - done);
-            float* bufs[2 * DrumFx::kNumGroups];
+            float* bufs[2 * KitMixer::kNumChannels];
+            const float* pl[KitMixer::kNumChannels];
+            const float* pr[KitMixer::kNumChannels];
+            for (int c = 0; c < KitMixer::kNumChannels; ++c) {
+                bufs[2 * c] = padBufs_[size_t(2 * c)].data();
+                bufs[2 * c + 1] = padBufs_[size_t(2 * c + 1)].data();
+                pl[c] = bufs[2 * c];
+                pr[c] = bufs[2 * c + 1];
+            }
+            float* gbl[DrumFx::kNumGroups];
+            float* gbr[DrumFx::kNumGroups];
             const float* gl[DrumFx::kNumGroups];
             const float* gr[DrumFx::kNumGroups];
             for (int g = 0; g < DrumFx::kNumGroups; ++g) {
-                bufs[2 * g] = groupBufs_[size_t(2 * g)].data();
-                bufs[2 * g + 1] = groupBufs_[size_t(2 * g + 1)].data();
-                gl[g] = bufs[2 * g];
-                gr[g] = bufs[2 * g + 1];
+                gbl[g] = groupBufs_[size_t(2 * g)].data();
+                gbr[g] = groupBufs_[size_t(2 * g + 1)].data();
+                gl[g] = gbl[g];
+                gr[g] = gbr[g];
             }
-            synth_.renderBlock(bufs, size_t(n), DrumFx::kNumGroups);
-            fx_.process(gl, gr, left_.data(), right_.data(), n, sampleRate);
+            synth_.renderBlock(bufs, size_t(n), KitMixer::kNumChannels);
             float* dst = out + size_t(done) * channels;
-            for (int i = 0; i < n; ++i) {
-                dst[0] = left_[i];
-                if (channels > 1)
-                    dst[1] = right_[i];
-                for (int c = 2; c < channels; ++c)
-                    dst[c] = 0.0f;
-                dst += channels;
-            }
+            mixer_.mixPads(pl, pr, n, gbl, gbr, dst, channels);
+            fx_.process(gl, gr, left_.data(), right_.data(), n, sampleRate);
+            mixer_.addMain(left_.data(), right_.data(), n, dst, channels);
             done += n;
         }
         activeVoices_.store(synth_.getNumActiveVoices(), std::memory_order_relaxed);
     }
 
-    // 2a. Metronome, after the drums (so drum-bus FX never touch it) and also
-    //     while a kit is loading. Beats land on their exact frame.
-    metronome_.render(out, numFrames, channels, sampleRate);
+    // Takes record the main outputs (the pair KitMixer::mainChannel picks),
+    // so pads or sources routed only to a separate output are not in a take.
+    const int mainCh = mixer_.mainChannel(channels);
+    float* mainOut = out + mainCh;
+    recorder_.tap(TakeRecorder::kDrums, mainOut, numFrames, channels);
 
-    // 2b. Other apps' audio (YouTube etc.), when playback capture is on.
-    //     Added after the drums on purpose: the drum FX above never touch the
-    //     play-along audio, which has its own volume (CaptureMixer::setGain).
-    capture_.mixInto(out, numFrames, channels, sampleRate);
+    // 2a. Metronome, after the drums so the drum FX never touch it, and also
+    //     while a kit is loading. Rendered to stereo and routed on its own
+    //     (main outputs and/or a separate output, e.g. the click to
+    //     headphones only). Beats land on their exact frame.
+    int countInEnd = -1; // frame in this buffer where a count-in ended
+    for (int done = 0; done < numFrames;) {
+        const int n = std::min(kMaxBlock, numFrames - done);
+        float* dst = out + size_t(done) * channels;
+        std::fill(sourceBuf_.begin(), sourceBuf_.begin() + 2 * n, 0.0f);
+        metronome_.render(sourceBuf_.data(), n, 2, sampleRate);
+        if (countInEnd < 0 && metronome_.countInEndOffset() >= 0)
+            countInEnd = done + metronome_.countInEndOffset();
+        mixer_.routeSource(KitMixer::Click, sourceBuf_.data(), n, dst, channels);
+        done += n;
+    }
+    recorder_.tap(TakeRecorder::kClick, mainOut, numFrames, channels);
+
+    // 2b. Play-along, routed like the click (the Play-along route of the
+    //     mixer): other apps' audio (YouTube etc., when playback capture is
+    //     on) and 2b'. a song file played by the app, which starts on the
+    //     exact frame the metronome's count-in ends when armed. Each has its
+    //     own volume (CaptureMixer::setGain, FilePlayer::setGain).
+    const bool captureOn = capture_.active();
+    if (!captureOn)
+        capture_.mixInto(sourceBuf_.data(), 0, 2, sampleRate); // still honours resets
+    for (int done = 0; done < numFrames;) {
+        const int n = std::min(kMaxBlock, numFrames - done);
+        float* dst = out + size_t(done) * channels;
+        std::fill(sourceBuf_.begin(), sourceBuf_.begin() + 2 * n, 0.0f);
+        if (captureOn)
+            capture_.mixInto(sourceBuf_.data(), n, 2, sampleRate);
+        const int cie = (countInEnd >= done && countInEnd < done + n) ? countInEnd - done : -1;
+        filePlayer_.render(sourceBuf_.data(), n, 2, sampleRate, cie);
+        mixer_.routeSource(KitMixer::PlayAlong, sourceBuf_.data(), n, dst, channels);
+        done += n;
+    }
+    // Anything else mixed in up to here counts as the take's "track" stem.
+    recorder_.tap(TakeRecorder::kTrack, mainOut, numFrames, channels);
+
+    // 2b2. Playback of a recorded take (not itself recorded), on the main
+    //      outputs, under master volume.
+    takePlayer_.mixInto(mainOut, numFrames, channels, sampleRate);
 
     // 2c. Master volume: the whole output (drums, click, play-along), ramped
     //     across the buffer so slider moves don't click.
@@ -273,9 +335,10 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
     //     Last, so neither FX nor master volume change it.
     if (pendingClick_.exchange(false, std::memory_order_relaxed)) {
         const int clickFrames = std::min(numFrames, sampleRate / 500);
+        const int m = mixer_.mainChannel(channels);
         for (int i = 0; i < clickFrames; ++i) {
             const float v = ((i / 12) & 1) ? -0.9f : 0.9f;
-            for (int c = 0; c < channels; ++c)
+            for (int c = m; c < std::min(channels, m + 2); ++c)
                 out[size_t(i) * channels + c] = v;
         }
     }
@@ -309,7 +372,7 @@ bool DrumEngine::startUsbAudio(int fd, std::vector<uint8_t> descriptors, const U
     UsbAudioDriver* drv = usb_.get();
 
     UsbAudioDriver::Callbacks cb;
-    cb.render = [this, drv](float* stereo, int frames) {
+    cb.render = [this, drv](float* buf, int frames, int channels) {
         if (!usbRateApplied_) {
             // First call comes from start() itself, before the audio thread
             // exists, so blocking on the synth lock here is fine.
@@ -317,7 +380,7 @@ bool DrumEngine::startUsbAudio(int fd, std::vector<uint8_t> descriptors, const U
             synth_.setSampleRate(float(drv->sampleRate()));
             usbRateApplied_ = true;
         }
-        renderAudio(stereo, frames, 2, drv->sampleRate());
+        renderAudio(buf, frames, channels, drv->sampleRate());
     };
     cb.midi = [this](uint8_t status, uint8_t d1, uint8_t d2) {
         if (directMidiCount_ < int(directMidi_.size()))
@@ -337,6 +400,7 @@ void DrumEngine::stopUsbAudio()
         usb_->stop();
         usbLastReport_ = usb_->report();
         usb_.reset();
+        outputChannels_.store(0, std::memory_order_relaxed);
     }
 }
 
@@ -410,11 +474,15 @@ void DrumEngine::handleMidi(const MidiMessage& m)
             const int played = std::max<int>(1, velMap_[size_t(pad)][size_t(raw)].load(std::memory_order_relaxed));
             if (clickMode_.load(std::memory_order_relaxed))
                 pendingClick_.store(true, std::memory_order_relaxed);
-            else
-                synth_.noteOn(0, mapNote(m.data1), played);
+            else {
+                const int kitNote = mapNote(m.data1);
+                synth_.noteOn(0, kitNote, played);
+                recorder_.midi(0x90, uint8_t(kitNote), uint8_t(played));
+            }
             {
                 const int64_t c = hitLogCount_.load(std::memory_order_relaxed);
-                hitLog_[size_t(c % kHitLogSize)].store(uint32_t(pad << 16 | raw << 8 | played),
+                const uint32_t pedal = uint32_t(hhPedal_.load(std::memory_order_relaxed) & 0x7F);
+                hitLog_[size_t(c % kHitLogSize)].store(pedal << 24 | uint32_t(pad << 16 | raw << 8 | played),
                                                       std::memory_order_relaxed);
                 hitLogCount_.store(c + 1, std::memory_order_release);
             }
@@ -422,28 +490,54 @@ void DrumEngine::handleMidi(const MidiMessage& m)
             lastVelocity_ = m.data2;
             notesOn_++;
         } else {
-            synth_.noteOff(0, mapNote(m.data1), 0);
+            const int kitNote = mapNote(m.data1);
+            synth_.noteOff(0, kitNote, 0);
+            recorder_.midi(0x80, uint8_t(kitNote), 0);
         }
         break;
-    case 0x80:
-        synth_.noteOff(0, mapNote(m.data1), m.data2);
+    case 0x80: {
+        const int kitNote = mapNote(m.data1);
+        synth_.noteOff(0, kitNote, m.data2);
+        recorder_.midi(0x80, uint8_t(kitNote), m.data2);
         break;
+    }
     case 0xB0: { // e.g. CC4 hi-hat pedal position
-        const uint8_t mapped = ccMap_[m.data1 & 0x7F].load(std::memory_order_relaxed);
-        const int cc = mapped & 0x7F;
-        const int value = (mapped & 0x80) ? 127 - m.data2 : m.data2;
-        if (cc == 4)
+        int cc, value;
+        if ((m.data1 & 0x7F) == pedalCc_.load(std::memory_order_relaxed)) {
+            pedalRaw_.store(m.data2 & 0x7F, std::memory_order_relaxed);
+            cc = 4;
+            value = pedalLut_[m.data2 & 0x7F].load(std::memory_order_relaxed);
+        } else {
+            const uint8_t mapped = ccMap_[m.data1 & 0x7F].load(std::memory_order_relaxed);
+            cc = mapped & 0x7F;
+            value = (mapped & 0x80) ? 127 - m.data2 : m.data2;
+            if (cc == 4 && pedalCc_.load(std::memory_order_relaxed) >= 0)
+                cc = -1; // the calibrated pedal owns CC4; drop any other CC mapped to it
+            else if (cc == 4)
+                pedalRaw_.store(m.data2 & 0x7F, std::memory_order_relaxed);
+        }
+        if (cc == 4) {
             hhPedal_.store(value, std::memory_order_relaxed);
-        synth_.cc(0, cc, value);
+            footSplashCheck(value);
+        }
+        if (cc >= 0) {
+            synth_.cc(0, cc, value);
+            recorder_.midi(0xB0, uint8_t(cc), uint8_t(value));
+        }
         ccIn_[m.data1 & 0x7F].store(m.data2, std::memory_order_relaxed);
         lastCc_ = m.data1;
         lastCcValue_ = m.data2;
         ccMessages_++;
         break;
     }
-    case 0xA0: // cymbal choke on many modules
-        synth_.polyAftertouch(0, mapNote(m.data1), m.data2);
+    case 0xA0: { // cymbal choke on many modules
+        // Still passed on, for kits whose SFZ reacts to polyaft itself.
+        const int kitNote = mapNote(m.data1);
+        synth_.polyAftertouch(0, kitNote, m.data2);
+        recorder_.midi(0xA0, uint8_t(kitNote), m.data2);
+        chokeCymbal(m.data1 & 0x7F, m.data2 & 0x7F);
         break;
+    }
     case 0xC0:
         synth_.programChange(0, m.data1);
         break;
@@ -456,6 +550,47 @@ void DrumEngine::handleMidi(const MidiMessage& m)
     default:
         break;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Kit mixer: region routing and tuning
+// ---------------------------------------------------------------------------
+
+void DrumEngine::setKitNoteChannels(const uint8_t channels[128])
+{
+    for (int n = 0; n < 128; ++n) {
+        const uint8_t c = channels[n] < KitMixer::kNumChannels ? channels[n] : 0;
+        noteChannel_[size_t(n)].store(c, std::memory_order_relaxed);
+    }
+    regionsDirty_.store(true, std::memory_order_release);
+}
+
+void DrumEngine::setChannelTune(int channel, float cents)
+{
+    if (channel < 0 || channel >= KitMixer::kNumChannels)
+        return;
+    tuneCents_[size_t(channel)].store(std::max(-2400.0f, std::min(cents, 2400.0f)), std::memory_order_relaxed);
+    regionsDirty_.store(true, std::memory_order_release);
+}
+
+int DrumEngine::mixerState(std::string& why)
+{
+    std::lock_guard<std::mutex> lock(synthMutex_);
+    why = kitRegions_.why;
+    return kitRegions_.routable ? 1 : kitRegions_.layoutOk ? 0 : -1;
+}
+
+// Caller holds synthMutex_. Runs on the audio thread (or while loading), so
+// no allocation: applyRegionSettings only walks the region list.
+int DrumEngine::applyRegionsLocked()
+{
+    uint8_t table[128];
+    for (int n = 0; n < 128; ++n)
+        table[n] = noteChannel_[size_t(n)].load(std::memory_order_relaxed);
+    float tune[KitMixer::kNumChannels];
+    for (int c = 0; c < KitMixer::kNumChannels; ++c)
+        tune[c] = tuneCents_[size_t(c)].load(std::memory_order_relaxed);
+    return applyRegionSettings(kitRegions_, table, tune, KitMixer::kNumChannels);
 }
 
 // ---------------------------------------------------------------------------
@@ -483,19 +618,25 @@ std::string DrumEngine::loadSfz(const std::string& path)
     }
     if (!wrapped) {
         ok = synth_.loadSfzFile(path);
-        routing = "per-group sends off (kit loaded directly)";
+        kitRegions_ = KitRegions {};
+        routing = "mixer channels off (kit loaded directly)";
     } else {
-        std::string why;
-        const int routed = routeRegionsByGroup(synth_, why);
-        routing = routed >= 0 ? "per-group reverb sends on (" + std::to_string(routed) + " regions routed)"
-                              : "per-group sends off (" + why + ")";
+        kitRegions_ = collectKitRegions(synth_);
+        regionsDirty_.store(false, std::memory_order_relaxed);
+        const int routed = applyRegionsLocked();
+        routing = kitRegions_.routable ? "mixer channels on (" + std::to_string(routed) + " regions routed)"
+            : kitRegions_.layoutOk ? "mixer channels off (" + kitRegions_.why + "), tuning on"
+                                   : "mixer channels off (" + kitRegions_.why + ")";
     }
     const int64_t ms = (monotonicNs() - t0) / 1000000;
     const int regions = synth_.getNumRegions() - (wrapped ? 1 : 0);
     if (!ok || regions <= 0) {
+        kitRegions_ = KitRegions {};
         {
             std::lock_guard<std::mutex> l(layersMutex_);
             for (auto& v : kitLayers_)
+                v.clear();
+            for (auto& v : kitZones_)
                 v.clear();
         }
         kitPath_.clear();
@@ -516,8 +657,10 @@ std::string DrumEngine::loadSfz(const std::string& path)
     }
     {
         auto layers = velocityLayersByKey(synth_);
+        auto zones = pedalZonesByKey(synth_);
         std::lock_guard<std::mutex> l(layersMutex_);
         kitLayers_ = std::move(layers);
+        kitZones_ = std::move(zones);
     }
     fx_.reset();
     char info[320];
@@ -571,10 +714,39 @@ void DrumEngine::setNoteMap(int padNote, int kitNote)
         noteMap_[padNote].store(uint8_t(kitNote & 0x7F), std::memory_order_relaxed);
 }
 
+void DrumEngine::chokeCymbal(int padNote, int value)
+{
+    chokeMessages_++;
+    lastChokeNote_.store(padNote, std::memory_order_relaxed);
+    lastChokeValue_.store(value, std::memory_order_relaxed);
+    // Roland modules send 0 when the cymbal is let go: nothing to do then.
+    // The ATV xD3 sends a single 48 per grab.
+    if (value == 0)
+        return;
+    std::array<bool, 128> kitNotes {};
+    kitNotes[size_t(mapNote(padNote))] = true;
+    const int group = chokeGroup_[size_t(padNote)].load(std::memory_order_relaxed);
+    if (group != 0) {
+        for (int p = 0; p < 128; ++p) {
+            if (chokeGroup_[size_t(p)].load(std::memory_order_relaxed) == group)
+                kitNotes[size_t(mapNote(p))] = true;
+        }
+    }
+    lastChokeVoices_.store(chokeKitNotes(synth_, kitNotes, kChokeSeconds), std::memory_order_relaxed);
+}
+
+void DrumEngine::setChokeGroup(int padNote, int group)
+{
+    if (padNote >= 0 && padNote < 128)
+        chokeGroup_[size_t(padNote)].store(uint8_t(group & 0xFF), std::memory_order_relaxed);
+}
+
 void DrumEngine::resetNoteMap()
 {
-    for (int i = 0; i < 128; ++i)
+    for (int i = 0; i < 128; ++i) {
         noteMap_[i].store(uint8_t(i), std::memory_order_relaxed);
+        chokeGroup_[size_t(i)].store(0, std::memory_order_relaxed);
+    }
 }
 
 void DrumEngine::setHiHatSplit(int padNote, int openNote, int closedNote)
@@ -601,6 +773,63 @@ void DrumEngine::resetCcMap()
         ccMap_[i].store(uint8_t(i), std::memory_order_relaxed);
         hhOpen_[i].store(255, std::memory_order_relaxed);
     }
+}
+
+void DrumEngine::setHiHatPedal(int pedalCc, const uint8_t* lut, int closedFrom)
+{
+    if (lut)
+        for (int i = 0; i < 128; ++i)
+            pedalLut_[size_t(i)].store(uint8_t(lut[i] & 0x7F), std::memory_order_relaxed);
+    hhClosedFrom_.store(std::clamp(closedFrom, 1, 127), std::memory_order_relaxed);
+    pedalCc_.store(pedalCc >= 0 && pedalCc < 128 && lut ? pedalCc : -1, std::memory_order_relaxed);
+}
+
+void DrumEngine::setFootSplash(int kitNote, int windowMs)
+{
+    splashWindowMs_.store(std::clamp(windowMs, 20, 2000), std::memory_order_relaxed);
+    splashNote_.store(kitNote >= 0 && kitNote < 128 ? kitNote : -1, std::memory_order_relaxed);
+}
+
+// Audio thread, on every CC4 value. A splash is the pedal snapping shut and
+// straight back open: closed (>= closedFrom), then below closedFrom - kSplashDrop
+// within the window. Faster = louder.
+void DrumEngine::footSplashCheck(int cc4)
+{
+    const int note = splashNote_.load(std::memory_order_relaxed);
+    const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
+    const int64_t now = monotonicNs();
+    if (cc4 >= closedFrom) {
+        closedAtNs_ = now;
+        splashArmed_ = true;
+        return;
+    }
+    if (note < 0 || !splashArmed_ || cc4 >= closedFrom - kSplashDrop)
+        return;
+    splashArmed_ = false;
+    const int64_t windowNs = int64_t(splashWindowMs_.load(std::memory_order_relaxed)) * 1000000;
+    const int64_t dt = now - closedAtNs_;
+    if (closedAtNs_ < 0 || dt > windowNs)
+        return;
+    const int vel = std::clamp(int(127 - (96 * dt) / std::max<int64_t>(windowNs, 1)), 31, 127);
+    if (!clickMode_.load(std::memory_order_relaxed)) {
+        synth_.noteOn(0, note, vel);
+        recorder_.midi(0x90, uint8_t(note), uint8_t(vel));
+    }
+    splashes_.fetch_add(1, std::memory_order_relaxed);
+}
+
+void DrumEngine::hiHatState(int out[4]) const
+{
+    out[0] = pedalRaw_.load(std::memory_order_relaxed);
+    out[1] = hhPedal_.load(std::memory_order_relaxed);
+    out[2] = hhClosedFrom_.load(std::memory_order_relaxed);
+    out[3] = int(splashes_.load(std::memory_order_relaxed));
+}
+
+std::vector<uint16_t> DrumEngine::kitPedalZones(int kitNote)
+{
+    std::lock_guard<std::mutex> l(layersMutex_);
+    return kitZones_[size_t(kitNote & 0x7F)];
 }
 
 void DrumEngine::lastCc(int64_t& count, int& cc, int& value) const
@@ -738,6 +967,17 @@ std::string DrumEngine::statsText()
         s += line;
     }
     s += "\n";
+    if (chokeMessages_.load() > 0) {
+        const int cn = lastChokeNote_.load();
+        snprintf(line, sizeof(line),
+                 "Cymbal choke (poly aftertouch): %lld received, last pad note %d -> kit %d, value %d, "
+                 "faded %d voice(s)\n",
+                 static_cast<long long>(chokeMessages_.load()), cn, mapNote(cn), lastChokeValue_.load(),
+                 lastChokeVoices_.load());
+        s += line;
+    } else {
+        s += "Cymbal choke (poly aftertouch): none received yet. Hit a cymbal, then grab its edge.\n";
+    }
     if (droppedWhileLoading_.load() > 0) {
         snprintf(line, sizeof(line), "MIDI dropped while loading: %lld\n",
                  static_cast<long long>(droppedWhileLoading_.load()));

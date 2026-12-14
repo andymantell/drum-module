@@ -54,6 +54,6 @@ out; use **Learn my module** in the app for those.
 
 The wizard records the hi-hat pedal CC (and its direction), then the note each zone
 actually sends. If the module sends the same note for open and closed hi-hat, the
-engine picks Open (46) or Closed (42) Hi-Hat from the pedal position (closed at
-CC4 >= 64). A pedal CC other than 4, or one running closed-to-open, is remapped to CC4
+engine picks Open (46) or Closed (42) Hi-Hat from the pedal position (closed from
+CC4 64 by default; move it in Setup > Hi-hat pedal). A pedal CC other than 4, or one running closed-to-open, is remapped to CC4
 running open-to-closed.

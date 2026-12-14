@@ -23,3 +23,23 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -g -fsanitize=address,undefined -I"$SRC" \
 ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
     drum_fx_test.cpp "$SRC/DrumFx.cpp" -o "$OUT/drum_fx_test"
 "$OUT/drum_fx_test"
+
+# Kit mixer (per-pad levels and output routing).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    kit_mixer_test.cpp "$SRC/KitMixer.cpp" "$SRC/DrumFx.cpp" -o "$OUT/kit_mixer_test"
+"$OUT/kit_mixer_test"
+
+# Recording takes: recorder, player, export (WAV/FLAC/MIDI). The FLAC checks
+# decode with ffmpeg when it is installed.
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    flac_test.cpp "$SRC/take/FlacEncoder.cpp" -o "$OUT/flac_test"
+"$OUT/flac_test"
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    take_test.cpp "$SRC/take/TakeRecorder.cpp" "$SRC/take/TakePlayer.cpp" "$SRC/take/TakeFiles.cpp" \
+    "$SRC/take/FlacEncoder.cpp" -o "$OUT/take_test" -lpthread
+"$OUT/take_test"
+
+# Song-file player (play-along from files).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    file_player_test.cpp "$SRC/FilePlayer.cpp" -o "$OUT/file_player_test" -lpthread
+"$OUT/file_player_test"

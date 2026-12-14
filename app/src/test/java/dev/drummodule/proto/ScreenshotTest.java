@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.view.View;
 
 import dev.drummodule.testing.ShadowNativeEngine;
+import dev.drummodule.testing.ShadowSongNative;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -31,7 +32,7 @@ import static org.junit.Assert.assertTrue;
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = 35, qualifiers = "w400dp-h870dp-xxhdpi", shadows = ShadowNativeEngine.class,
+@Config(sdk = 35, qualifiers = "w400dp-h870dp-xxhdpi", shadows = {ShadowNativeEngine.class, ShadowSongNative.class},
         instrumentedPackages = "dev.drummodule.proto")
 public class ScreenshotTest {
     private final File outDir = new File("build/screenshots");
@@ -59,6 +60,42 @@ public class ScreenshotTest {
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
         shotView(pa.sheetDialog().getWindow().getDecorView(), "2b-play-along-sheet");
         pa.sheetDialog().dismiss();
+
+        // Recording: two saved takes, then a take in progress, then the Takes sheet.
+        fakeTake(a, "Take 14 Dec 18:02", "Virtuosity Drums", 154, true, true);
+        fakeTake(a, "Groove practice", "SM Drums", 83, false, false);
+        Field tf = MainActivity.class.getDeclaredField("takesPanel");
+        tf.setAccessible(true);
+        TakesPanel tp = (TakesPanel) tf.get(a);
+        ShadowNativeEngine.recording = true;
+        ShadowNativeEngine.recFrames = 48000L * 83;
+        Field rf = TakesPanel.class.getDeclaredField("recording");
+        rf.setAccessible(true);
+        rf.set(tp, Takes.load(Takes.list(a).get(0).dir));
+        ShadowLooper.idleMainLooper(250, TimeUnit.MILLISECONDS);
+        shot(a, "18-play-recording");
+        rf.set(tp, null);
+        ShadowNativeEngine.recording = false;
+        tp.openSheet();
+        ShadowNativeEngine.player[3] = 48000L * 37;
+        ShadowLooper.idleMainLooper(250, TimeUnit.MILLISECONDS);
+        shotView(tp.sheetDialog().getWindow().getDecorView(), "19-takes-sheet");
+        tp.sheetDialog().dismiss();
+        pa.sheetDialog().dismiss();
+        // Same sheet with the song-file source chosen and a song loaded.
+        Field sf = MainActivity.class.getDeclaredField("songPlayer");
+        sf.setAccessible(true);
+        SongPlayer sp = (SongPlayer) sf.get(a);
+        java.lang.reflect.Method pick = PlayAlongPanel.class.getDeclaredMethod("pick", String.class);
+        pick.setAccessible(true);
+        pa.openSheet();
+        pick.invoke(pa, "file");
+        sp.showLoadedForTest("Practice track - Late Night Groove.mp3", 214, 70);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shotView(pa.sheetDialog().getWindow().getDecorView(), "2c-play-along-file");
+        pa.sheetDialog().dismiss();
+        shot(a, "2d-play-file-quick-card");
+        pick.invoke(pa, "apps");
 
         call(a, "showTab", 1);
         shot(a, "3-kits");
@@ -96,7 +133,82 @@ public class ScreenshotTest {
         setup.scrollTo(0, 100000);
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
         shot(a, "17-setup-velocity-scaling");
+
+        // Hi-hat pedal: a kit whose open hi-hat (46) has three CC4 zones, the
+        // pedal three-quarters down, a few bow hits and a foot chick.
+        ShadowNativeEngine.pedalZones.put(46, new int[] { 0 << 8 | 31, 32 << 8 | 63, 64 << 8 | 127 });
+        ShadowNativeEngine.ccValues[4] = 96;
+        ShadowNativeEngine.hiHat = new int[] { 96, 96, 64, 0 };
+        call(a, "showSetupPage", 5);
+        int[][] hh = { { 46, 10 }, { 46, 22 }, { 46, 50 }, { 46, 70 }, { 46, 120 }, { 46, 124 }, { 44, 127 } };
+        for (int[] h : hh)
+            ShadowNativeEngine.velocityHits.add((long) h[1] << 24 | (long) (h[0] << 16 | 90 << 8 | 90));
+        ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS);
+        shot(a, "18-setup-hihat");
+
+        // Calibrated: a pedal on CC4 that runs 118 (open) down to 12 (closed), closed from 100.
+        Field hs = MainActivity.class.getDeclaredField("hiHatSettings");
+        hs.setAccessible(true);
+        HiHatSettings s = (HiHatSettings) hs.get(a);
+        s.cc = 4;
+        s.openRaw = 118;
+        s.closedRaw = 12;
+        s.closedFrom = 100;
+        s.curve = HiHatSettings.CURVE_LATE;
+        ShadowNativeEngine.ccValues[4] = 30;
+        ShadowNativeEngine.hiHat = new int[] { 30, s.map(30), 100, 0 };
+        call(a, "showSetupPage", 5);
+        ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS);
+        shot(a, "19-setup-hihat-calibrated");
+        setup.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "20-setup-hihat-foot");
         c.pause().stop().destroy();
+    }
+
+    /** Mix tab: mixer, effects and outputs (with a kick on its own output and the click on 3-4). */
+    @Test
+    public void renderMix() throws Exception {
+        outDir.mkdirs();
+        android.content.Context ctx = androidx_test_context();
+        ctx.getSharedPreferences("drum", 0).edit()
+                .putString("mix:default", "{\"volume\":[0,2,-1.5,0,0,0,-3,0,0,0,0],\"pan\":[0,0,0,-30,-10,25,-40,-40,-50,50,40],"
+                        + "\"tune\":[0,-1,0.5,0,0,0,0,0,0,0,0],\"mute\":[false,false,false,false,false,false,false,false,false,true,false]}")
+                .putString("routing", "{\"main\":0,\"pads\":[{},{\"dest\":258,\"alsoMain\":false}],"
+                        + "\"sources\":[{\"dest\":2,\"alsoMain\":false},{\"dest\":-1}]}")
+                .putInt("usbOutputsSeen", 10)
+                .commit();
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = c.get();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        call(a, "showTab", 2);
+        ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+        shot(a, "18-mix-mixer");
+        Field pages = MainActivity.class.getDeclaredField("tabPages");
+        pages.setAccessible(true);
+        View mixFrame = ((View[]) pages.get(a))[2];
+        View scroll = ((android.view.ViewGroup) mixFrame).getChildAt(1);
+        scroll.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "19-mix-mixer-end");
+        scroll.scrollTo(0, 0);
+        Field mt = MainActivity.class.getDeclaredField("mixTab");
+        mt.setAccessible(true);
+        MixTab mix = (MixTab) mt.get(a);
+        mix.showPage(MixTab.PAGE_FX);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "20-mix-effects");
+        mix.showPage(MixTab.PAGE_OUTPUTS);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "21-mix-outputs");
+        scroll.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "22-mix-outputs-end");
+        c.pause().stop().destroy();
+    }
+
+    private static android.content.Context androidx_test_context() {
+        return org.robolectric.RuntimeEnvironment.getApplication();
     }
 
     /** Kit loading display and greyed-out pads (a kit with no tom 1, like Big Rusty). */
@@ -173,6 +285,26 @@ public class ScreenshotTest {
         try (FileOutputStream out = new FileOutputStream(new File(outDir, name + ".png"))) {
             b.compress(Bitmap.CompressFormat.PNG, 100, out);
         }
+    }
+
+    /** A take folder with WAV headers sized for `seconds` (no audio data needed for the list). */
+    private static void fakeTake(MainActivity a, String name, String kit, int seconds, boolean click, boolean track)
+            throws Exception {
+        Takes.Take t = Takes.create(a, "/kits/x.sfz", kit, 120);
+        t.name = name;
+        t.sampleRate = 48000;
+        t.frames = 48000L * seconds;
+        t.save();
+        for (int i = 0; i < 3; i++) {
+            if ((i == 1 && !click) || (i == 2 && !track)) continue;
+            try (FileOutputStream out = new FileOutputStream(t.stem(i))) {
+                out.write(new byte[44]);
+            }
+        }
+        try (FileOutputStream out = new FileOutputStream(new java.io.File(t.dir, Takes.EVENTS))) {
+            out.write(new byte[12]);
+        }
+        Thread.sleep(5);
     }
 
     private void shotView(View v, String name) throws Exception {

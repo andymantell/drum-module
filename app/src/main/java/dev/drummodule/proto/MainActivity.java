@@ -58,9 +58,13 @@ public class MainActivity extends Activity {
     private boolean audioStartedOnce;
     private UsbDirectPanel usbPanel;
     private PlayAlongPanel playAlong;
+    private TakesPanel takesPanel;
     private ClickTab clickTab;
     private FxTab fxTab;
+    private MixTab mixTab;
+    private int lastOutputChannels = -1;
     private PlayAlongTransport playAlongTransport;
+    private SongPlayer songPlayer;
 
     private Spinner audioSpinner, burstSpinner, midiSpinner;
     private EditText noteField;
@@ -223,8 +227,10 @@ public class MainActivity extends Activity {
         usbPanel.shutdown();
         playAlong.shutdown();
         clickTab.shutdown();
-        fxTab.shutdown();
+        mixTab.shutdown();
         playAlongTransport.shutdown();
+        if (takesPanel != null) takesPanel.shutdown();
+        songPlayer.shutdown();
         if (kitStore != null) kitStore.shutdown();
         // Leaving the app (Back, or Quit in the notification) stops everything,
         // including play-along capture and the background service.
@@ -244,6 +250,11 @@ public class MainActivity extends Activity {
             statsView.setText("Last message: " + lastStatus + "\nBackground: " + DrumService.serviceStatus + "\nOutput: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + stats);
             updateChip(stats);
             updateTopBar();
+            int outCh = NativeEngine.outputChannels();
+            if (outCh != lastOutputChannels) {
+                lastOutputChannels = outCh;
+                mixTab.onOutputChanged();
+            }
             ui.postDelayed(this, 250);
         }
     };
@@ -256,6 +267,7 @@ public class MainActivity extends Activity {
             updateLastHit();
             updateLoadElapsed();
             if (currentTab == TAB_SETUP && setupPage == SETUP_VELOCITY) velocityPanel.tick();
+            if (currentTab == TAB_SETUP && setupPage == SETUP_HIHAT) hiHatPanel.tick();
             boolean lit = android.os.SystemClock.uptimeMillis() < midiDotUntil;
             if (lit != chipDotLit) {
                 chipDotLit = lit;
@@ -532,6 +544,8 @@ public class MainActivity extends Activity {
                     kitNoteMap = KitInstaller.noteMapFor(sfz);
                     pushMappingsToEngine();
                     fxTab.onKitLoaded(loadedKitPath);
+                    NativeEngine.setKitNoteChannels(MixerSettings.noteChannels(kitNoteMap));
+                    mixTab.onKitLoaded(loadedKitPath);
                     status("Loaded " + sfz.getName());
                 } else {
                     // The engine has no kit after a failed load.
@@ -555,6 +569,8 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (playAlong.onActivityResult(requestCode, resultCode, data)) return;
+        if (takesPanel != null && takesPanel.onActivityResult(requestCode, resultCode, data)) return;
+        if (songPlayer.onActivityResult(requestCode, resultCode, data)) return;
         if (requestCode != REQ_PICK_FOLDER || resultCode != RESULT_OK || data == null) return;
         Uri tree = data.getData();
         if (tree == null) return;
@@ -614,11 +630,39 @@ public class MainActivity extends Activity {
         ClickSettings clickSettings = new ClickSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         clickSettings.applyAll();
         clickTab = new ClickTab(this, clickSettings);
-        playAlongTransport = new PlayAlongTransport(this, clickTab);
+        songPlayer = new SongPlayer(this, clickTab);
+        playAlongTransport = new PlayAlongTransport(this, clickTab, songPlayer);
         // Drum FX + master volume: defaults pushed now, each kit's own settings on load.
         FxSettings fxSettings = new FxSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         fxSettings.apply();
         fxTab = new FxTab(this, fxSettings);
+        // Kit mixer (per kit, loaded with each kit) and output routing (global).
+        MixerSettings mixerSettings = new MixerSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        mixerSettings.apply();
+        RoutingSettings routingSettings = new RoutingSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        routingSettings.apply();
+        mixTab = new MixTab(this, mixerSettings, routingSettings, fxTab, new MixTab.Host() {
+            @Override
+            public boolean usbRunning() {
+                return usbPanel != null && usbPanel.isActive();
+            }
+
+            @Override
+            public int usbStartedFor() {
+                return usbPanel == null ? 0 : usbPanel.startedFor();
+            }
+
+            @Override
+            public void restartUsb() {
+                if (usbPanel != null) usbPanel.restart();
+                mixTab.onOutputChanged();
+            }
+
+            @Override
+            public void onMixPageChanged() {
+                if (titleView != null) updateTopBar();
+            }
+        });
         // Velocity scaling (Setup > Velocity), pushed before MIDI connects.
         velocitySettings = new VelocitySettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         velocitySettings.apply();
@@ -634,9 +678,18 @@ public class MainActivity extends Activity {
         kitsFrame.addView(kitsSegBar);
         kitsFrame.addView(kitsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         tabPages[TAB_KITS] = kitsFrame;
-        LinearLayout fxCol = pageColumn();
-        fxTab.buildPage(fxCol);
-        tabPages[TAB_FX] = page(fxCol);
+        // Mix: Mixer / Effects / Outputs bar stays put while the page scrolls.
+        LinearLayout mixCol = pageColumn();
+        mixTab.buildPages(mixCol);
+        LinearLayout mixFrame = new LinearLayout(this);
+        mixFrame.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout mixSegBar = new FrameLayout(this);
+        mixSegBar.setBackgroundColor(Skin.PAPER);
+        mixSegBar.setPadding(Skin.dp(16), Skin.dp(12), Skin.dp(16), Skin.dp(2));
+        mixSegBar.addView(mixTab.buildSegBar());
+        mixFrame.addView(mixSegBar);
+        mixFrame.addView(page(mixCol), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        tabPages[TAB_FX] = mixFrame;
         LinearLayout clickCol = pageColumn();
         clickTab.buildPage(clickCol);
         tabPages[TAB_CLICK] = page(clickCol);
@@ -658,7 +711,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ shell
 
     private static final int TAB_PLAY = 0, TAB_KITS = 1, TAB_FX = 2, TAB_CLICK = 3, TAB_SETUP = 4;
-    private static final String[] TAB_NAMES = { "Play", "Kits", "FX", "Click", "Setup" };
+    private static final String[] TAB_NAMES = { "Play", "Kits", "Mix", "Click", "Setup" };
     private static final String[] TAB_TITLES = { "", "Kits", "Effects", "Metronome", "Setup" };
     private final View[] tabPages = new View[5];
     private final View[] tabMarks = new View[5];
@@ -769,7 +822,7 @@ public class MainActivity extends Activity {
             tabNums[i].setTextColor(on ? Skin.INK : Skin.MUTED);
             tabLabels[i].setSelected(on);
         }
-        fxTab.setVisible(tab == TAB_FX);
+        mixTab.setVisible(tab == TAB_FX);
         updateTopBar();
     }
 
@@ -783,6 +836,7 @@ public class MainActivity extends Activity {
         String title;
         if (currentTab == TAB_PLAY) title = loadingKitPath != null ? KitImporter.displayName(new File(loadingKitPath)) : loadedKitName();
         else if (currentTab == TAB_SETUP) title = SETUP_TITLES[setupPage];
+        else if (currentTab == TAB_FX) title = mixTab.title();
         else title = TAB_TITLES[currentTab];
         titleView.setText(title);
         if (currentTab == TAB_PLAY && loadingKitPath != null) {
@@ -1002,6 +1056,7 @@ public class MainActivity extends Activity {
         // A loaded kit whose regions all span every key tells us nothing: show all pads.
         kitKeys = any || loadedKitPath == null ? keys : null;
         stage.setKitKeys(kitKeys, kitNoteMap);
+        if (mixTab != null) mixTab.refreshAvailability();
     }
 
     private View buildPlayTab() {
@@ -1048,11 +1103,17 @@ public class MainActivity extends Activity {
         quick.addView(playAlongTransport.buildQuickCard(this::showPlayAlongOptions),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         col.addView(quick);
+        // Record what you play (drums, click, play-along as separate parts) and play it back.
+        takesPanel = new TakesPanel(this, getSharedPreferences(PREFS, MODE_PRIVATE), new TakesPanel.Host() {
+            @Override public String kitPath() { return loadedKitPath; }
+            @Override public String kitName() { return loadedKitPath != null ? loadedKitName() : null; }
+        });
+        col.addView(takesPanel.buildCard());
         col.addView(fxTab.buildMasterRow());
 
         // Capture controls and sources live in the play-along sheet, opened
         // from the quick card's options button.
-        playAlong = new PlayAlongPanel(this);
+        playAlong = new PlayAlongPanel(this, songPlayer);
         return col;
     }
 
@@ -1299,19 +1360,29 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ Setup tab
 
-    private static final int SETUP_MAIN = 0, SETUP_MAPPING = 1, SETUP_LEARN = 2, SETUP_ADVANCED = 3, SETUP_VELOCITY = 4;
-    private static final String[] SETUP_TITLES = { "Setup", "Pad mapping", "Learn my module", "Advanced", "Velocity" };
-    private final View[] setupPages = new View[5];
+    private static final int SETUP_MAIN = 0, SETUP_MAPPING = 1, SETUP_LEARN = 2, SETUP_ADVANCED = 3, SETUP_VELOCITY = 4,
+            SETUP_HIHAT = 5;
+    private static final String[] SETUP_TITLES = { "Setup", "Pad mapping", "Learn my module", "Advanced", "Velocity",
+            "Hi-hat pedal" };
+    private final View[] setupPages = new View[6];
     private int setupPage = SETUP_MAIN;
     private TextView presetNavSub;
     private VelocitySettings velocitySettings;
     private VelocityPanel velocityPanel;
+    private HiHatSettings hiHatSettings;
+    private HiHatPanel hiHatPanel;
+
+    private HiHatSettings hiHat() {
+        if (hiHatSettings == null) hiHatSettings = new HiHatSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        return hiHatSettings;
+    }
 
     private void showSetupPage(int p) {
         setupPage = p;
         for (int i = 0; i < setupPages.length; i++) setupPages[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
         if (tabPages[TAB_SETUP] != null) tabPages[TAB_SETUP].scrollTo(0, 0);
         if (p == SETUP_VELOCITY) velocityPanel.onShown();
+        if (p == SETUP_HIHAT) hiHatPanel.onShown();
         updateTopBar();
     }
 
@@ -1322,6 +1393,7 @@ public class MainActivity extends Activity {
         setupPages[SETUP_LEARN] = buildSetupLearn();
         setupPages[SETUP_ADVANCED] = buildSetupAdvanced();
         setupPages[SETUP_VELOCITY] = buildSetupVelocity();
+        setupPages[SETUP_HIHAT] = buildSetupHiHat();
         for (View v : setupPages) frame.addView(v);
         for (int i = 0; i < setupPages.length; i++) setupPages[i].setVisibility(i == SETUP_MAIN ? View.VISIBLE : View.GONE);
         return frame;
@@ -1379,7 +1451,9 @@ public class MainActivity extends Activity {
                 Skin.navRow(this, "Learn my module", "Hit each pad when asked; the app records its notes", false,
                         v -> showSetupPage(SETUP_LEARN)),
                 Skin.navRow(this, "Velocity check", "Play soft to hard; see how your module's velocities fit the kit",
-                        false, v -> showSetupPage(SETUP_VELOCITY))));
+                        false, v -> showSetupPage(SETUP_VELOCITY)),
+                Skin.navRow(this, "Hi-hat pedal", "See where the hi-hat opens and closes; calibrate the pedal",
+                        false, v -> showSetupPage(SETUP_HIHAT))));
         col.addView(Skin.navRow(this, "Advanced: latency, phone audio, debug", null, true,
                 v -> showSetupPage(SETUP_ADVANCED)));
         return col;
@@ -1476,6 +1550,53 @@ public class MainActivity extends Activity {
             }
         }, velocitySettings);
         velocityPanel.buildPage(col);
+        return col;
+    }
+
+    private View buildSetupHiHat() {
+        LinearLayout col = pageColumn();
+        col.addView(Skin.backLink(this, "Setup", v -> showSetupPage(SETUP_MAIN)));
+        hiHatPanel = new HiHatPanel(this, new HiHatPanel.Host() {
+            @Override
+            public int mappedPedalCc() {
+                for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
+                    if (e.getValue()[0] == 4) return e.getKey();
+                return 4;
+            }
+
+            @Override
+            public boolean mappedPedalInverted() {
+                for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
+                    if (e.getValue()[0] == 4) return e.getValue()[1] != 0;
+                return false;
+            }
+
+            @Override
+            public java.util.Map<Integer, int[]> hiHatSplits() {
+                return hhSplits;
+            }
+
+            @Override
+            public int appNoteFor(int padNote) {
+                return noteMap[padNote & 0x7F];
+            }
+
+            @Override
+            public int kitNote(int appNote) {
+                return MainActivity.this.kitNote(appNote);
+            }
+
+            @Override
+            public void apply() {
+                hiHat().apply(MainActivity.this.kitNote(HiHatSettings.SPLASH_APP_NOTE));
+            }
+
+            @Override
+            public void status(String message) {
+                MainActivity.this.status(message);
+            }
+        }, hiHat());
+        hiHatPanel.buildPage(col);
         return col;
     }
 
@@ -1582,17 +1703,33 @@ public class MainActivity extends Activity {
         return appNote >= 0 && appNote < 128 ? kitNoteMap[appNote] : appNote;
     }
 
+    /**
+     * Cymbal choke group of one of the app's pad notes (0 = the pad chokes only
+     * its own kit note). Every module preset maps into one layout where a
+     * cymbal's bow and edge share a note (crash 49, crash 2 57, ride 51), so
+     * only the ride needs a group: grabbing it also stops a ringing bell (53).
+     */
+    static int chokeGroup(int appNote) {
+        return appNote == 51 || appNote == 53 ? 1 : 0;
+    }
+
     private void pushMappingsToEngine() {
         NativeEngine.resetNoteMap();
         NativeEngine.resetCcMap();
         for (int i = 0; i < 128; i++) {
             int kit = kitNote(noteMap[i]);
             if (kit != i) NativeEngine.setNoteMap(i, kit);
+            if (!hhSplits.containsKey(i)) {
+                int group = chokeGroup(noteMap[i]);
+                if (group != 0) NativeEngine.setChokeGroup(i, group);
+            }
         }
         for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet())
             NativeEngine.setHiHatSplit(e.getKey(), kitNote(e.getValue()[0]), kitNote(e.getValue()[1]));
         for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
             NativeEngine.setCcMap(e.getKey(), e.getValue()[0], e.getValue()[1] != 0);
+        // Hi-hat pedal calibration and splash (Setup > Hi-hat pedal); the splash note follows the kit.
+        hiHat().apply(kitNote(HiHatSettings.SPLASH_APP_NOTE));
     }
 
     // ------------------------------------------------------------------ presets
