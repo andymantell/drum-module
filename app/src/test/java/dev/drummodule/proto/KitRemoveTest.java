@@ -98,13 +98,12 @@ public class KitRemoveTest {
     }
 
     private File storeKit(File root) throws Exception {
-        // A store download with three kits sharing samples, like Salamander.
-        File dir = new File(root, "store-salamander");
-        write(new File(dir, "ALL.sfz"));
-        write(new File(dir, "kick.sfz"));
-        write(new File(dir, "snare.sfz"));
-        write(new File(dir, "OH/kick_1.wav"));
-        KitInstaller.writeManifest(KitCatalog.byId("salamander"), dir);
+        // A store download with two kits sharing samples (Unruly: sticks and brushes).
+        File dir = new File(root, "store-unruly");
+        write(new File(dir, "Programs/01-kit-sticks-ekit.sfz"));
+        write(new File(dir, "Programs/02-kit-brushes-ekit.sfz"));
+        write(new File(dir, "Samples/kick_1.wav"));
+        KitInstaller.writeManifest(KitCatalog.byId("unruly"), dir);
         return dir;
     }
 
@@ -114,17 +113,17 @@ public class KitRemoveTest {
         MainActivity a = setUp(root);
         File dir = storeKit(root[0]);
         call(a, "refreshKits");
-        longPress(a, "Salamander kick only");
+        longPress(a, "Unruly Drums (brushes)");
         AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
         assertNotNull(d);
-        assertEquals("Remove all 3", d.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+        assertEquals("Remove all 2", d.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
         d.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
         drain(a);
-        assertTrue(new File(dir, "OH/kick_1.wav").exists());
-        assertTrue(new File(dir, "kick.sfz").exists());
-        assertEquals(2, KitInstaller.listedCount(root[0], KitCatalog.byId("salamander")));
-        assertFalse(contains((View) getField(a, "kitList"), "Salamander kick only"));
-        assertTrue(contains((View) getField(a, "kitList"), "Salamander (full kit)"));
+        assertTrue(new File(dir, "Samples/kick_1.wav").exists());
+        assertTrue(new File(dir, "Programs/02-kit-brushes-ekit.sfz").exists());
+        assertEquals(1, KitInstaller.listedCount(root[0], KitCatalog.byId("unruly")));
+        assertFalse(contains((View) getField(a, "kitList"), "Unruly Drums (brushes)"));
+        assertTrue(contains((View) getField(a, "kitList"), "Unruly Drums"));
     }
 
     @Test
@@ -133,7 +132,7 @@ public class KitRemoveTest {
         MainActivity a = setUp(root);
         File dir = storeKit(root[0]);
         call(a, "refreshKits");
-        longPress(a, "Salamander snare only");
+        longPress(a, "Unruly Drums");
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
         drain(a);
         assertFalse(dir.exists());

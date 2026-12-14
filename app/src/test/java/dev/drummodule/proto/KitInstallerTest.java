@@ -226,6 +226,92 @@ public class KitInstallerTest {
         assertFalse(new File(kits, "store-t6").exists());
     }
 
+    @Test
+    public void editsMoveNotesAndFailLoudlyWhenTheTextIsMissing() throws Exception {
+        byte[] zip = zip("Programs/kit.sfz", "#include \"keymap/keymap.sfz\"",
+                "Programs/keymap/keymap.sfz", "#define $t14key 47\r\n#define $t15key 45\r\n");
+        files.put("/ed.zip", zip);
+        KitCatalog.Kit k = kit("t7", url("/ed.zip"), KitCatalog.Format.ZIP, false, zip.length, sha(zip),
+                new KitCatalog.Entry("Programs/kit.sfz", "K")).withEdits(new String[][] {
+                    { "Programs/keymap/keymap.sfz", "#define $t14key 47", "#define $t14key 48" } });
+        File kits = tmp.newFolder("kits");
+        File dest = new KitInstaller(kits).install(k, (s, d, t) -> {});
+        assertEquals("#define $t14key 48\r\n#define $t15key 45\r\n",
+                new String(java.nio.file.Files.readAllBytes(new File(dest, "Programs/keymap/keymap.sfz").toPath()),
+                        StandardCharsets.ISO_8859_1));
+
+        KitCatalog.Kit bad = kit("t8", url("/ed.zip"), KitCatalog.Format.ZIP, false, zip.length, sha(zip),
+                new KitCatalog.Entry("Programs/kit.sfz", "K")).withEdits(new String[][] {
+                    { "Programs/keymap/keymap.sfz", "#define $t99key 1", "x" } });
+        try {
+            new KitInstaller(kits).install(bad, (s, d, t) -> {});
+            fail("expected failure");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("t99key"));
+        }
+        assertFalse(KitInstaller.isInstalled(kits, bad));
+    }
+
+    @Test
+    public void upgradesAKitInstalledByAnOlderBuild() throws Exception {
+        File kits = tmp.newFolder("kits");
+        // Big Rusty from PR 9: the e-kit program copy is missing, manifest lists old files.
+        KitCatalog.Kit br = KitCatalog.byId("big-rusty");
+        File dir = KitInstaller.installDir(kits, br);
+        new File(dir, "Programs/ekit").mkdirs();
+        java.nio.file.Files.write(new File(dir, "Programs/ekit/01-full.sfz").toPath(), "x".getBytes());
+        java.nio.file.Files.write(new File(dir, KitInstaller.MANIFEST).toPath(),
+                "id=big-rusty\ncount=1\nentry.0=Programs/01-full.sfz\nlabel.0=Big Rusty full\n".getBytes());
+        // Swirly from PR 9: keyboard hi-hat values.
+        KitCatalog.Kit sw = KitCatalog.byId("swirly");
+        File sdir = KitInstaller.installDir(kits, sw);
+        File keymap = new File(sdir, "Programs/keymaps/keymap_hi_hat.sfz");
+        keymap.getParentFile().mkdirs();
+        String original = "#define $HTIGHTLO 0\r\n#define $HTCLOSELO 0\r\n#define $HTLOOSELO 27\r\n#define $HTQTRLO 52\r\n"
+                + "#define $HTHALFLO 78\r\n#define $HTOPENLO 103\r\n\r\n#define $HTIGHTHI 127\r\n#define $HTCLOSEHI 26\r\n"
+                + "#define $HTLOOSEHI 51\r\n#define $HTQTRHI 77\r\n#define $HTHALFHI 102\r\n#define $HTOPENHI 127\r\n\r\n"
+                + "//#define $HTCLOSELO 103\r\n//#define $HTOPENLO 0\r\n//#define $HTCLOSEHI 127\r\n//#define $HTOPENHI 26\r\n";
+        java.nio.file.Files.write(keymap.toPath(), original.getBytes(StandardCharsets.ISO_8859_1));
+        java.nio.file.Files.write(new File(sdir, KitInstaller.MANIFEST).toPath(),
+                "id=swirly\ncount=1\nentry.0=Programs/Full_kit.sfz\nlabel.0=Swirly\n".getBytes());
+
+        java.util.List<String> done = KitInstaller.upgradeInstalled(kits);
+        assertEquals(java.util.Arrays.asList("Big Rusty Drums", "Swirly Drums"), done);
+        assertTrue(new File(dir, "Programs/01-full-ekit.sfz").isFile());
+        assertEquals(1, KitInstaller.listedCount(kits, br));
+        String hats = new String(java.nio.file.Files.readAllBytes(keymap.toPath()), StandardCharsets.ISO_8859_1);
+        assertTrue(hats, hats.contains("\n#define $HTCLOSELO 103\r\n"));
+        assertTrue(hats, hats.contains("\n#define $HTOPENLO 0\r\n"));
+        assertTrue(hats, hats.contains("\n#define $HTCLOSEHI 127\r\n"));
+        assertTrue(hats, hats.contains("\n#define $HTOPENHI 26\r\n"));
+        assertTrue(hats, hats.contains("//#define $HTCLOSELO 103")); // comment untouched
+        assertTrue(KitInstaller.upgradeInstalled(kits).isEmpty()); // idempotent
+    }
+
+    @Test
+    public void storeKitsTranslatePadNotesAndImportsDoNot() throws Exception {
+        File kits = tmp.newFolder("kits");
+        KitCatalog.Kit pearl = KitCatalog.byId("avl-black-pearl");
+        File dir = KitInstaller.installDir(kits, pearl);
+        dir.mkdirs();
+        KitInstaller.writeManifest(pearl, dir);
+        int[] m = KitInstaller.noteMapFor(new File(dir, "Black_Pearl_2023_repack.sfz"));
+        assertEquals(45, m[48]); // tom 1 -> the rack tom, not the hi-hat swish on 48
+        assertEquals(41, m[43]);
+        assertEquals(36, m[36]);
+        assertEquals(42, m[42]);
+
+        int[] none = KitInstaller.noteMapFor(new File(tmp.newFolder("imported"), "kit.sfz"));
+        for (int i = 0; i < 128; i++) assertEquals(i, none[i]);
+
+        for (KitCatalog.Kit k : KitCatalog.KITS) {
+            for (int[] p : k.notes) {
+                assertEquals(k.id, 2, p.length);
+                assertTrue(k.id, p[0] >= 0 && p[0] < 128 && p[1] >= 0 && p[1] < 128);
+            }
+        }
+    }
+
     @Test(expected = IOException.class)
     public void refusesPathsThatEscape() throws Exception {
         KitInstaller.target(tmp.newFolder("d"), "../../etc/evil", null);
@@ -258,7 +344,8 @@ public class KitInstallerTest {
             KitCatalog.Kit k = new KitCatalog.Kit(real.id, real.name, real.source, real.author, real.licence,
                     real.licenceUrl, real.homepage, real.desc, url("/real/" + name), real.format,
                     real.stripTopFolder, real.downloadBytes, real.installBytes, real.sha256, real.recipe,
-                    real.entries.toArray(new KitCatalog.Entry[0])).withCopies(real.copies);
+                    real.entries.toArray(new KitCatalog.Entry[0])).withCopies(real.copies).withEdits(real.edits)
+                    .withNotes(real.notes);
             String keep = System.getenv("KITSTORE_KEEP_DIR"); // keep installs, e.g. to load them in sfizz
             File kits = keep != null ? new File(keep) : tmp.newFolder("real-" + real.id);
             kits.mkdirs();

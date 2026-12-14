@@ -157,19 +157,30 @@ final class PadStageView extends View {
     /**
      * Greys out pads the loaded kit has no sample for. keys[n] is true where the
      * kit has a note-on region for MIDI note n; null means unknown (all pads shown).
+     * noteMap turns the pad's app (GM) note into the loaded kit's own note (store
+     * kits carry one; null or identity for imported kits).
      */
-    void setKitKeys(boolean[] keys) {
+    void setKitKeys(boolean[] keys, int[] noteMap) {
         for (Pad p : PADS) {
-            boolean any = keys == null;
-            if (keys != null) for (int n : p.kitNotes) any |= countsForPad(n) && n < keys.length && keys[n];
-            p.available = any;
+            p.available = keys == null || hasSample(p, keys, noteMap);
         }
         invalidate();
     }
 
-    /** The first of the pad's notes the kit has a sample for (else its main note). */
-    static int playableNote(Pad p, boolean[] keys) {
-        if (keys != null) for (int n : p.kitNotes) if (countsForPad(n) && n < keys.length && keys[n]) return n;
+    /** True if the kit has a sample on any of the pad's same-drum notes (after its note map). */
+    static boolean hasSample(Pad p, boolean[] keys, int[] noteMap) {
+        for (int n : p.kitNotes) if (countsForPad(n) && has(keys, noteMap, n)) return true;
+        return false;
+    }
+
+    private static boolean has(boolean[] keys, int[] noteMap, int appNote) {
+        int k = noteMap != null && appNote < noteMap.length ? noteMap[appNote] : appNote;
+        return k >= 0 && k < keys.length && keys[k];
+    }
+
+    /** The first of the pad's app notes the kit has a sample for (else its main note). Map it with the kit's note map to play it. */
+    static int playableNote(Pad p, boolean[] keys, int[] noteMap) {
+        if (keys != null) for (int n : p.kitNotes) if (countsForPad(n) && has(keys, noteMap, n)) return n;
         return p.kitNotes[0];
     }
 
