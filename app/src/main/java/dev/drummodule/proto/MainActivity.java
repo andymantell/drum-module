@@ -947,44 +947,86 @@ public class MainActivity extends Activity {
         if (tabPages[TAB_KITS] != null) tabPages[TAB_KITS].scrollTo(0, 0);
     }
 
-    /** The top-level folder under the kits folder that holds this .sfz (what an import or store install created). */
-    private File kitFolderOf(File sfz) {
+    /** Listed kits whose .sfz is f or lies under folder f. */
+    private List<File> kitsUnder(File f) {
+        List<File> out = new ArrayList<>();
+        String prefix = f.getAbsolutePath() + File.separator;
+        for (File k : kits) if (k.equals(f) || k.getAbsolutePath().startsWith(prefix)) out.add(k);
+        return out;
+    }
+
+    /**
+     * What to delete to remove one kit: the biggest folder that holds this kit
+     * and no other listed kit, below the kits folder. An import of a parent
+     * folder with several kits in it then loses only the chosen kit's folder.
+     * Kits that share one folder (e.g. Salamander's per-drum .sfz) go together.
+     * A loose .sfz in the kits folder itself is deleted on its own.
+     */
+    private File removalUnitOf(File sfz) {
         File root = kitsDir();
         if (root == null) return null;
-        File f = sfz;
-        while (f.getParentFile() != null && !f.getParentFile().equals(root)) f = f.getParentFile();
-        return f.getParentFile() == null ? null : f;
+        File d = sfz.getParentFile();
+        if (d == null) return null;
+        if (d.equals(root)) return sfz;
+        while (d.getParentFile() != null && !d.getParentFile().equals(root)
+                && kitsUnder(d.getParentFile()).size() == kitsUnder(d).size()) {
+            d = d.getParentFile();
+        }
+        File p = d;
+        while (p != null && !p.equals(root)) p = p.getParentFile();
+        return p == null ? null : d; // never outside the kits folder
     }
 
     private void confirmRemoveKit(File sfz) {
-        File folder = kitFolderOf(sfz);
-        if (folder == null) return;
-        String prefix = folder.getAbsolutePath() + File.separator;
-        if (loadedKitPath != null && (loadedKitPath.equals(folder.getAbsolutePath()) || loadedKitPath.startsWith(prefix))) {
-            status("That kit is loaded. Load another kit first, then remove it.");
-            return;
+        File unit = removalUnitOf(sfz);
+        if (unit == null) return;
+        List<File> going = unit.isDirectory() ? kitsUnder(unit) : java.util.Collections.singletonList(sfz);
+        boolean unloads = loadedKitPath != null && going.contains(new File(loadedKitPath));
+        StringBuilder msg = new StringBuilder();
+        if (unit.isDirectory()) {
+            msg.append("Deletes the folder \"").append(unit.getName()).append("\" and its samples from the phone.");
+            if (going.size() > 1) {
+                msg.append(" These kits share that folder and go too:");
+                for (File k : going) if (!k.equals(sfz)) msg.append("\n• ").append(KitImporter.displayName(k));
+            }
+        } else {
+            msg.append("Deletes ").append(unit.getName()).append(" from the phone. Samples next to it in the kits folder stay.");
         }
-        int count = 0;
-        for (File k : kits) if (k.equals(folder) || k.getAbsolutePath().startsWith(prefix)) count++;
-        String what = folder.isDirectory()
-                ? "Deletes the folder \"" + folder.getName() + "\" and its samples from the phone"
-                        + (count > 1 ? ", which removes all " + count + " kits listed from it." : ".")
-                : "Deletes " + folder.getName() + " from the phone.";
+        if (unloads) msg.append("\n\nIt's loaded now, so it will be unloaded first (pads go silent until you load another kit).");
+        msg.append("\n\nKits from the Store can be downloaded again there.");
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Remove " + KitImporter.displayName(sfz) + "?")
-                .setMessage(what + " Kits from the Store can be downloaded again there.")
+                .setMessage(msg)
                 .setPositiveButton("Remove", (d, w) -> {
-                    status("Removing " + folder.getName() + "...");
+                    status("Removing " + unit.getName() + "...");
+                    if (unloads) {
+                        loadedKitPath = null;
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_KIT).apply();
+                    }
                     worker.execute(() -> {
-                        KitInstaller.deleteTree(folder);
+                        if (unloads) unloadKit();
+                        KitInstaller.deleteTree(unit);
                         ui.post(() -> {
-                            status(folder.exists() ? "Couldn't fully remove " + folder.getName() : "Removed " + folder.getName());
+                            status(unit.exists() ? "Couldn't fully remove " + unit.getName() : "Removed " + unit.getName());
                             refreshKits();
+                            updateTopBar();
                         });
                     });
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /** Swaps in an empty kit so the engine lets go of the files we're about to delete. Worker thread. */
+    private void unloadKit() {
+        try {
+            File empty = new File(getCacheDir(), "empty.sfz");
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(empty)) {
+                o.write("// no kit loaded\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+            NativeEngine.loadSfz(empty.getAbsolutePath());
+        } catch (Exception ignored) {
+        }
     }
 
     private View kitRow(File sfz, String relPath) {
