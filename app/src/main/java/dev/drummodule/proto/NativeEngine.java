@@ -167,4 +167,50 @@ final class NativeEngine {
      * underruns, skips, dropped frames}. Peaks reset on each call: poll from one place.
      */
     static native double[] captureInfo();
+
+    // ---- Recording takes (see take/TakeRecorder.h): drums, click and play-along as
+    //      separate stems, recorded before master volume, plus every note/CC the kit got. ----
+
+    /** Starts recording into dir (must exist). Returns null, or an error message. */
+    static native String recStart(String dir, int maxSeconds);
+
+    /** Stops and finishes the files (blocks briefly). */
+    static native void recStop();
+
+    /** {recording 0/1, sample rate, frames, dropped frames, peak drums, peak click, peak track, events}. */
+    static native double[] recStatus();
+
+    /** Why the last take ended by itself and/or what went wrong; "" if nothing. */
+    static native String recMessage();
+
+    /** Loads a take's stems {drums, click, track} for playback (null/missing entries skipped). */
+    static native String takeOpen(String[] stemPaths);
+
+    static native void takeClose();
+
+    static native void takePlay();
+
+    static native void takePause();
+
+    static native void takeSeek(long frame);
+
+    /** stem 0 drums, 1 click, 2 track; gain 0..2. */
+    static native void takeSetGain(int stem, float gain);
+
+    /** {loaded, playing, sample rate, position frames, length frames}. */
+    static native long[] takeStatus();
+
+    /** Blocking (worker thread). format: 0 WAV 24-bit, 1 FLAC 24-bit, 2 WAV 16, 3 FLAC 16. */
+    static native String takeExport(String dir, String outPath, int format, float[] gains);
+
+    /** Writes the take's hits as a MIDI file; table maps recorded kit notes to written notes (-1 drops). */
+    static native String takeWriteMidi(String dir, String outPath, byte[] table, double bpm, int sampleRate);
+
+    /** Blocking (worker thread). Renders the take's hits with another kit to outWav. */
+    static native String takeRerender(String dir, String outWav, String kitPath, byte[] table, float[] fx);
+
+    /** 0..1 progress of the running export or re-render. */
+    static native float takeJobProgress();
+
+    static native void takeJobCancel();
 }

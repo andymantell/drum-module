@@ -112,6 +112,19 @@ final class FxSettings {
         }
     }
 
+    /**
+     * A kit's FX settings as the 15 values NativeEngine.takeRerender takes: compressor
+     * on, threshold, ratio, attack, release, makeup; reverb on, type, size, decay, mix;
+     * sends kick, snare, toms, cymbals. Doesn't change the current settings.
+     */
+    static float[] rerenderParams(SharedPreferences prefs, String kitPath) {
+        FxSettings f = new FxSettings(prefs);
+        f.load(kitPath == null ? P_DEFAULT : P_KIT_PREFIX + kitPath);
+        return new float[] { f.compOn ? 1 : 0, f.threshold, f.ratio, f.attack, f.release, f.makeup,
+                f.revOn ? 1 : 0, f.revType, f.size / 100f, f.decay, f.mix / 100f,
+                f.sends[0] / 100f, f.sends[1] / 100f, f.sends[2] / 100f, f.sends[3] / 100f };
+    }
+
     /** Pushes every setting to the engine. */
     void apply() {
         applyCompressor();

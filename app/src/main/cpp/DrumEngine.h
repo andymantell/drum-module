@@ -18,6 +18,8 @@
 #include "CaptureMixer.h"
 #include "MidiParser.h"
 #include "usb/UsbAudioDriver.h"
+#include "take/TakePlayer.h"
+#include "take/TakeRecorder.h"
 
 // Single-producer / single-consumer queue for note events triggered from the
 // UI ("Test hit" button). Lock-free so the audio callback never blocks.
@@ -129,6 +131,10 @@ public:
     // Audio captured from other apps (playback capture), mixed into the output.
     CaptureMixer& capture() { return capture_; }
     std::string captureStatsText();
+    // Recording takes (stems + events, see take/TakeRecorder.h) and playing
+    // them back through the output. Both are thread-safe from the UI side.
+    TakeRecorder& recorder() { return recorder_; }
+    TakePlayer& takePlayer() { return takePlayer_; }
 
     // Latency test: pads play a short click instead of the kit.
     void setClickMode(bool on) { clickMode_ = on; }
@@ -215,6 +221,8 @@ private:
     std::atomic<float> masterGain_ { 1.0f };
     float masterNow_ = 1.0f; // audio thread
     Metronome metronome_;
+    TakeRecorder recorder_;
+    TakePlayer takePlayer_;
 
     // Stats written by the audio thread, read by the UI thread.
     std::atomic<int64_t> callbacks_ { 0 };

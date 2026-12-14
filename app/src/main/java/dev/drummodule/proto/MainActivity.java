@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
     private boolean audioStartedOnce;
     private UsbDirectPanel usbPanel;
     private PlayAlongPanel playAlong;
+    private TakesPanel takesPanel;
     private ClickTab clickTab;
     private FxTab fxTab;
     private PlayAlongTransport playAlongTransport;
@@ -225,6 +226,7 @@ public class MainActivity extends Activity {
         clickTab.shutdown();
         fxTab.shutdown();
         playAlongTransport.shutdown();
+        if (takesPanel != null) takesPanel.shutdown();
         if (kitStore != null) kitStore.shutdown();
         // Leaving the app (Back, or Quit in the notification) stops everything,
         // including play-along capture and the background service.
@@ -555,6 +557,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (playAlong.onActivityResult(requestCode, resultCode, data)) return;
+        if (takesPanel != null && takesPanel.onActivityResult(requestCode, resultCode, data)) return;
         if (requestCode != REQ_PICK_FOLDER || resultCode != RESULT_OK || data == null) return;
         Uri tree = data.getData();
         if (tree == null) return;
@@ -1048,6 +1051,12 @@ public class MainActivity extends Activity {
         quick.addView(playAlongTransport.buildQuickCard(this::showPlayAlongOptions),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         col.addView(quick);
+        // Record what you play (drums, click, play-along as separate parts) and play it back.
+        takesPanel = new TakesPanel(this, getSharedPreferences(PREFS, MODE_PRIVATE), new TakesPanel.Host() {
+            @Override public String kitPath() { return loadedKitPath; }
+            @Override public String kitName() { return loadedKitPath != null ? loadedKitName() : null; }
+        });
+        col.addView(takesPanel.buildCard());
         col.addView(fxTab.buildMasterRow());
 
         // Capture controls and sources live in the play-along sheet, opened

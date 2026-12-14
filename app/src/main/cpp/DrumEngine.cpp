@@ -185,6 +185,7 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
 
     std::unique_lock<std::mutex> synthLock(synthMutex_, std::try_to_lock);
     const bool synthReady = synthLock.owns_lock();
+    recorder_.beginBlock(numFrames, sampleRate);
 
     // 1. MIDI from the USB device. Events are applied at the start of this
     //    buffer (delay 0), so worst-case jitter is one buffer.
@@ -196,6 +197,7 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
             // Test hits play the kit note directly (no pad mapping) and don't
             // count as a pad hit, so they don't disturb "map last hit".
             synth_.noteOn(0, it.note, it.velocity);
+            recorder_.midi(0x90, it.note, it.velocity);
         });
     } else {
         // Kit is loading: drain MIDI so stale hits don't fire afterwards.
@@ -240,14 +242,22 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
         activeVoices_.store(synth_.getNumActiveVoices(), std::memory_order_relaxed);
     }
 
+    recorder_.tap(TakeRecorder::kDrums, out, numFrames, channels);
+
     // 2a. Metronome, after the drums (so drum-bus FX never touch it) and also
     //     while a kit is loading. Beats land on their exact frame.
     metronome_.render(out, numFrames, channels, sampleRate);
+    recorder_.tap(TakeRecorder::kClick, out, numFrames, channels);
 
     // 2b. Other apps' audio (YouTube etc.), when playback capture is on.
     //     Added after the drums on purpose: the drum FX above never touch the
     //     play-along audio, which has its own volume (CaptureMixer::setGain).
     capture_.mixInto(out, numFrames, channels, sampleRate);
+    // Anything else mixed in up to here counts as the take's "track" stem.
+    recorder_.tap(TakeRecorder::kTrack, out, numFrames, channels);
+
+    // 2b2. Playback of a recorded take (not itself recorded), under master volume.
+    takePlayer_.mixInto(out, numFrames, channels, sampleRate);
 
     // 2c. Master volume: the whole output (drums, click, play-along), ramped
     //     across the buffer so slider moves don't click.
@@ -410,8 +420,11 @@ void DrumEngine::handleMidi(const MidiMessage& m)
             const int played = std::max<int>(1, velMap_[size_t(pad)][size_t(raw)].load(std::memory_order_relaxed));
             if (clickMode_.load(std::memory_order_relaxed))
                 pendingClick_.store(true, std::memory_order_relaxed);
-            else
-                synth_.noteOn(0, mapNote(m.data1), played);
+            else {
+                const int kitNote = mapNote(m.data1);
+                synth_.noteOn(0, kitNote, played);
+                recorder_.midi(0x90, uint8_t(kitNote), uint8_t(played));
+            }
             {
                 const int64_t c = hitLogCount_.load(std::memory_order_relaxed);
                 hitLog_[size_t(c % kHitLogSize)].store(uint32_t(pad << 16 | raw << 8 | played),
@@ -422,12 +435,17 @@ void DrumEngine::handleMidi(const MidiMessage& m)
             lastVelocity_ = m.data2;
             notesOn_++;
         } else {
-            synth_.noteOff(0, mapNote(m.data1), 0);
+            const int kitNote = mapNote(m.data1);
+            synth_.noteOff(0, kitNote, 0);
+            recorder_.midi(0x80, uint8_t(kitNote), 0);
         }
         break;
-    case 0x80:
-        synth_.noteOff(0, mapNote(m.data1), m.data2);
+    case 0x80: {
+        const int kitNote = mapNote(m.data1);
+        synth_.noteOff(0, kitNote, m.data2);
+        recorder_.midi(0x80, uint8_t(kitNote), m.data2);
         break;
+    }
     case 0xB0: { // e.g. CC4 hi-hat pedal position
         const uint8_t mapped = ccMap_[m.data1 & 0x7F].load(std::memory_order_relaxed);
         const int cc = mapped & 0x7F;
@@ -435,15 +453,19 @@ void DrumEngine::handleMidi(const MidiMessage& m)
         if (cc == 4)
             hhPedal_.store(value, std::memory_order_relaxed);
         synth_.cc(0, cc, value);
+        recorder_.midi(0xB0, uint8_t(cc), uint8_t(value));
         ccIn_[m.data1 & 0x7F].store(m.data2, std::memory_order_relaxed);
         lastCc_ = m.data1;
         lastCcValue_ = m.data2;
         ccMessages_++;
         break;
     }
-    case 0xA0: // cymbal choke on many modules
-        synth_.polyAftertouch(0, mapNote(m.data1), m.data2);
+    case 0xA0: { // cymbal choke on many modules
+        const int kitNote = mapNote(m.data1);
+        synth_.polyAftertouch(0, kitNote, m.data2);
+        recorder_.midi(0xA0, uint8_t(kitNote), m.data2);
         break;
+    }
     case 0xC0:
         synth_.programChange(0, m.data1);
         break;
