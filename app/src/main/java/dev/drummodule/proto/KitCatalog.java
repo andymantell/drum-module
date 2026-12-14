@@ -159,10 +159,47 @@ final class KitCatalog {
         { SWIRLY_HAT_KEYMAP, "\n#define $HTOPENHI 127", "\n#define $HTOPENHI 26" },
     };
 
+    /**
+     * Virtuosity Drums: the store program is a copy of 02-full-kit.sfz that uses
+     * the kit's own e-drum hi-hat keymap (keymaps/hihat_on_pedal: closed on 42,
+     * half / 3-4 / open on 46 by CC4) and leaves out the mid, room, vintage and
+     * "epic" mics. Those are switched off by default anyway (their volume CCs start
+     * at 0), but sfizz would still preload them: 517 MB of RAM instead of 196 MB.
+     */
+    private static final String VD_PROGRAM = "Programs/02-full-kit-ekit.sfz";
+    private static final String VD_HAT_KEYMAP = "Programs/keymaps/hihat_on_pedal/keymap.sfz";
+    private static final String[] VD_UNUSED_MICS = { "oh_epic_all", "oh_epic_perc", "mid_all", "mid_perc",
+        "mid_epic_all", "mid_epic_perc", "room_all", "room_perc", "room_epic_all", "room_epic_perc",
+        "lofi_all", "lofi_epic_all" };
+
+    private static String[][] virtuosityEdits() {
+        java.util.List<String[]> e = new java.util.ArrayList<>();
+        e.add(new String[] { VD_PROGRAM, "#include \"keymaps/keymap.sfz\"",
+            "#include \"keymaps/hihat_on_pedal/keymap.sfz\"" });
+        for (String m : VD_UNUSED_MICS)
+            e.add(new String[] { VD_PROGRAM, "\n#include \"mappings/" + m + ".sfz\"", "\n" });
+        // The pedal keymap is for keyboards (CC4 127 = open). Flip it to the e-kit
+        // direction (127 = closed): open 0-42, 3/4 43-84, half 85-127.
+        e.add(new String[] { VD_HAT_KEYMAP, "\n#define $HH_HALF_LOCC 0", "\n#define $HH_HALF_LOCC 85" });
+        e.add(new String[] { VD_HAT_KEYMAP, "\n#define $HH_HALF_HICC 42", "\n#define $HH_HALF_HICC 127" });
+        e.add(new String[] { VD_HAT_KEYMAP, "\n#define $HH_OPEN_LOCC 85", "\n#define $HH_OPEN_LOCC 0" });
+        e.add(new String[] { VD_HAT_KEYMAP, "\n#define $HH_OPEN_HICC 127", "\n#define $HH_OPEN_HICC 42" });
+        // The hi-hat "silence" regions (which choke ringing hats) sit under
+        // note_polyphony=0. ARIA reads 0 as unlimited; sfizz clamps it to 1, so a
+        // silence region kills the closed hat started by the same hit and 42 is
+        // mute. Give the silences their own room. These files use CRLF.
+        for (String mic : new String[] { "kickmic", "snaremic", "oh" })
+            e.add(new String[] { "Programs/mappings/" + mic + "_all.sfz",
+                "note_polyphony=0\r\n#include \"mappings/" + mic + "/hh_silences_map.sfz\"",
+                "note_polyphony=16\r\n#include \"mappings/" + mic + "/hh_silences_map.sfz\"" });
+        return e.toArray(new String[0][]);
+    }
+
     /** Pinned commits, so a later change upstream can't break the paths below. */
     private static final String MULDJORD_COMMIT = "fc165714974aa843125ce88597f341b31376e1d5";
     private static final String NAKED_COMMIT = "407732a548606ac715ad8f3fbac63d9f4df77c0d";
     private static final String SONOR_COMMIT = "ef3e32058924ed1c3335e86d03094d3f310a9104";
+    private static final String SM_COMMIT = "32cfbff5df7f33226dfd64d021a58beed8c71ba6";
 
     private static String snapshot(String repo, String commit) {
         return "https://codeload.github.com/sfzinstruments/" + repo + "/zip/" + commit;
@@ -249,7 +286,33 @@ final class KitCatalog {
                 "Sonor Force 3001, at least 4 velocity levels per sound. About 35 MB.",
                 snapshot("SamsSonor", SONOR_COMMIT), Format.ZIP, true, 0, 36 * MB, null, SNAPSHOT_RECIPE,
                 new Entry("SamsSonor.sfz", "Sam's Sonor")).withNotes(new int[][] {
-                    { 48, 45 }, { 50, 45 }, { 47, 45 }, { 41, 43 }, { 57, 52 } })
+                    { 48, 45 }, { 50, 45 }, { 47, 45 }, { 41, 43 }, { 57, 52 } }),
+        // SM Drums: the authors' Sforzando version (SFZ by D. Smolken), mirrored on
+        // GitHub by sfzinstruments. The authors' site says it is free; it names no
+        // licence. Hi-hat has separate keys (no CC4): the app's open/closed split
+        // picks 42 or 46. Its keymap: toms 48/47/45/43, foot hat 50, crashes 54-57,
+        // rides 60-63.
+        new Kit("sm-drums", "SM Drums", "SM Drums (GitHub mirror)",
+                "Scott McLean, Tod Stillwell, Suleiman Ali; SFZ by D. Smolken",
+                "Free (authors' terms)", "https://smmdrums.wordpress.com/about/",
+                "https://smmdrums.wordpress.com/for-sfz-sforzando/",
+                "Deeply sampled collector's kit: up to 49 velocity layers, 4 toms, 4 crashes, china, 2 rides. Very big download.",
+                "https://codeload.github.com/sfzinstruments/SMDrums/zip/" + SM_COMMIT, Format.ZIP, true, 0, 3500 * MB, null,
+                SNAPSHOT_RECIPE, new Entry("Programs/SM_Drums_kit.sfz", "SM Drums")).withNotes(new int[][] {
+                    { 40, 39 }, { 45, 47 }, { 43, 45 }, { 41, 43 }, { 50, 48 }, { 44, 50 },
+                    { 49, 56 }, { 51, 62 }, { 53, 63 } }),
+
+        // ---- Versilian Studios and Karoryfer (CC0), GitHub release zip.
+        new Kit("virtuosity", "Virtuosity Drums", "Versilian Studios", "Versilian Studios and Karoryfer Samples",
+                "CC0 1.0", CC0, "https://versilian-studios.com/virtuosity-drums/",
+                "Jazz kit, 3 mics, up to 36 velocity layers, half-open hi-hat on the pedal. 2 toms.",
+                "https://github.com/sfzinstruments/virtuosity_drums/releases/download/v0.925/Virtuosity_Drums_v0.925.zip",
+                Format.ZIP, false, 1227151376L, 1420 * MB,
+                "c6c5d0fe11a394e94be3146a950c3377ec102cb57d189d5a23cec26183d1963a",
+                "Download the release .zip from GitHub (sfzinstruments), check its SHA-256, unpack, make an e-kit copy of the full kit (pedal hi-hat keymap, CC4 flipped to 127 = closed, unused mics left out), list it.",
+                new Entry(VD_PROGRAM, "Virtuosity Drums")).withCopies(new String[][] {
+                    { "Programs/02-full-kit.sfz", VD_PROGRAM } }).withEdits(virtuosityEdits()).withNotes(new int[][] {
+                    { 45, 48 }, { 43, 41 }, { 47, 50 }, { 37, 88 } })
     ));
 
     static Kit byId(String id) {
