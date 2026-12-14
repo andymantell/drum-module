@@ -17,6 +17,7 @@
 #include "KitMixer.h"
 #include "SfzGroupRouting.h"
 #include "Metronome.h"
+#include "LoopPlayer.h"
 #include "CaptureMixer.h"
 #include "FilePlayer.h"
 #include "MidiParser.h"
@@ -148,6 +149,9 @@ public:
     // Metronome (click track), mixed after the drums. Its setters are
     // thread-safe; see Metronome.h.
     Metronome& metronome() { return metronome_; }
+    // Drum loops (Loops tab), played through the kit at the metronome's
+    // tempo. Thread-safe from the UI side; see LoopPlayer.h.
+    LoopPlayer& loops() { return loops_; }
     // Drum-bus effects (compressor, reverb with per-group sends). Setters are
     // thread-safe; see DrumFx.h.
     DrumFx& fx() { return fx_; }
@@ -297,6 +301,7 @@ private:
     std::atomic<float> masterGain_ { 1.0f };
     float masterNow_ = 1.0f; // audio thread
     Metronome metronome_;
+    LoopPlayer loops_;
     TakeRecorder recorder_;
     TakePlayer takePlayer_;
 

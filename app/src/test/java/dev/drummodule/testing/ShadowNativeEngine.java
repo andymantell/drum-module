@@ -81,6 +81,16 @@ public class ShadowNativeEngine {
     @Implementation protected static void metronomeCountIn(int bars, boolean keep) {}
     @Implementation protected static float metronomeTap() { return 0f; }
     @Implementation protected static long[] metronomeState() { return new long[] { 1, 1, 6, 0, 0, 9600 }; }
+    @Implementation protected static void loopSetSequence(float[] b, byte[] n, byte[] v, float len, int bpb, boolean rep, int id, int sw) { loopSeqId = id; }
+    @Implementation protected static void loopStart() { loopRunning = true; }
+    @Implementation protected static void loopStop() { loopRunning = false; }
+    @Implementation protected static void loopSetNoteMap(byte[] m) {}
+    @Implementation protected static void loopSetDynamics(float s) {}
+    @Implementation protected static void loopSetClickAlong(boolean on) {}
+    @Implementation protected static double[] loopState() { return new double[] { loopRunning ? 1 : 0, loopRunning ? 5.5 : 0, loopSeqId, 0 }; }
+    @Implementation protected static long[] loopHitsSince(long since) { return new long[] { 0 }; }
+    public static boolean loopRunning;
+    public static int loopSeqId = -1;
     // Drum FX: a little gain reduction so the meter shows in screenshots.
     @Implementation protected static void fxSetCompressor(boolean on, float t, float r, float a, float rel, float m) {}
     @Implementation protected static void fxSetReverb(boolean on, int type, float size, float decay, float mix) {}

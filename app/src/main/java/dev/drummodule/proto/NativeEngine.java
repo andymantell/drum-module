@@ -156,6 +156,37 @@ final class NativeEngine {
      * count-ins finished, bpm x 100}.
      */
     static native long[] metronomeState();
+
+    // --- Drum loops (Loops tab): a note sequence played through the kit at the
+    //     metronome's tempo, sample-accurately, on both outputs. ---
+
+    /**
+     * Sets the sequence: event i plays app (GM) note notes[i] at velocity velocities[i],
+     * beats[i] beats from the start. switchMode while playing: 0 = at the next bar line
+     * from its start, 1 = at the next bar line keeping the bar count, 2 = now.
+     */
+    static native void loopSetSequence(float[] beats, byte[] notes, byte[] velocities, float lengthBeats,
+            int beatsPerBar, boolean repeat, int id, int switchMode);
+
+    /** Starts from the top at the next buffer (restarting a running click with it). */
+    static native void loopStart();
+
+    static native void loopStop();
+
+    /** 128 bytes: app note -> kit note, (byte) 255 = silent with this kit. */
+    static native void loopSetNoteMap(byte[] map);
+
+    /** Velocity scale 0.3..1.5. */
+    static native void loopSetDynamics(float scale);
+
+    /** The click starts and stops with the loop. */
+    static native void loopSetClickAlong(boolean on);
+
+    /** {running 0/1, position in beats, playing sequence id, one-shot sequences finished}. */
+    static native double[] loopState();
+
+    /** {total loop notes played, then the app notes played since {@code since}}. */
+    static native long[] loopHitsSince(long since);
     // ---- Play-along: other apps' audio (playback capture) mixed into the output ----
 
     /** Call with true (and the capture rate) before the first push, false after the last. */

@@ -12,7 +12,7 @@ pads -> your e-drum module --MIDI--> USB audio interface <--USB-C--> Android pho
 
 It started as a way to replace the sounds of one ATV EXS-5 kit with better,
 multi-sampled ones, and it is still a hobby project tested on that one kit. It is
-not on the Play Store. Version 1.5.0 is the current build on `main`.
+not on the Play Store. Version 1.8.0 is the current build on `main`.
 
 **Status, in one line:** direct USB audio and YouTube play-along have been confirmed
 on one real setup (below). Most other features are built and covered by automated
@@ -27,7 +27,7 @@ it worked or not.
 
 | Kit and module | MIDI connection | Audio interface | Phone | App build | Confirmed working | Not confirmed / didn't work | Date |
 |---|---|---|---|---|---|---|---|
-| ATV EXS-5 with ATV xD3 module | xD3 5-pin MIDI OUT into the interface's MIDI IN | Behringer UMC1820, straight into the phone's USB-C port | Oppo Find X9 Pro, Android 17 | 0.5.1 | Audio out through the app's direct USB driver; YouTube playing in the background and mixed into the drum output (play-along capture) | MIDI read by the direct USB driver (did not work in that test; a fix landed afterwards and has not been retested). Everything added since 0.5.1, including the 1.5.0 build on `main`. | 2026-12-14 |
+| ATV EXS-5 with ATV xD3 module | xD3 5-pin MIDI OUT into the interface's MIDI IN | Behringer UMC1820, straight into the phone's USB-C port | Oppo Find X9 Pro, Android 17 | 0.5.1 | Audio out through the app's direct USB driver; YouTube playing in the background and mixed into the drum output (play-along capture) | MIDI read by the direct USB driver (did not work in that test; a fix landed afterwards and has not been retested). Everything added since 0.5.1, including the 1.8.0 build on `main`. | 2026-12-14 |
 
 Notes on this row:
 
@@ -57,6 +57,7 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | Metronome | Click tab: tempo, time signatures, three synthesised click sounds, count-in | Tests |
 | Play-along: other apps | Captures audio from apps such as YouTube and mixes it into the output, so it reaches your headphones along with the drums | HW |
 | Play-along: files | Load a song or video file; slow down (0.5x to 1.25x), A-B loop, count-in | Tests |
+| Drum loops | Loops tab: 27 grooves and song forms (intro, verse, chorus...) with fills and crashes, played through the loaded kit, mixer and effects; tempo shared with the click; a Loop card on the Play tab ([details](docs/drum-loops.md)) | Tests |
 | Record takes | Records drums, click and track separately; play back, re-render through another kit, export as WAV, FLAC or MIDI, and share | Tests |
 | Latency readouts | Setup > Advanced > Debug shows the output path, buffer, underruns, CPU load and an estimated MIDI-in to sound-out time | Tests |
 | Tablet landscape | On screens at least 720 dp wide in landscape, the Play tab puts the kit on the left, sized to the screen height, with the other Play cards in a scrolling side panel. Tablets follow the device rotation; phones stay portrait. | Tests (screenshot renders at 1280x800 and 800x1280 dp) |
@@ -74,9 +75,9 @@ Being exact matters here, because this is tested on one setup by one person.
 
 **Not yet on real hardware:** MIDI read by the direct USB driver, auto-start on
 plug-in, multi-channel outputs, the kit store downloads on a phone, velocity check,
-hi-hat pedal, cymbal choke, mixer, effects, metronome, file play-along, recording,
-any other interface, module or phone, any tablet (the tablet layout), the reverb and
-compressor CPU cost on a phone, and the real end-to-end latency.
+hi-hat pedal, cymbal choke, mixer, effects, metronome, drum loops, file play-along,
+recording, any other interface, module or phone, any tablet (the tablet layout), the
+reverb and compressor CPU cost on a phone, and the real end-to-end latency.
 
 **Automatically tested** (in CI on every pull request): the USB driver's descriptor
 parsing, sample formats, feedback handling and stream loop against a simulated
@@ -172,7 +173,7 @@ sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
 - **Play-along capture**: a foreground service uses Android's AudioPlaybackCapture
   to take other apps' audio and mix it after the drum effects.
 - **UI** (`app/src/main/java/dev/drummodule/proto/`): plain Android views in Java,
-  no AndroidX. Tabs: Play, Kits, Mix, Click, Setup.
+  no AndroidX. Tabs: Play, Kits, Mix, Loops, Click, Setup.
 
 ## Limitations
 
@@ -183,8 +184,8 @@ sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
   trigger-to-MIDI time or 5-pin MIDI transmission. Nobody has measured the real
   end-to-end latency yet.
 - The USB driver only covers class-compliant interfaces with no special setup needs.
-- Tablets: only the Play tab has a landscape layout. Kits, Mix and Setup use the phone
-  layout stretched to the full width.
+- Tablets: only the Play tab has a landscape layout. Kits, Mix, Loops, Click and Setup
+  use the phone layout stretched to the full width.
 - One pad mapping is shared by all kits (store kits add their own note maps on top).
 - Play-along capture only works for apps that allow it (YouTube does on the tested
   phone; apps that block capture stay silent).
@@ -227,7 +228,8 @@ real hardware and what you didn't.
 
 ## Licences and credits
 
-This project is under the [MIT licence](LICENSE).
+This project is under the [MIT licence](LICENSE), including the drum-loop grooves and
+fills, which were written for this app.
 
 Third-party code:
 

@@ -104,9 +104,9 @@ public class ScreenshotTest {
         call(a, "showKitsPage", 0);
         call(a, "showTab", 2);
         shot(a, "4-fx");
-        call(a, "showTab", 3);
-        shot(a, "5-click");
         call(a, "showTab", 4);
+        shot(a, "5-click");
+        call(a, "showTab", 5);
         call(a, "showSetupPage", 0);
         shot(a, "6-setup");
         call(a, "showSetupPage", 1);
@@ -126,7 +126,7 @@ public class ScreenshotTest {
         shot(a, "15-setup-velocity-run");
         Field pages = MainActivity.class.getDeclaredField("tabPages");
         pages.setAccessible(true);
-        View setup = ((View[]) pages.get(a))[4];
+        View setup = ((View[]) pages.get(a))[5];
         setup.scrollTo(0, a.getResources().getDisplayMetrics().heightPixels * 2 / 3);
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
         shot(a, "16-setup-velocity-assessment");
@@ -306,6 +306,55 @@ public class ScreenshotTest {
         shot(a, "13-play-load-failed");
         ShadowNativeEngine.keys = new boolean[128];
         c.pause().stop().destroy();
+    }
+
+    @Test
+    public void renderLoops() throws Exception {
+        outDir.mkdirs();
+        ShadowNativeEngine.loopRunning = false;
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = c.get();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        call(a, "showTab", 3);
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
+        shot(a, "23-loops-stopped");
+        // Playing (the stub reports beat 5.5: bar 2 of the 4-bar phrase, beat 2).
+        ShadowNativeEngine.loopRunning = true;
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
+        shot(a, "24-loops-playing");
+        Field pages = MainActivity.class.getDeclaredField("tabPages");
+        pages.setAccessible(true);
+        View loops = ((View[]) pages.get(a))[3];
+        loops.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "25-loops-fills");
+        loops.scrollTo(0, 0);
+        // Song form.
+        Field lf = MainActivity.class.getDeclaredField("loopsTab");
+        lf.setAccessible(true);
+        LoopsTab lt = (LoopsTab) lf.get(a);
+        Field sf = LoopsTab.class.getDeclaredField("settings");
+        sf.setAccessible(true);
+        LoopSettings ls = (LoopSettings) sf.get(lt);
+        ls.mode = LoopSettings.MODE_SONG;
+        java.lang.reflect.Method showMode = LoopsTab.class.getDeclaredMethod("showMode");
+        showMode.setAccessible(true);
+        showMode.invoke(lt);
+        java.lang.reflect.Method push = LoopsTab.class.getDeclaredMethod("push", int.class);
+        push.setAccessible(true);
+        push.invoke(lt, 0);
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
+        shot(a, "26-loops-song");
+        loops.scrollTo(0, a.getResources().getDisplayMetrics().heightPixels * 2 / 3);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "27-loops-song-sections");
+        call(a, "showTab", 0);
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
+        View play = ((View[]) pages.get(a))[0];
+        play.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "28-play-loop-card");
+        ShadowNativeEngine.loopRunning = false;
     }
 
     private static void invoke(MainActivity a, String name, Object... args) throws Exception {

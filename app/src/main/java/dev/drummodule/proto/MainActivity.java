@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
     private PlayAlongPanel playAlong;
     private TakesPanel takesPanel;
     private ClickTab clickTab;
+    private LoopsTab loopsTab;
+    private long loopHitCount = -1;
     private FxTab fxTab;
     private MixTab mixTab;
     private int lastOutputChannels = -1;
@@ -233,6 +235,7 @@ public class MainActivity extends Activity {
         usbPanel.shutdown();
         playAlong.shutdown();
         clickTab.shutdown();
+        if (loopsTab != null) loopsTab.shutdown();
         mixTab.shutdown();
         playAlongTransport.shutdown();
         if (takesPanel != null) takesPanel.shutdown();
@@ -271,6 +274,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             updateLastHit();
+            updateLoopFlashes();
             updateLoadElapsed();
             if (currentTab == TAB_SETUP && setupPage == SETUP_VELOCITY) velocityPanel.tick();
             if (currentTab == TAB_SETUP && setupPage == SETUP_HIHAT) hiHatPanel.tick();
@@ -642,6 +646,9 @@ public class MainActivity extends Activity {
         ClickSettings clickSettings = new ClickSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         clickSettings.applyAll();
         clickTab = new ClickTab(this, clickSettings);
+        // Drum loops: through the kit, at the click's tempo; keep playing across tabs.
+        loopsTab = new LoopsTab(this, new LoopSettings(getSharedPreferences(PREFS, MODE_PRIVATE)), clickTab);
+        loopsTab.applyAll();
         songPlayer = new SongPlayer(this, clickTab);
         playAlongTransport = new PlayAlongTransport(this, clickTab, songPlayer);
         // Drum FX + master volume: defaults pushed now, each kit's own settings on load.
@@ -707,6 +714,9 @@ public class MainActivity extends Activity {
         LinearLayout clickCol = pageColumn();
         clickTab.buildPage(clickCol);
         tabPages[TAB_CLICK] = page(clickCol);
+        LinearLayout loopsCol = pageColumn();
+        loopsTab.buildPage(loopsCol);
+        tabPages[TAB_LOOPS] = page(loopsCol);
         for (View p : tabPages) content.addView(p, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         showTab(TAB_PLAY);
@@ -724,12 +734,12 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ shell
 
-    private static final int TAB_PLAY = 0, TAB_KITS = 1, TAB_FX = 2, TAB_CLICK = 3, TAB_SETUP = 4;
-    private static final String[] TAB_NAMES = { "Play", "Kits", "Mix", "Click", "Setup" };
-    private static final String[] TAB_TITLES = { "", "Kits", "Effects", "Metronome", "Setup" };
-    private final View[] tabPages = new View[5];
-    private final View[] tabMarks = new View[5];
-    private final TextView[] tabLabels = new TextView[5], tabNums = new TextView[5];
+    private static final int TAB_PLAY = 0, TAB_KITS = 1, TAB_FX = 2, TAB_LOOPS = 3, TAB_CLICK = 4, TAB_SETUP = 5;
+    private static final String[] TAB_NAMES = { "Play", "Kits", "Mix", "Loops", "Click", "Setup" };
+    private static final String[] TAB_TITLES = { "", "Kits", "Effects", "Drum loops", "Metronome", "Setup" };
+    private final View[] tabPages = new View[6];
+    private final View[] tabMarks = new View[6];
+    private final TextView[] tabLabels = new TextView[6], tabNums = new TextView[6];
     private int currentTab = TAB_PLAY;
     private TextView titleView, subtitleView, chipText;
     private View chipDot;
@@ -796,7 +806,7 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setPadding(Skin.dp(8), 0, Skin.dp(8), Skin.dp(6));
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < TAB_NAMES.length; i++) {
             final int tab = i;
             FrameLayout cell = new FrameLayout(this);
             cell.setMinimumHeight(Skin.dp(58));
@@ -827,7 +837,7 @@ public class MainActivity extends Activity {
 
     private void showTab(int tab) {
         currentTab = tab;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < TAB_NAMES.length; i++) {
             boolean on = i == tab;
             tabPages[i].setVisibility(on ? View.VISIBLE : View.GONE);
             tabMarks[i].setVisibility(on ? View.VISIBLE : View.INVISIBLE);
@@ -837,6 +847,7 @@ public class MainActivity extends Activity {
             tabLabels[i].setSelected(on);
         }
         mixTab.setVisible(tab == TAB_FX);
+        loopsTab.setVisible(tab == TAB_LOOPS);
         updateTopBar();
     }
 
@@ -1070,6 +1081,7 @@ public class MainActivity extends Activity {
         // A loaded kit whose regions all span every key tells us nothing: show all pads.
         kitKeys = any || loadedKitPath == null ? keys : null;
         stage.setKitKeys(kitKeys, kitNoteMap);
+        if (loopsTab != null) loopsTab.onKit(kitKeys, kitNoteMap);
         if (mixTab != null) mixTab.refreshAvailability();
     }
 
@@ -1164,6 +1176,7 @@ public class MainActivity extends Activity {
         quick.addView(playAlongTransport.buildQuickCard(this::showPlayAlongOptions),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         col.addView(quick);
+        col.addView(loopsTab.buildQuickCard(() -> showTab(TAB_LOOPS)));
         // Record what you play (drums, click, play-along as separate parts) and play it back.
         takesPanel = new TakesPanel(this, getSharedPreferences(PREFS, MODE_PRIVATE), new TakesPanel.Host() {
             @Override public String kitPath() { return loadedKitPath; }
@@ -1720,6 +1733,17 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ pad mapping
+
+    /** Pads flash for drum-loop notes too, so you can see the kit playing. */
+    private void updateLoopFlashes() {
+        if (currentTab != TAB_PLAY) {
+            loopHitCount = -1;
+            return;
+        }
+        long[] h = NativeEngine.loopHitsSince(loopHitCount < 0 ? Long.MAX_VALUE : loopHitCount);
+        if (loopHitCount >= 0) for (int i = 1; i < h.length; i++) stage.flashKitNote((int) h[i]);
+        loopHitCount = h[0];
+    }
 
     private void updateLastHit() {
         long[] hit = NativeEngine.lastHit();
