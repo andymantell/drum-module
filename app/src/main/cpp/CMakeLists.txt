@@ -44,6 +44,11 @@ add_library(drumengine SHARED
     MidiParser.cpp
     SfzGroupRouting.cpp
     jni_bridge.cpp
+    take/FlacEncoder.cpp
+    take/TakeFiles.cpp
+    take/TakePlayer.cpp
+    take/TakeRecorder.cpp
+    take/TakeRender.cpp
     usb/UacDescriptors.cpp
     usb/UsbAudioDriver.cpp
     usb/UsbIo.cpp

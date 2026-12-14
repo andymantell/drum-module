@@ -90,4 +90,27 @@ public class ShadowNativeEngine {
     @Implementation protected static void setKitNoteChannels(byte[] t) {}
     @Implementation protected static String mixerState() { return "1:"; }
     @Implementation protected static int outputChannels() { return 2; }
+
+    // Recording takes: a fake recorder/player so the Record card and Takes sheet render.
+    public static boolean recording;
+    public static long recFrames;
+    public static long[] player = { 0, 0, 48000, 0, 0 };
+    @Implementation protected static String recStart(String dir, int maxSeconds) { recording = true; return null; }
+    @Implementation protected static void recStop() { recording = false; }
+    @Implementation protected static double[] recStatus() {
+        return new double[] { recording ? 1 : 0, 48000, recFrames, 0, 0.5, 0.2, 0.1, 10 };
+    }
+    @Implementation protected static String recMessage() { return ""; }
+    @Implementation protected static String takeOpen(String[] stems) { player[0] = 1; player[4] = 48000L * 154; return null; }
+    @Implementation protected static void takeClose() { player[0] = 0; player[1] = 0; }
+    @Implementation protected static void takePlay() { player[1] = 1; }
+    @Implementation protected static void takePause() { player[1] = 0; }
+    @Implementation protected static void takeSeek(long frame) { player[3] = frame; }
+    @Implementation protected static void takeSetGain(int stem, float gain) {}
+    @Implementation protected static long[] takeStatus() { return player.clone(); }
+    @Implementation protected static String takeExport(String d, String o, int f, float[] g) { return null; }
+    @Implementation protected static String takeWriteMidi(String d, String o, byte[] t, double b, int r) { return null; }
+    @Implementation protected static String takeRerender(String d, String o, String k, byte[] t, float[] fx) { return null; }
+    @Implementation protected static float takeJobProgress() { return 0f; }
+    @Implementation protected static void takeJobCancel() {}
 }

@@ -60,6 +60,28 @@ public class ScreenshotTest {
         shotView(pa.sheetDialog().getWindow().getDecorView(), "2b-play-along-sheet");
         pa.sheetDialog().dismiss();
 
+        // Recording: two saved takes, then a take in progress, then the Takes sheet.
+        fakeTake(a, "Take 14 Dec 18:02", "Virtuosity Drums", 154, true, true);
+        fakeTake(a, "Groove practice", "SM Drums", 83, false, false);
+        Field tf = MainActivity.class.getDeclaredField("takesPanel");
+        tf.setAccessible(true);
+        TakesPanel tp = (TakesPanel) tf.get(a);
+        ShadowNativeEngine.recording = true;
+        ShadowNativeEngine.recFrames = 48000L * 83;
+        Field rf = TakesPanel.class.getDeclaredField("recording");
+        rf.setAccessible(true);
+        rf.set(tp, Takes.load(Takes.list(a).get(0).dir));
+        ShadowLooper.idleMainLooper(250, TimeUnit.MILLISECONDS);
+        shot(a, "18-play-recording");
+        rf.set(tp, null);
+        ShadowNativeEngine.recording = false;
+        tp.openSheet();
+        ShadowNativeEngine.player[3] = 48000L * 37;
+        ShadowLooper.idleMainLooper(250, TimeUnit.MILLISECONDS);
+        shotView(tp.sheetDialog().getWindow().getDecorView(), "19-takes-sheet");
+        tp.sheetDialog().dismiss();
+        pa.sheetDialog().dismiss();
+
         call(a, "showTab", 1);
         shot(a, "3-kits");
         call(a, "showKitsPage", 1);
@@ -218,6 +240,26 @@ public class ScreenshotTest {
         try (FileOutputStream out = new FileOutputStream(new File(outDir, name + ".png"))) {
             b.compress(Bitmap.CompressFormat.PNG, 100, out);
         }
+    }
+
+    /** A take folder with WAV headers sized for `seconds` (no audio data needed for the list). */
+    private static void fakeTake(MainActivity a, String name, String kit, int seconds, boolean click, boolean track)
+            throws Exception {
+        Takes.Take t = Takes.create(a, "/kits/x.sfz", kit, 120);
+        t.name = name;
+        t.sampleRate = 48000;
+        t.frames = 48000L * seconds;
+        t.save();
+        for (int i = 0; i < 3; i++) {
+            if ((i == 1 && !click) || (i == 2 && !track)) continue;
+            try (FileOutputStream out = new FileOutputStream(t.stem(i))) {
+                out.write(new byte[44]);
+            }
+        }
+        try (FileOutputStream out = new FileOutputStream(new java.io.File(t.dir, Takes.EVENTS))) {
+            out.write(new byte[12]);
+        }
+        Thread.sleep(5);
     }
 
     private void shotView(View v, String name) throws Exception {
