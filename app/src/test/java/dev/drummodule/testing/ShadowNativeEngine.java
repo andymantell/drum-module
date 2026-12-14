@@ -1,0 +1,47 @@
+package dev.drummodule.testing;
+
+import android.media.midi.MidiDevice;
+
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+
+/** Stands in for the native engine (no .so on the JVM) so MainActivity can be rendered. */
+@Implements(className = "dev.drummodule.proto.NativeEngine")
+public class ShadowNativeEngine {
+    public static long hits;
+    public static int note = -1, vel;
+
+    @Implementation protected static void __staticInitializer__() {}
+    @Implementation protected static boolean startAudio(int deviceId, int bufferBursts) { return true; }
+    @Implementation protected static void stopAudio() {}
+    @Implementation protected static String startUsbAudio(int fd, byte[] raw, int rate, int urbMicros, int urbCount, int first, boolean midi, boolean probe) { return "stub"; }
+    @Implementation protected static void stopUsbAudio() {}
+    @Implementation protected static boolean usbActive() { return false; }
+    @Implementation protected static boolean usbGone() { return false; }
+    @Implementation protected static boolean usbMidiActive() { return false; }
+    @Implementation protected static String usbReport() { return ""; }
+    @Implementation protected static int currentDeviceId() { return -1; }
+    @Implementation protected static void setBufferBursts(int bursts) {}
+    @Implementation protected static String loadSfz(String path) { return null; }
+    @Implementation protected static boolean openMidi(MidiDevice device, int port) { return true; }
+    @Implementation protected static void closeMidi() {}
+    @Implementation protected static void testHit(int n, int v) {}
+    @Implementation protected static void resetStats() {}
+    @Implementation protected static void setNoteMap(int a, int b) {}
+    @Implementation protected static void resetNoteMap() {}
+    @Implementation protected static void setHiHatSplit(int a, int b, int c) {}
+    @Implementation protected static void setCcMap(int a, int b, boolean c) {}
+    @Implementation protected static void resetCcMap() {}
+    @Implementation protected static int ccValue(int cc) { return 0; }
+    @Implementation protected static long[] lastCc() { return new long[] { 0, -1, 0 }; }
+    @Implementation protected static void setClickMode(boolean on) {}
+    @Implementation protected static long[] lastHit() { return new long[] { hits, note, vel }; }
+    @Implementation protected static String stats() {
+        return "Audio: AAudio, Shared, MMAP no, device id 3\nOutput latency (Oboe estimate): 21.4 ms\n(stubbed engine in a JVM test)";
+    }
+    @Implementation protected static void setCaptureActive(boolean on, int rate) {}
+    @Implementation protected static void pushCapture(float[] s, int f) {}
+    @Implementation protected static void setCaptureGain(float g) {}
+    @Implementation protected static void setCaptureTargetMs(int ms) {}
+    @Implementation protected static String captureStats() { return ""; }
+}
