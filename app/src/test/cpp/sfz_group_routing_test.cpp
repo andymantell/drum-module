@@ -1,6 +1,5 @@
-// Checks SfzGroupRouting against a real sfizz build (not in run.sh: it needs
-// sfizz f9336e5 built for the host first, and -DNDEBUG to match a Release
-// build of it). Kit notes land on their mixer channel's output, a kit note
+// Checks SfzGroupRouting against a real sfizz build (run by run_sfizz.sh,
+// which builds sfizz f9336e5 for the host first). Kit notes land on their mixer channel's output, a kit note
 // map moves them, per-channel tuning changes the pitch, kits with their own
 // <effect> are left on output 0 (but can be retuned).
 #include "SfzGroupRouting.h"

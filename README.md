@@ -43,7 +43,7 @@ automated tests or on a computer only, not yet on a phone with a kit.
 
 | Feature | What it does | Status |
 |---|---|---|
-| SFZ playback | Plays SFZ kits with [sfizz](https://github.com/sfztools/sfizz): velocity layers, round robins, random alternates, hi-hat pedal (CC4) zones | Tests |
+| SFZ playback | Plays SFZ kits with [sfizz](https://github.com/sfztools/sfizz): velocity layers, round robins, random alternates, hi-hat pedal (CC4) zones | Tests (host sfizz, `app/src/test/cpp/run_sfizz.sh`: round robins step in order and random alternates both play, also after mixer changes). Not yet listened to on a phone. |
 | Direct USB audio | Its own USB Audio Class driver (UAC1 and UAC2) talks to the interface directly, bypassing Android's audio stack. Starts when you plug the interface in. Phone speaker/headphones are only a fallback for testing. | HW (playback); auto-start on plug-in not confirmed |
 | MIDI input | From a USB MIDI device, or read by the USB driver from the audio interface's own MIDI port (default when the interface is in use) | See the hardware table |
 | Module presets and pad mapping | Built-in note maps for Roland, Alesis, Yamaha, Simmons, EFNOTE, Millenium and ATV modules ([sources](docs/midi-presets.md)), a "Learn my module" wizard, and hit-a-pad-then-pick-a-sound mapping | Tests. The ATV xD3 preset is unconfirmed because ATV publishes no MIDI map. |
