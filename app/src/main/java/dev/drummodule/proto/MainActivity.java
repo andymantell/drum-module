@@ -585,7 +585,14 @@ public class MainActivity extends Activity {
         // Panels other tabs need are created first, in the order the old screen made them.
         tabPages[TAB_SETUP] = page(buildSetupTab());
         tabPages[TAB_PLAY] = page(buildPlayTab());
-        tabPages[TAB_KITS] = page(buildKitsTab());
+        // Kits' Installed / Store / Import bar stays put while the list scrolls.
+        kitsScroll = page(buildKitsTab());
+        LinearLayout kitsFrame = new LinearLayout(this);
+        kitsFrame.setOrientation(LinearLayout.VERTICAL);
+        kitsSegBar.setPadding(Skin.dp(16), Skin.dp(12), Skin.dp(16), Skin.dp(2));
+        kitsFrame.addView(kitsSegBar);
+        kitsFrame.addView(kitsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        tabPages[TAB_KITS] = kitsFrame;
         LinearLayout fxCol = pageColumn();
         fxTab.buildPage(fxCol);
         tabPages[TAB_FX] = page(fxCol);
@@ -636,13 +643,14 @@ public class MainActivity extends Activity {
         bar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         LinearLayout chip = Skin.row(this, 7);
-        chip.setPadding(Skin.dp(10), 0, Skin.dp(10), 0);
+        // Plain status text with a chevron (Andy: shouldn't look like a button),
+        // still tappable; a light well shows while pressed.
+        chip.setPadding(Skin.dp(6), 0, Skin.dp(2), 0);
         chip.setMinimumHeight(Skin.dp(36));
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-        bg.addState(new int[] { android.R.attr.state_pressed }, Skin.steel(true));
-        bg.addState(new int[] {}, Skin.steel(false));
+        bg.addState(new int[] { android.R.attr.state_pressed }, Skin.rounded(Skin.WELL, 0, 0, 6));
+        bg.addState(new int[] {}, Skin.rounded(0, 0, 0, 6));
         chip.setBackground(bg);
-        chip.setElevation(Skin.dpf(1.5f));
         chip.setClickable(true);
         chip.setContentDescription("Audio and MIDI status. Opens Setup.");
         chip.setOnClickListener(v -> {
@@ -656,6 +664,9 @@ public class MainActivity extends Activity {
         chipText.setTextColor(Skin.INK);
         chipText.setLetterSpacing(0.04f);
         chip.addView(chipText);
+        TextView chevron = Skin.text(this, "\u203A", 20, Skin.regular, Skin.MUTED);
+        chevron.setIncludeFontPadding(false);
+        chip.addView(chevron);
         bar.addView(chip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Skin.dp(36)));
         return bar;
     }
@@ -1013,6 +1024,9 @@ public class MainActivity extends Activity {
     private final Button[] kitsChips = new Button[3];
     private static final int KITS_INSTALLED = 0, KITS_STORE = 1, KITS_IMPORT = 2;
 
+    private FrameLayout kitsSegBar;
+    private ScrollView kitsScroll;
+
     private View buildKitsTab() {
         LinearLayout col = pageColumn();
 
@@ -1038,7 +1052,9 @@ public class MainActivity extends Activity {
             if (i > 0) lp.leftMargin = Skin.dp(4);
             seg.addView(b, lp);
         }
-        col.addView(seg);
+        kitsSegBar = new FrameLayout(this);
+        kitsSegBar.setBackgroundColor(Skin.PAPER);
+        kitsSegBar.addView(seg);
 
         kitList = Skin.column(this, 8);
         LinearLayout installed = Skin.column(this, 8);
@@ -1079,7 +1095,7 @@ public class MainActivity extends Activity {
             kitsChips[i].setTextColor(on ? Skin.PAPER : Skin.INK);
         }
         if (p == KITS_STORE && kitStore != null) kitStore.refresh();
-        if (tabPages[TAB_KITS] != null) tabPages[TAB_KITS].scrollTo(0, 0);
+        if (kitsScroll != null) kitsScroll.scrollTo(0, 0);
     }
 
     /** Listed kits whose .sfz is f or lies under folder f. */

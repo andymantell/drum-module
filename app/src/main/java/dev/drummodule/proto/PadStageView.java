@@ -145,13 +145,23 @@ final class PadStageView extends View {
     }
 
     /**
+     * Notes listed on a pad that are a different instrument in General MIDI
+     * (50 high tom, 47 low-mid tom, 55 splash, 52 china). They still flash the
+     * pad but don't count as "this kit has the drum": Big Rusty, for one, has
+     * no tom on 48 but puts a crash choke on 50.
+     */
+    private static boolean countsForPad(int note) {
+        return note != 50 && note != 47 && note != 55 && note != 52;
+    }
+
+    /**
      * Greys out pads the loaded kit has no sample for. keys[n] is true where the
      * kit has a note-on region for MIDI note n; null means unknown (all pads shown).
      */
     void setKitKeys(boolean[] keys) {
         for (Pad p : PADS) {
             boolean any = keys == null;
-            if (keys != null) for (int n : p.kitNotes) any |= n < keys.length && keys[n];
+            if (keys != null) for (int n : p.kitNotes) any |= countsForPad(n) && n < keys.length && keys[n];
             p.available = any;
         }
         invalidate();
@@ -159,7 +169,7 @@ final class PadStageView extends View {
 
     /** The first of the pad's notes the kit has a sample for (else its main note). */
     static int playableNote(Pad p, boolean[] keys) {
-        if (keys != null) for (int n : p.kitNotes) if (n < keys.length && keys[n]) return n;
+        if (keys != null) for (int n : p.kitNotes) if (countsForPad(n) && n < keys.length && keys[n]) return n;
         return p.kitNotes[0];
     }
 

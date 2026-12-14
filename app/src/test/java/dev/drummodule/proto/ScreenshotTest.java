@@ -102,9 +102,11 @@ public class ScreenshotTest {
         shot(a, "11-kits-loading");
         call(a, "showTab", 0);
 
-        // Loaded: every drum but tom 1 (48/50) and crash 2 (57/52).
+        // Loaded: the notes the real Big Rusty basic e-kit has regions on
+        // (listed with host-built sfizz f9336e5). No 48: tom 1 greys out.
         boolean[] keys = new boolean[128];
-        for (int n : new int[] { 36, 38, 40, 37, 45, 43, 41, 42, 46, 44, 49, 51, 53, 59 }) keys[n] = true;
+        for (int n : new int[] { 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 54, 55, 56, 58 })
+            keys[n] = true;
         ShadowNativeEngine.keys = keys;
         Field f = MainActivity.class.getDeclaredField("loadedKitPath");
         f.setAccessible(true);
