@@ -93,4 +93,10 @@ final class NativeEngine {
     static native void setCaptureTargetMs(int ms);
 
     static native String captureStats();
+
+    /**
+     * {active, input rate, buffer ms, target ms, rate trim ppm, input peak, mixed peak,
+     * underruns, skips, dropped frames}. Peaks reset on each call: poll from one place.
+     */
+    static native double[] captureInfo();
 }

@@ -17,6 +17,7 @@ import org.robolectric.shadows.ShadowLooper;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.concurrent.TimeUnit;
 
@@ -49,6 +50,15 @@ public class ScreenshotTest {
         ShadowNativeEngine.vel = 96;
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
         shot(a, "2-play-snare-hit");
+
+        // Play-along sheet (a dialog window of its own).
+        Field f = MainActivity.class.getDeclaredField("playAlong");
+        f.setAccessible(true);
+        PlayAlongPanel pa = (PlayAlongPanel) f.get(a);
+        pa.openSheet();
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shotView(pa.sheetDialog().getWindow().getDecorView(), "2b-play-along-sheet");
+        pa.sheetDialog().dismiss();
 
         call(a, "showTab", 1);
         shot(a, "3-kits");
@@ -83,6 +93,17 @@ public class ScreenshotTest {
         View content = a.findViewById(android.R.id.content);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         root.draw(new Canvas(b));
+        try (FileOutputStream out = new FileOutputStream(new File(outDir, name + ".png"))) {
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+
+    private void shotView(View v, String name) throws Exception {
+        int w = v.getWidth(), h = v.getHeight();
+        assertTrue("view has no size", w > 0 && h > 0);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        b.eraseColor(0xFF8A8986); // stands in for the dimmed screen behind
+        v.draw(new Canvas(b));
         try (FileOutputStream out = new FileOutputStream(new File(outDir, name + ".png"))) {
             b.compress(Bitmap.CompressFormat.PNG, 100, out);
         }

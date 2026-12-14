@@ -797,6 +797,7 @@ public class MainActivity extends Activity {
     private PadStageView stage;
     private TextView lastHitText;
     private Skin.Meter velMeter;
+    private LinearLayout quickStrip;
 
     private View buildPlayTab() {
         LinearLayout col = pageColumn();
@@ -822,12 +823,13 @@ public class MainActivity extends Activity {
         strip.addView(velMeter, new LinearLayout.LayoutParams(Skin.dp(110), Skin.dp(8)));
         col.addView(strip);
 
-        LinearLayout pa = Skin.card(this);
+        // Quick strip, as in the mockup: metronome card (left, when built) and
+        // play-along card (right). Play-along has the whole row until then.
+        quickStrip = Skin.row(this, 10);
+        quickStrip.setGravity(android.view.Gravity.TOP);
         playAlong = new PlayAlongPanel(this);
-        View paView = playAlong.view();
-        Skin.styleTree(paView);
-        pa.addView(paView);
-        col.addView(section("Play along (YouTube etc.)", pa));
+        quickStrip.addView(playAlong.view(), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        col.addView(quickStrip);
         return col;
     }
 

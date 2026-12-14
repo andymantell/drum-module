@@ -227,6 +227,22 @@ JNIEXPORT void JNICALL JNI_FN(setCaptureTargetMs)(JNIEnv*, jclass, jint ms)
     engine().capture().setTargetMs(ms);
 }
 
+// {active, input rate, buffer ms, target ms, rate trim ppm, input peak, mixed
+//  peak, underruns, skips, dropped frames}. Peaks are since the last call, so
+// only one caller (the play-along panel) should poll this.
+JNIEXPORT jdoubleArray JNICALL JNI_FN(captureInfo)(JNIEnv* env, jclass)
+{
+    CaptureMixer& c = engine().capture();
+    const CaptureMixer::Stats st = c.takeStats();
+    const double rate = std::max(1, c.inputRate());
+    const jdouble v[10] = { c.active() ? 1.0 : 0.0, double(c.inputRate()), st.fillFrames * 1000.0 / rate,
+                            double(c.targetMs()), double(st.ratioPpm), double(st.inPeak), double(st.outPeak),
+                            double(st.underruns), double(st.skips), double(st.overflowFrames) };
+    jdoubleArray a = env->NewDoubleArray(10);
+    env->SetDoubleArrayRegion(a, 0, 10, v);
+    return a;
+}
+
 JNIEXPORT jstring JNICALL JNI_FN(captureStats)(JNIEnv* env, jclass)
 {
     return env->NewStringUTF(engine().captureStatsText().c_str());

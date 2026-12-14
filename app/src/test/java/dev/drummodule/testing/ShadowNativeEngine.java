@@ -44,4 +44,5 @@ public class ShadowNativeEngine {
     @Implementation protected static void setCaptureGain(float g) {}
     @Implementation protected static void setCaptureTargetMs(int ms) {}
     @Implementation protected static String captureStats() { return ""; }
+    @Implementation protected static double[] captureInfo() { return new double[10]; }
 }
