@@ -314,26 +314,54 @@ final class PadStageView extends View {
         String text = l.bottom == null ? l.top : l.bottom;
         if (text == null) text = "";
         if (l.size != null) text = l.size + " " + text;
+        if (text.trim().isEmpty()) return;
         float bx = cx + s * 10f / 400f, by = cy - s * 35f / 400f, len = s * 250f / 400f;
+        float across = s * 100f / 400f; // the footboard's width, a little in from its edges
         letterPaint.setTypeface(Skin.condensedHeavy);
         letterPaint.setLetterSpacing(0.08f);
-        letterPaint.setTextSize(s * 0.15f);
-        float w = letterPaint.measureText(text);
-        if (w > len) letterPaint.setTextSize(s * 0.15f * len / w);
+        // Wrap onto up to three lines side by side, whichever split lets the
+        // letters be biggest (13" / HI-HAT / PEDAL rather than one thin line).
+        String[] words = text.trim().split(" ");
+        letterPaint.setTextSize(100f);
+        float lineH = 1.0f; // line pitch, in text sizes
+        float bestSize = 0;
+        java.util.List<String> best = null;
+        int n = words.length;
+        for (int mask = 0; mask < (1 << Math.max(0, n - 1)); mask++) {
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            StringBuilder cur = new StringBuilder(words[0]);
+            for (int w = 1; w < n; w++) {
+                if ((mask & (1 << (w - 1))) != 0) { lines.add(cur.toString()); cur = new StringBuilder(words[w]); }
+                else cur.append(' ').append(words[w]);
+            }
+            lines.add(cur.toString());
+            if (lines.size() > 3) continue;
+            float widest = 0;
+            for (String l2 : lines) widest = Math.max(widest, letterPaint.measureText(l2) / 100f);
+            float size = Math.min(len / widest, across / (lines.size() * lineH));
+            size = Math.min(size, s * 0.2f);
+            if (size > bestSize + 0.01f) { bestSize = size; best = lines; }
+        }
+        if (best == null) return;
+        letterPaint.setTextSize(bestSize);
         float mid = -(letterPaint.ascent() + letterPaint.descent()) / 2f;
+        float pitch = bestSize * lineH;
         // A light halo round dark letters, so they read over the footboard's ribs.
         c.save();
         c.translate(bx, by);
         c.rotate(-90);
         letterPaint.setTextAlign(Paint.Align.CENTER);
-        letterPaint.setStyle(Paint.Style.STROKE);
         letterPaint.setStrokeJoin(Paint.Join.ROUND);
-        letterPaint.setStrokeWidth(letterPaint.getTextSize() * 0.22f);
-        letterPaint.setColor(0xF2F4F4F2);
-        c.drawText(text, 0, mid, letterPaint);
+        letterPaint.setStrokeWidth(bestSize * 0.22f);
+        for (int pass = 0; pass < 2; pass++) {
+            letterPaint.setStyle(pass == 0 ? Paint.Style.STROKE : Paint.Style.FILL);
+            letterPaint.setColor(pass == 0 ? 0xF2F4F4F2 : 0xFF111111);
+            for (int k = 0; k < best.size(); k++) {
+                float y = mid + (k - (best.size() - 1) / 2f) * pitch;
+                c.drawText(best.get(k), 0, y, letterPaint);
+            }
+        }
         letterPaint.setStyle(Paint.Style.FILL);
-        letterPaint.setColor(0xFF111111);
-        c.drawText(text, 0, mid, letterPaint);
         letterPaint.setTextAlign(Paint.Align.LEFT);
         c.restore();
         letterPaint.setBlendMode(null);
