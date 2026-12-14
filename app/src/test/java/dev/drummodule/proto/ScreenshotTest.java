@@ -78,6 +78,24 @@ public class ScreenshotTest {
         shot(a, "8-setup-learn");
         call(a, "showSetupPage", 3);
         shot(a, "9-setup-advanced");
+
+        // Velocity check: a soft-to-hard run on the snare (pad note 38) that
+        // starts too loud and maxes out at 127.
+        call(a, "showSetupPage", 4);
+        shot(a, "14-setup-velocity-empty");
+        int[] run = { 44, 52, 58, 63, 71, 77, 86, 92, 104, 118, 127, 127 };
+        for (int v : run) ShadowNativeEngine.velocityHits.add((long) (38 << 16 | v << 8 | v));
+        ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS);
+        shot(a, "15-setup-velocity-run");
+        Field pages = MainActivity.class.getDeclaredField("tabPages");
+        pages.setAccessible(true);
+        View setup = ((View[]) pages.get(a))[4];
+        setup.scrollTo(0, a.getResources().getDisplayMetrics().heightPixels * 2 / 3);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "16-setup-velocity-assessment");
+        setup.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "17-setup-velocity-scaling");
         c.pause().stop().destroy();
     }
 

@@ -36,6 +36,19 @@ public class ShadowNativeEngine {
     @Implementation protected static long[] lastCc() { return new long[] { 0, -1, 0 }; }
     @Implementation protected static void setClickMode(boolean on) {}
     @Implementation protected static long[] lastHit() { return new long[] { hits, note, vel }; }
+    // Velocity check: tests queue packed hits here (see NativeEngine.hitsSince).
+    public static final java.util.List<Long> velocityHits = new java.util.ArrayList<>();
+    public static int[] kitLayers = { 1, 26, 51, 77, 102 };
+    @Implementation protected static void setVelocityMaps(byte[] maps) {}
+    @Implementation protected static long[] hitsSince(long since) {
+        int count = velocityHits.size();
+        int from = (int) Math.max(0, Math.min(since, count));
+        long[] out = new long[1 + count - from];
+        out[0] = count;
+        for (int i = from; i < count; i++) out[1 + i - from] = velocityHits.get(i);
+        return out;
+    }
+    @Implementation protected static int[] kitVelocityLayers(int kitNote) { return kitLayers; }
     @Implementation protected static String stats() {
         return "Audio: AAudio, Shared, MMAP no, device id 3\nOutput latency (Oboe estimate): 21.4 ms\n(stubbed engine in a JVM test)";
     }

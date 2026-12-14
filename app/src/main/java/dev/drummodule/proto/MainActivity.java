@@ -235,6 +235,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             updateLastHit();
+            if (currentTab == TAB_SETUP && setupPage == SETUP_VELOCITY) velocityPanel.tick();
             boolean lit = android.os.SystemClock.uptimeMillis() < midiDotUntil;
             if (lit != chipDotLit) {
                 chipDotLit = lit;
@@ -574,6 +575,9 @@ public class MainActivity extends Activity {
         FxSettings fxSettings = new FxSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         fxSettings.apply();
         fxTab = new FxTab(this, fxSettings);
+        // Velocity scaling (Setup > Velocity), pushed before MIDI connects.
+        velocitySettings = new VelocitySettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        velocitySettings.apply();
 
         // Panels other tabs need are created first, in the order the old screen made them.
         tabPages[TAB_SETUP] = page(buildSetupTab());
@@ -975,16 +979,19 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ Setup tab
 
-    private static final int SETUP_MAIN = 0, SETUP_MAPPING = 1, SETUP_LEARN = 2, SETUP_ADVANCED = 3;
-    private static final String[] SETUP_TITLES = { "Setup", "Pad mapping", "Learn my module", "Advanced" };
-    private final View[] setupPages = new View[4];
+    private static final int SETUP_MAIN = 0, SETUP_MAPPING = 1, SETUP_LEARN = 2, SETUP_ADVANCED = 3, SETUP_VELOCITY = 4;
+    private static final String[] SETUP_TITLES = { "Setup", "Pad mapping", "Learn my module", "Advanced", "Velocity" };
+    private final View[] setupPages = new View[5];
     private int setupPage = SETUP_MAIN;
     private TextView presetNavSub;
+    private VelocitySettings velocitySettings;
+    private VelocityPanel velocityPanel;
 
     private void showSetupPage(int p) {
         setupPage = p;
         for (int i = 0; i < setupPages.length; i++) setupPages[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
         if (tabPages[TAB_SETUP] != null) tabPages[TAB_SETUP].scrollTo(0, 0);
+        if (p == SETUP_VELOCITY) velocityPanel.onShown();
         updateTopBar();
     }
 
@@ -994,6 +1001,7 @@ public class MainActivity extends Activity {
         setupPages[SETUP_MAPPING] = buildSetupMapping();
         setupPages[SETUP_LEARN] = buildSetupLearn();
         setupPages[SETUP_ADVANCED] = buildSetupAdvanced();
+        setupPages[SETUP_VELOCITY] = buildSetupVelocity();
         for (View v : setupPages) frame.addView(v);
         for (int i = 0; i < setupPages.length; i++) setupPages[i].setVisibility(i == SETUP_MAIN ? View.VISIBLE : View.GONE);
         return frame;
@@ -1060,7 +1068,9 @@ public class MainActivity extends Activity {
         presetNavSub = mapNav.findViewWithTag("sub");
         col.addView(section("Pads", mapNav,
                 Skin.navRow(this, "Learn my module", "Hit each pad when asked; the app records its notes", false,
-                        v -> showSetupPage(SETUP_LEARN))));
+                        v -> showSetupPage(SETUP_LEARN)),
+                Skin.navRow(this, "Velocity check", "Play soft to hard; see how your module's velocities fit the kit",
+                        false, v -> showSetupPage(SETUP_VELOCITY))));
         col.addView(Skin.navRow(this, "Advanced: latency, debug, USB diagnostics", null, true,
                 v -> showSetupPage(SETUP_ADVANCED)));
         return col;
@@ -1133,6 +1143,25 @@ public class MainActivity extends Activity {
         col.addView(learnSummaryView);
         col.addView(button("Copy learned map", v -> copyLearnSummary()));
         showLearnState();
+        return col;
+    }
+
+    private View buildSetupVelocity() {
+        LinearLayout col = pageColumn();
+        col.addView(Skin.backLink(this, "Setup", v -> showSetupPage(SETUP_MAIN)));
+        velocityPanel = new VelocityPanel(this, new VelocityPanel.Host() {
+            @Override
+            public int kitNoteFor(int padNote) {
+                int[] split = hhSplits.get(padNote);
+                return split != null ? split[0] : noteMap[padNote & 0x7F];
+            }
+
+            @Override
+            public void status(String message) {
+                MainActivity.this.status(message);
+            }
+        }, velocitySettings);
+        velocityPanel.buildPage(col);
         return col;
     }
 

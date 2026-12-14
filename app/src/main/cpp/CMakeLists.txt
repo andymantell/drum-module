@@ -38,6 +38,7 @@ find_package(oboe REQUIRED CONFIG)
 add_library(drumengine SHARED
     DrumEngine.cpp
     DrumFx.cpp
+    KitVelocityLayers.cpp
     Metronome.cpp
     MidiParser.cpp
     SfzGroupRouting.cpp

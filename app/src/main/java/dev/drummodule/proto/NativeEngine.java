@@ -79,6 +79,20 @@ final class NativeEngine {
 
     static native String stats();
 
+    // ---- Velocity check and scaling (Setup > Velocity) ----
+
+    /** 128 x 128 bytes: maps[padNote * 128 + raw velocity] = velocity the kit gets. */
+    static native void setVelocityMaps(byte[] maps);
+
+    /**
+     * {total hit count, then each pad hit since {@code since} (last 256 at most), oldest first,
+     * packed as padNote << 16 | raw velocity << 8 | played velocity}. Pass the count back next time.
+     */
+    static native long[] hitsSince(long since);
+
+    /** Sorted lovel values (velocity layer starts) of the loaded kit on this kit note; empty if none. */
+    static native int[] kitVelocityLayers(int kitNote);
+
     // --- Metronome (sample-accurate click, mixed after the drums; works on both
     //     Oboe and the direct USB driver). Settings apply from the next buffer. ---
 
