@@ -18,6 +18,7 @@
 #include "SfzGroupRouting.h"
 #include "Metronome.h"
 #include "CaptureMixer.h"
+#include "FilePlayer.h"
 #include "MidiParser.h"
 #include "usb/UsbAudioDriver.h"
 #include "take/TakePlayer.h"
@@ -152,6 +153,9 @@ public:
     // them back through the output. Both are thread-safe from the UI side.
     TakeRecorder& recorder() { return recorder_; }
     TakePlayer& takePlayer() { return takePlayer_; }
+    // A song file played by the app (play-along from files), mixed in like
+    // the capture. Setters are thread-safe; see FilePlayer.h.
+    FilePlayer& filePlayer() { return filePlayer_; }
 
     // Latency test: pads play a short click instead of the kit.
     void setClickMode(bool on) { clickMode_ = on; }
@@ -216,6 +220,7 @@ private:
     int directMidiCount_ = 0;
 
     CaptureMixer capture_;
+    FilePlayer filePlayer_;
 
     TestHitQueue testHits_;
     std::array<std::atomic<uint8_t>, 128> noteMap_ {};

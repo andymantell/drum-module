@@ -195,6 +195,11 @@ final class ClickTab {
         startTicking();
     }
 
+    /** Sets the click tempo from elsewhere (the song player's count-in) and shows it. */
+    void applyTempo(int bpm) {
+        setBpm(bpm);
+    }
+
     private void setBpm(int bpm) {
         settings.setBpm(bpm);
         showBpm();

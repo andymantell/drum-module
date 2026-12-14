@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.view.View;
 
 import dev.drummodule.testing.ShadowNativeEngine;
+import dev.drummodule.testing.ShadowSongNative;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -31,7 +32,7 @@ import static org.junit.Assert.assertTrue;
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = 35, qualifiers = "w400dp-h870dp-xxhdpi", shadows = ShadowNativeEngine.class,
+@Config(sdk = 35, qualifiers = "w400dp-h870dp-xxhdpi", shadows = {ShadowNativeEngine.class, ShadowSongNative.class},
         instrumentedPackages = "dev.drummodule.proto")
 public class ScreenshotTest {
     private final File outDir = new File("build/screenshots");
@@ -81,6 +82,20 @@ public class ScreenshotTest {
         shotView(tp.sheetDialog().getWindow().getDecorView(), "19-takes-sheet");
         tp.sheetDialog().dismiss();
         pa.sheetDialog().dismiss();
+        // Same sheet with the song-file source chosen and a song loaded.
+        Field sf = MainActivity.class.getDeclaredField("songPlayer");
+        sf.setAccessible(true);
+        SongPlayer sp = (SongPlayer) sf.get(a);
+        java.lang.reflect.Method pick = PlayAlongPanel.class.getDeclaredMethod("pick", String.class);
+        pick.setAccessible(true);
+        pa.openSheet();
+        pick.invoke(pa, "file");
+        sp.showLoadedForTest("Practice track - Late Night Groove.mp3", 214, 70);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shotView(pa.sheetDialog().getWindow().getDecorView(), "2c-play-along-file");
+        pa.sheetDialog().dismiss();
+        shot(a, "2d-play-file-quick-card");
+        pick.invoke(pa, "apps");
 
         call(a, "showTab", 1);
         shot(a, "3-kits");

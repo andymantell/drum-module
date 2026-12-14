@@ -73,6 +73,10 @@ public:
     // Adds the click into interleaved float audio. Call once per buffer from
     // the audio callback, after the drums have been rendered.
     void render(float* out, int numFrames, int channels, int sampleRate);
+    // Audio thread, after render: the frame in the last buffer where a
+    // count-in ended (where the next bar starts), or -1. Lets the file
+    // player start the song on that exact frame.
+    int countInEndOffset() const { return countInEndOffset_; }
 
 private:
     enum Cmd : uint32_t { CmdNone = 0, CmdStart = 1, CmdStop = 2, CmdCountIn = 3 };
@@ -119,6 +123,7 @@ private:
     int nextBeat_ = 0;
     int countInLeft_ = 0;       // clicks left; -1 = count-in done, waiting for the bar end
     bool countInKeep_ = false;
+    int countInEndOffset_ = -1;
     int sampleRate_ = 0;
     uint32_t noiseState_ = 0x12345678u;
     std::array<Voice, 4> voices_ {};

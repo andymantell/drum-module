@@ -270,29 +270,37 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
     //     while a kit is loading. Rendered to stereo and routed on its own
     //     (main outputs and/or a separate output, e.g. the click to
     //     headphones only). Beats land on their exact frame.
+    int countInEnd = -1; // frame in this buffer where a count-in ended
     for (int done = 0; done < numFrames;) {
         const int n = std::min(kMaxBlock, numFrames - done);
         float* dst = out + size_t(done) * channels;
         std::fill(sourceBuf_.begin(), sourceBuf_.begin() + 2 * n, 0.0f);
         metronome_.render(sourceBuf_.data(), n, 2, sampleRate);
+        if (countInEnd < 0 && metronome_.countInEndOffset() >= 0)
+            countInEnd = done + metronome_.countInEndOffset();
         mixer_.routeSource(KitMixer::Click, sourceBuf_.data(), n, dst, channels);
         done += n;
     }
     recorder_.tap(TakeRecorder::kClick, mainOut, numFrames, channels);
 
-    // 2b. Other apps' audio (YouTube etc., when playback capture is on),
-    //     routed like the click. It has its own volume (CaptureMixer::setGain).
-    if (capture_.active()) {
-        for (int done = 0; done < numFrames;) {
-            const int n = std::min(kMaxBlock, numFrames - done);
-            float* dst = out + size_t(done) * channels;
-            std::fill(sourceBuf_.begin(), sourceBuf_.begin() + 2 * n, 0.0f);
-            capture_.mixInto(sourceBuf_.data(), n, 2, sampleRate);
-            mixer_.routeSource(KitMixer::PlayAlong, sourceBuf_.data(), n, dst, channels);
-            done += n;
-        }
-    } else {
+    // 2b. Play-along, routed like the click (the Play-along route of the
+    //     mixer): other apps' audio (YouTube etc., when playback capture is
+    //     on) and 2b'. a song file played by the app, which starts on the
+    //     exact frame the metronome's count-in ends when armed. Each has its
+    //     own volume (CaptureMixer::setGain, FilePlayer::setGain).
+    const bool captureOn = capture_.active();
+    if (!captureOn)
         capture_.mixInto(sourceBuf_.data(), 0, 2, sampleRate); // still honours resets
+    for (int done = 0; done < numFrames;) {
+        const int n = std::min(kMaxBlock, numFrames - done);
+        float* dst = out + size_t(done) * channels;
+        std::fill(sourceBuf_.begin(), sourceBuf_.begin() + 2 * n, 0.0f);
+        if (captureOn)
+            capture_.mixInto(sourceBuf_.data(), n, 2, sampleRate);
+        const int cie = (countInEnd >= done && countInEnd < done + n) ? countInEnd - done : -1;
+        filePlayer_.render(sourceBuf_.data(), n, 2, sampleRate, cie);
+        mixer_.routeSource(KitMixer::PlayAlong, sourceBuf_.data(), n, dst, channels);
+        done += n;
     }
     // Anything else mixed in up to here counts as the take's "track" stem.
     recorder_.tap(TakeRecorder::kTrack, mainOut, numFrames, channels);

@@ -41,6 +41,8 @@ add_library(drumengine SHARED
     KitMixer.cpp
     KitVelocityLayers.cpp
     Metronome.cpp
+    FilePlayer.cpp
+    jni_file_player.cpp
     MidiParser.cpp
     SfzGroupRouting.cpp
     jni_bridge.cpp

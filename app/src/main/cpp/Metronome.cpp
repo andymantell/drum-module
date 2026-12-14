@@ -200,6 +200,7 @@ void Metronome::trigger(int offset, int accent)
 void Metronome::render(float* out, int numFrames, int channels, int sampleRate)
 {
     applyCommand();
+    countInEndOffset_ = -1;
     if (sampleRate <= 0 || numFrames <= 0 || channels <= 0)
         return;
 
@@ -227,6 +228,7 @@ void Metronome::render(float* out, int numFrames, int channels, int sampleRate)
             if (countInLeft_ == -1) {
                 // The frame where the bar after the count-in starts.
                 countInLeft_ = 0;
+                countInEndOffset_ = offset;
                 countInsDone_.fetch_add(1, std::memory_order_relaxed);
                 if (!countInKeep_) {
                     running = false;

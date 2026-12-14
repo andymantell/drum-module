@@ -38,3 +38,8 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC
     take_test.cpp "$SRC/take/TakeRecorder.cpp" "$SRC/take/TakePlayer.cpp" "$SRC/take/TakeFiles.cpp" \
     "$SRC/take/FlacEncoder.cpp" -o "$OUT/take_test" -lpthread
 "$OUT/take_test"
+
+# Song-file player (play-along from files).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    file_player_test.cpp "$SRC/FilePlayer.cpp" -o "$OUT/file_player_test" -lpthread
+"$OUT/file_player_test"
