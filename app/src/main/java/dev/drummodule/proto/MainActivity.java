@@ -58,6 +58,8 @@ public class MainActivity extends Activity {
     private boolean audioStartedOnce;
     private UsbDirectPanel usbPanel;
     private PlayAlongPanel playAlong;
+    private ClickTab clickTab;
+    private PlayAlongTransport playAlongTransport;
 
     private Spinner audioSpinner, burstSpinner, midiSpinner;
     private EditText noteField;
@@ -200,6 +202,8 @@ public class MainActivity extends Activity {
         disconnectMidi();
         usbPanel.shutdown();
         playAlong.shutdown();
+        clickTab.shutdown();
+        playAlongTransport.shutdown();
         // Leaving the app (Back, or Quit in the notification) stops everything,
         // including play-along capture and the background service.
         DrumService.onQuit = null;
@@ -556,6 +560,12 @@ public class MainActivity extends Activity {
         root.addView(Skin.rule(this, 1.5f, Skin.INK));
         root.addView(buildTabBar());
 
+        // Metronome: settings from prefs, pushed to the engine before audio starts.
+        ClickSettings clickSettings = new ClickSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        clickSettings.applyAll();
+        clickTab = new ClickTab(this, clickSettings);
+        playAlongTransport = new PlayAlongTransport(this, clickTab);
+
         // Panels other tabs need are created first, in the order the old screen made them.
         tabPages[TAB_SETUP] = page(buildSetupTab());
         tabPages[TAB_PLAY] = page(buildPlayTab());
@@ -563,9 +573,9 @@ public class MainActivity extends Activity {
         tabPages[TAB_FX] = page(placeholder("Effects",
                 "Compressor and reverb are not built yet: the audio engine has no effects today. "
                         + "This tab is where they will go, with settings saved per kit."));
-        tabPages[TAB_CLICK] = page(placeholder("Metronome",
-                "The metronome is not built yet. The engine only has the latency click test "
-                        + "(Setup › Advanced), which is not a metronome."));
+        LinearLayout clickCol = pageColumn();
+        clickTab.buildPage(clickCol);
+        tabPages[TAB_CLICK] = page(clickCol);
         for (View p : tabPages) content.addView(p, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         showTab(TAB_PLAY);
@@ -797,7 +807,6 @@ public class MainActivity extends Activity {
     private PadStageView stage;
     private TextView lastHitText;
     private Skin.Meter velMeter;
-    private LinearLayout quickStrip;
 
     private View buildPlayTab() {
         LinearLayout col = pageColumn();
@@ -823,14 +832,24 @@ public class MainActivity extends Activity {
         strip.addView(velMeter, new LinearLayout.LayoutParams(Skin.dp(110), Skin.dp(8)));
         col.addView(strip);
 
-        // Quick strip, as in the mockup: metronome card (left, when built) and
-        // play-along card (right). Play-along has the whole row until then.
-        quickStrip = Skin.row(this, 10);
-        quickStrip.setGravity(android.view.Gravity.TOP);
+        // Quick strip: metronome + play-along, as in the mockup.
+        LinearLayout quick = Skin.row(this, 10);
+        quick.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        quick.addView(clickTab.buildQuickCard(), half);
+        quick.addView(playAlongTransport.buildQuickCard(this::showPlayAlongOptions),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        col.addView(quick);
+
+        // Capture controls and sources live in the play-along sheet, opened
+        // from the quick card's options button.
         playAlong = new PlayAlongPanel(this);
-        quickStrip.addView(playAlong.view(), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        col.addView(quickStrip);
         return col;
+    }
+
+    /** The quick strip's options button: the play-along sheet. */
+    private void showPlayAlongOptions() {
+        playAlong.openSheet();
     }
 
     private void showLastHit(String text, long velocity) {

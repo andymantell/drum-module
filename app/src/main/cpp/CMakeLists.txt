@@ -37,6 +37,7 @@ find_package(oboe REQUIRED CONFIG)
 
 add_library(drumengine SHARED
     DrumEngine.cpp
+    Metronome.cpp
     MidiParser.cpp
     jni_bridge.cpp
     usb/UacDescriptors.cpp

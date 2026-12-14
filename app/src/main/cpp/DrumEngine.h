@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "Metronome.h"
 #include "CaptureMixer.h"
 #include "MidiParser.h"
 #include "usb/UsbAudioDriver.h"
@@ -102,6 +103,9 @@ public:
     void lastHit(int64_t& count, int& note, int& velocity) const;
     void lastCc(int64_t& count, int& cc, int& value) const;
 
+    // Metronome (click track), mixed after the drums. Its setters are
+    // thread-safe; see Metronome.h.
+    Metronome& metronome() { return metronome_; }
     // Audio captured from other apps (playback capture), mixed into the output.
     CaptureMixer& capture() { return capture_; }
     std::string captureStatsText();
@@ -179,6 +183,7 @@ private:
     std::atomic<bool> clickMode_ { false };
     std::atomic<bool> pendingClick_ { false };
     std::vector<float> left_, right_;
+    Metronome metronome_;
 
     // Stats written by the audio thread, read by the UI thread.
     std::atomic<int64_t> callbacks_ { 0 };

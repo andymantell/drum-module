@@ -31,9 +31,9 @@ import java.util.Locale;
  * the drum output, so it comes out of the same interface as the kit, even
  * with the direct USB driver (which takes the interface away from Android).
  *
- * UI, as in the Daylight chrome mockup: a compact card for the Play tab's
- * quick strip (source, status, start/stop, options) and a bottom sheet with
- * the sources and the capture settings.
+ * UI: the play-along bottom sheet of the Daylight chrome mockup (sources,
+ * capture start/stop, track level, buffer, stats). The Play tab's quick card
+ * (PlayAlongTransport) opens it; that card plays and pauses the track.
  */
 final class PlayAlongPanel {
     static final int REQ_PERMISSIONS = 41;
@@ -51,12 +51,6 @@ final class PlayAlongPanel {
     private final Activity activity;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
-
-    // Strip card.
-    private final LinearLayout card;
-    private final TextView sourceShort, trackLine;
-    private final Skin.Meter stripMeter;
-    private final Button toggle;
 
     // Sheet (built on first open).
     private Dialog sheet;
@@ -80,38 +74,7 @@ final class PlayAlongPanel {
         NativeEngine.setCaptureGain(gainPercent / 100f);
         NativeEngine.setCaptureTargetMs(targetMs);
 
-        card = Skin.card(activity);
-        LinearLayout head = Skin.row(activity, 8);
-        head.addView(Skin.label(activity, "Play along"),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        sourceShort = Skin.text(activity, "", 11, Skin.regular, Skin.MUTED);
-        head.addView(sourceShort);
-        card.addView(head);
-
-        trackLine = Skin.text(activity, "", 13, Skin.semi, Skin.INK);
-        Skin.ellipsize(trackLine);
-        card.addView(trackLine);
-
-        stripMeter = new Skin.Meter(activity);
-        stripMeter.setContentDescription("Play-along level");
-        card.addView(stripMeter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Skin.dp(6)));
-
-        LinearLayout buttons = Skin.row(activity, 6);
-        toggle = Skin.button(activity, "Start", v -> toggleCapture());
-        buttons.addView(toggle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button options = Skin.button(activity, "≡", v -> openSheet());
-        options.setContentDescription("Play-along options");
-        options.setPadding(0, 0, 0, 0);
-        options.setTextSize(20);
-        buttons.addView(options, new LinearLayout.LayoutParams(Skin.dp(44), ViewGroup.LayoutParams.WRAP_CONTENT));
-        card.addView(buttons);
-
         ui.post(tick);
-    }
-
-    /** The compact card for the Play tab's quick strip. */
-    View view() {
-        return card;
     }
 
     // ------------------------------------------------------------------ live state
@@ -125,25 +88,12 @@ final class PlayAlongPanel {
     };
 
     private void refresh() {
-        boolean apps = SOURCE_APPS.equals(source);
+        if (sheet == null || !sheet.isShowing()) return;
         boolean on = DrumService.running;
         double[] info = NativeEngine.captureInfo();
         float peak = info != null && info.length >= 7 ? (float) info[5] : 0f;
         meterHold = Math.max(peak, meterHold * 0.8f);
         float level = on ? meterLevel(meterHold) : 0f;
-
-        sourceShort.setText(apps ? "Apps" : "Line in");
-        if (!apps) {
-            trackLine.setText("Line in 1–2 (direct monitor)");
-            toggle.setText("No setup needed");
-            toggle.setEnabled(false);
-        } else {
-            trackLine.setText(on ? "Mixing other apps' audio" : shortStatus());
-            toggle.setText(on ? "Stop" : "Start");
-            toggle.setEnabled(true);
-        }
-        stripMeter.set(level);
-        stripMeter.setVisibility(apps ? View.VISIBLE : View.INVISIBLE);
 
         if (sheet != null && sheet.isShowing()) {
             sheetToggle.setText(on ? "Stop play-along" : "Start play-along");
@@ -158,12 +108,6 @@ final class PlayAlongPanel {
         if (peak <= 0f) return 0f;
         double db = 20 * Math.log10(peak);
         return (float) Math.max(0, Math.min(1, (db + 48) / 48));
-    }
-
-    private static String shortStatus() {
-        String s = DrumService.status;
-        if (s == null || s.equals("Off")) return "YouTube and other apps · off";
-        return s;
     }
 
     private static String readoutText(double[] i) {
