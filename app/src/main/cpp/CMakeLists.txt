@@ -40,6 +40,9 @@ add_library(drumengine SHARED
     DrumEngine.cpp
     ConvReverb.cpp
     DrumFx.cpp
+    cloudseed/Parameters.cpp
+    cloudseed/DSP/Biquad.cpp
+    cloudseed/DSP/RandomBuffer.cpp
     fftconvolver/AudioFFT.cpp
     fftconvolver/FFTConvolver.cpp
     fftconvolver/TwoStageFFTConvolver.cpp

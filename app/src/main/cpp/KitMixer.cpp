@@ -164,8 +164,23 @@ void KitMixer::routeSource(int source, const float* stereo, int n, float* out, i
         addTo(stereo, stereo + 1, 2, n, out, channels, rs.first, rs.mono);
 }
 
+void KitMixer::setChannelComp(int channel, bool on, float thresholdDb, float ratio, float attackMs, float releaseMs,
+                              float makeupDb)
+{
+    if (channel < 0 || channel >= kNumChannels)
+        return;
+    comp_[size_t(channel)].set(on, thresholdDb, ratio, attackMs, releaseMs, makeupDb);
+}
+
+float KitMixer::takeChannelGainReduction(int channel)
+{
+    if (channel < 0 || channel >= kNumChannels)
+        return 0.0f;
+    return comp_[size_t(channel)].takeGainReductionDb();
+}
+
 void KitMixer::mixPads(const float* const* padL, const float* const* padR, int n, float* const* groupL,
-                       float* const* groupR, float* out, int channels)
+                       float* const* groupR, float* out, int channels, int sampleRate)
 {
     n = std::max(0, std::min(n, kMaxBlock));
     for (int g = 0; g < DrumFx::kNumGroups; ++g) {
@@ -195,6 +210,12 @@ void KitMixer::mixPads(const float* const* padL, const float* const* padR, int n
         const float stepR = (tr - sr) / float(std::max(1, n));
         const float* inL = padL[c];
         const float* inR = padR[c];
+        Compressor& comp = comp_[ci];
+        if (comp.active()) {
+            comp.process(inL, inR, compL_.data(), compR_.data(), n, sampleRate);
+            inL = compL_.data();
+            inR = compR_.data();
+        }
         float peak = 0.0f;
         float gl = sl, gr = sr;
         for (int i = 0; i < n; ++i) {

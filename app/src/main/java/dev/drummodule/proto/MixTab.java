@@ -159,6 +159,11 @@ final class MixTab {
     }
 
     /** A kit has loaded (null = none): switch to its mixer settings. */
+    /** Re-reads every strip from the settings (after a compression preset changed them). */
+    void refreshStrips() {
+        for (ChannelStrip s : strips) if (s != null) s.show();
+    }
+
     void onKitLoaded(String kitPath) {
         mix.loadForKit(kitPath);
         kitLoaded = kitPath != null;
@@ -248,18 +253,93 @@ final class MixTab {
                 float db = peaks[c] > 1e-5f ? (float) (20 * Math.log10(peaks[c])) : -100f;
                 float v = Math.max(0f, Math.min(1f, (db + 48f) / 48f));
                 shown[c] = Math.max(v, shown[c] - 30f / 48f * 0.033f);
-                if (strips[c] != null) strips[c].meter.set(shown[c]);
+                ChannelStrip st = strips[c];
+                if (st != null) {
+                    st.meter.set(shown[c]);
+                    if (mix.compOn[c]) {
+                        float gr = NativeEngine.mixTakeCompReduction(c);
+                        st.grShown = Math.max(gr, st.grShown - 20f * 0.033f);
+                        st.compGr.setText(st.grShown > 0.05f ? String.format(java.util.Locale.ROOT, "-%.1f", st.grShown) : "");
+                    }
+                }
             }
             ui.postDelayed(this, 33);
         }
     };
+
+    /** The per-pad compressor editor (the strip's C button). */
+    private void editComp(int ch, ChannelStrip strip) {
+        LinearLayout box = Skin.column(ctx, 6);
+        box.setPadding(Skin.dp(20), Skin.dp(8), Skin.dp(20), Skin.dp(4));
+        android.widget.Switch on = new android.widget.Switch(ctx);
+        on.setText("Compressor on");
+        on.setChecked(mix.compOn[ch]);
+        box.addView(on);
+        final Runnable push = () -> mix.applyComp(ch);
+        box.addView(compRow("Threshold", -50, 0, 1, mix.compThr[ch], v -> { mix.compThr[ch] = v; push.run(); }, v -> fmt(v) + " dB"));
+        box.addView(compRow("Ratio", 1, 20, 0.5f, mix.compRatio[ch], v -> { mix.compRatio[ch] = v; push.run(); }, v -> fmt(v) + ":1"));
+        box.addView(compRow("Attack", 0.5f, 50, 0.5f, mix.compAttack[ch], v -> { mix.compAttack[ch] = v; push.run(); }, v -> fmt(v) + " ms"));
+        box.addView(compRow("Release", 10, 500, 5, mix.compRelease[ch], v -> { mix.compRelease[ch] = v; push.run(); }, v -> fmt(v) + " ms"));
+        box.addView(compRow("Makeup", 0, 18, 0.5f, mix.compMakeup[ch], v -> { mix.compMakeup[ch] = v; push.run(); }, v -> "+" + fmt(v) + " dB"));
+        box.addView(Skin.hint(ctx, "Compresses this pad on its own, before its volume fader (so it also applies on a separate output)."));
+        on.setOnCheckedChangeListener((b, isOn) -> {
+            mix.compOn[ch] = isOn;
+            push.run();
+        });
+        Skin.styleTree(box);
+        new android.app.AlertDialog.Builder(ctx)
+                .setTitle(MixerSettings.NAMES[ch] + " compressor")
+                .setView(box)
+                .setPositiveButton("Done", null)
+                .setOnDismissListener(d -> {
+                    mix.save();
+                    strip.showButtons();
+                })
+                .show();
+    }
+
+    private interface FloatSet { void set(float v); }
+    private interface FloatText { String text(float v); }
+
+    private View compRow(String label, float min, float max, float step, float value, FloatSet set, FloatText text) {
+        LinearLayout row = Skin.row(ctx, 8);
+        row.addView(Skin.text(ctx, label, 13, Skin.regular, Skin.BODY2),
+                new LinearLayout.LayoutParams(Skin.dp(72), ViewGroup.LayoutParams.WRAP_CONTENT));
+        SeekBar bar = new SeekBar(ctx);
+        bar.setContentDescription(label);
+        bar.setMax(Math.round((max - min) / step));
+        bar.setProgress(Math.round((value - min) / step));
+        Skin.seekBar(bar);
+        TextView val = Skin.text(ctx, text.text(value), 12, Skin.regular, Skin.INK);
+        val.setGravity(android.view.Gravity.END);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar b, int p, boolean fromUser) {
+                if (!fromUser) return;
+                float v = Math.min(max, min + p * step);
+                set.set(v);
+                val.setText(text.text(v));
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar b) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar b) {}
+        });
+        row.addView(bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(val, new LinearLayout.LayoutParams(Skin.dp(60), ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
 
     /** One pad's card: name, meter, mute/solo, then volume, pan and tune. */
     private final class ChannelStrip {
         final int ch;
         final LinearLayout view;
         final Skin.Meter meter;
-        final Button muteB, soloB;
+        final Button muteB, soloB, compB;
+        final TextView compGr;
+        float grShown;
         final TextView name, absent;
         final LinearLayout controls;
         final List<Slider> sliders = new ArrayList<>();
@@ -277,6 +357,10 @@ final class MixTab {
             head.addView(meter, new LinearLayout.LayoutParams(0, Skin.dp(6), 1));
             muteB = toggleChip("M", MixerSettings.NAMES[ch] + " mute");
             soloB = toggleChip("S", MixerSettings.NAMES[ch] + " solo");
+            compGr = Skin.text(ctx, "", 11, Skin.regular, Skin.MUTED);
+            head.addView(compGr);
+            compB = toggleChip("C", MixerSettings.NAMES[ch] + " compressor");
+            head.addView(compB, new LinearLayout.LayoutParams(Skin.dp(36), Skin.dp(32)));
             head.addView(muteB, new LinearLayout.LayoutParams(Skin.dp(36), Skin.dp(32)));
             head.addView(soloB, new LinearLayout.LayoutParams(Skin.dp(36), Skin.dp(32)));
             view.addView(head);
@@ -309,6 +393,7 @@ final class MixTab {
                 mix.save();
                 showButtons();
             });
+            compB.setOnClickListener(v -> editComp(ch, this));
             soloB.setOnClickListener(v -> {
                 mix.solo[ch] = !mix.solo[ch];
                 mix.applyLevel(ch);
@@ -337,6 +422,8 @@ final class MixTab {
         void showButtons() {
             styleChip(muteB, mix.mute[ch], Skin.INK);
             styleChip(soloB, mix.solo[ch], Skin.SIGNAL);
+            styleChip(compB, mix.compOn[ch], Skin.INK);
+            if (!mix.compOn[ch]) compGr.setText("");
             meter.setAlpha(mix.mute[ch] ? 0.35f : 1f);
         }
 

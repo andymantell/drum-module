@@ -190,6 +190,25 @@ final class NativeEngine {
     /** "" (no IR), "loading", "ready" or "error: ...". */
     static native String fxImpulseStatus();
 
+    /** Drum-bus compressor: parallel mix 0..1 (1 = fully compressed), sidechain high-pass Hz (0 = off). */
+    static native void fxSetCompressorExtras(float mix, float sidechainHz);
+
+    /** Output limiter on the drums (instant attack, 80 ms release). */
+    static native void fxSetLimiter(boolean on, float ceilingDb);
+
+    /** Largest limiter gain reduction (dB, positive) since the last call. */
+    static native float fxTakeLimiterReduction();
+
+    /** The drums' recent loud peak in dBFS (holds, falls 0.5 dB/s; -120 = nothing played yet). */
+    static native float fxBusPeakDb();
+
+    /** Per-pad insert compressor on a mixer channel (before the fader). */
+    static native void mixSetComp(int channel, boolean on, float thresholdDb, float ratio, float attackMs,
+            float releaseMs, float makeupDb);
+
+    /** Largest gain reduction (dB) of a channel's compressor since the last call. */
+    static native float mixTakeCompReduction(int channel);
+
     /** Largest compressor gain reduction (dB, positive) since the last call. */
     static native float fxTakeGainReduction();
 

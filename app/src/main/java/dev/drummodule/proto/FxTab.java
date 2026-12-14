@@ -45,11 +45,17 @@ final class FxTab {
     private LinearLayout algoControls, irControls;
     private TextView irName, irStatus, irCredit;
     private IrStorePanel irStore;
+    private final List<Button> presetChips = new ArrayList<>();
+    private Switch limSwitch;
+    private TextView limText;
+    private MixerSettings mixer;
+    private Runnable mixerChanged;
     private SeekBar masterBar;
     private TextView masterValue;
 
     private boolean visible;
     private int statusTicks;
+    private float limShown;
     private float grShown;
 
     FxTab(Context ctx, FxSettings fx) {
@@ -59,6 +65,12 @@ final class FxTab {
 
     // ------------------------------------------------------------------ FX tab
 
+    /** The kit mixer, whose per-pad compressors the presets set; `changed` refreshes the mixer page. */
+    void setMixer(MixerSettings m, Runnable changed) {
+        mixer = m;
+        mixerChanged = changed;
+    }
+
     /** Fills a page column with the FX tab. */
     void buildPage(LinearLayout col) {
         // Compressor
@@ -66,6 +78,21 @@ final class FxTab {
         compSwitch = toggle("Compressor on or off");
         comp.addView(header("Compressor", compSwitch));
         compControls = Skin.column(ctx, 6);
+        android.widget.HorizontalScrollView presetScroll = new android.widget.HorizontalScrollView(ctx);
+        presetScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout presets = Skin.row(ctx, 6);
+        for (int i = 0; i < CompPresets.NAMES.length; i++) {
+            final int idx = i;
+            Button b = chip(CompPresets.NAMES[i]);
+            b.setOnClickListener(v -> applyPreset(idx));
+            presetChips.add(b);
+            presets.addView(b);
+        }
+        presetScroll.addView(presets);
+        comp.addView(presetScroll);
+        TextView presetHint = Skin.hint(ctx, "Presets set the bus and per-pad compressors from how loud you've just "
+                + "played, so play a few hits first.");
+        comp.addView(presetHint);
         LinearLayout gr = Skin.row(ctx, 8);
         gr.addView(Skin.text(ctx, "Gain reduction", 12, Skin.regular, Skin.MUTED),
                 new LinearLayout.LayoutParams(Skin.dp(96), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -78,30 +105,67 @@ final class FxTab {
         compControls.addView(gr);
         addSlider(compControls, new Slider("Threshold", -40, 0, 1) {
             float get() { return fx.threshold; }
-            void set(float v) { fx.threshold = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.threshold = v; fx.applyCompressor(); }
             String text(float v) { return fmt(v) + " dB"; }
         });
         addSlider(compControls, new Slider("Ratio", 1, 20, 0.5f) {
             float get() { return fx.ratio; }
-            void set(float v) { fx.ratio = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.ratio = v; fx.applyCompressor(); }
             String text(float v) { return fmt(v) + ":1"; }
         });
         addSlider(compControls, new Slider("Attack", 0.1f, 50, 0.1f) {
             float get() { return fx.attack; }
-            void set(float v) { fx.attack = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.attack = v; fx.applyCompressor(); }
             String text(float v) { return fmt(v) + " ms"; }
         });
         addSlider(compControls, new Slider("Release", 10, 500, 5) {
             float get() { return fx.release; }
-            void set(float v) { fx.release = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.release = v; fx.applyCompressor(); }
             String text(float v) { return fmt(v) + " ms"; }
         });
         addSlider(compControls, new Slider("Makeup", 0, 18, 0.5f) {
             float get() { return fx.makeup; }
-            void set(float v) { fx.makeup = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.makeup = v; fx.applyCompressor(); }
             String text(float v) { return "+" + fmt(v) + " dB"; }
         });
+        addSlider(compControls, new Slider("Mix", 0, 100, 5) {
+            float get() { return fx.compMix; }
+            void set(float v) { fx.preset = null; fx.compMix = Math.round(v); fx.applyCompressor(); }
+            String text(float v) { return Math.round(v) >= 100 ? "100%" : fmt(v) + "% wet"; }
+        });
+        addSlider(compControls, new Slider("Low cut", 0, 300, 10) {
+            float get() { return fx.scHpf; }
+            void set(float v) { fx.preset = null; fx.scHpf = Math.round(v); fx.applyCompressor(); }
+            String text(float v) { return v < 1 ? "Off" : fmt(v) + " Hz"; }
+        });
+        TextView scHint = Skin.hint(ctx, "Mix below 100% blends in the uncompressed kit (parallel compression). "
+                + "Low cut stops the kick's low end from driving the compressor.");
+        compControls.addView(scHint);
         comp.addView(compControls);
+
+        // Output limiter (drums only).
+        LinearLayout limRow = Skin.row(ctx, 8);
+        limRow.addView(Skin.heading(ctx, "Limiter", 15), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        limText = Skin.text(ctx, "", 12, Skin.regular, Skin.MUTED);
+        limRow.addView(limText);
+        limSwitch = toggle("Limiter on or off");
+        limRow.addView(limSwitch);
+        comp.addView(limRow);
+        LinearLayout limControls = Skin.column(ctx, 6);
+        addSlider(limControls, new Slider("Ceiling", -6, 0, 0.5f) {
+            float get() { return fx.limCeil; }
+            void set(float v) { fx.limCeil = v; fx.applyLimiter(); }
+            String text(float v) { return fmt(v) + " dB"; }
+        });
+        comp.addView(limControls);
+        comp.addView(Skin.hint(ctx, "Catches the loudest hits so the drums never clip."));
+        limSwitch.setOnCheckedChangeListener((b, on) -> {
+            if (fx.limOn == on) return;
+            fx.limOn = on;
+            fx.applyLimiter();
+            fx.save();
+            limControls.setAlpha(on ? 1f : 0.4f);
+        });
         compSwitch.setOnCheckedChangeListener((b, on) -> {
             if (fx.compOn == on) return;
             fx.compOn = on;
@@ -219,7 +283,10 @@ final class FxTab {
     }
 
     /** Call when a kit has loaded (null = none): switches to its settings. */
+    private String currentKit;
+
     void onKitLoaded(String kitPath) {
+        currentKit = kitPath;
         fx.loadForKit(kitPath);
         refresh(kitPath);
     }
@@ -325,6 +392,7 @@ final class FxTab {
     private void refresh(String kitPath) {
         if (compSwitch == null) return;
         compSwitch.setChecked(fx.compOn);
+        if (limSwitch != null) limSwitch.setChecked(fx.limOn);
         revSwitch.setChecked(fx.revOn);
         for (Slider s : sliders) s.show();
         showChips();
@@ -346,7 +414,28 @@ final class FxTab {
         revControls.setAlpha(fx.revOn ? 1f : 0.4f);
     }
 
+    private void showPresets() {
+        for (int i = 0; i < presetChips.size(); i++) styleChip(presetChips.get(i), CompPresets.NAMES[i].equals(fx.preset));
+    }
+
+    private void applyPreset(int idx) {
+        if (mixer == null) return;
+        float peak = NativeEngine.fxBusPeakDb();
+        CompPresets.apply(idx, fx, mixer, peak);
+        mixer.apply();
+        mixer.save();
+        if (mixerChanged != null) mixerChanged.run();
+        fx.apply();
+        fx.save();
+        refresh(currentKit);
+        android.widget.Toast.makeText(ctx, peak > -60f
+                ? String.format(Locale.ROOT, "%s: thresholds set from your last peak (%.0f dBFS)", CompPresets.NAMES[idx], peak)
+                : CompPresets.NAMES[idx] + ": nothing played yet, so thresholds assume a typical level",
+                android.widget.Toast.LENGTH_SHORT).show();
+    }
+
     private void showChips() {
+        showPresets();
         for (int i = 0; i < sourceChips.size(); i++) styleChip(sourceChips.get(i), (i == 1) == fx.revIr);
         for (int i = 0; i < typeChips.size(); i++) styleChip(typeChips.get(i), i == fx.revType);
     }
@@ -364,6 +453,11 @@ final class FxTab {
             if (!visible) return;
             float peak = fx.compOn ? NativeEngine.fxTakeGainReduction() : 0f;
             if (fx.revIr && ++statusTicks % 10 == 0) showSpace(); // IR load state, ~3 Hz
+            if (limText != null) {
+                float lim = fx.limOn ? NativeEngine.fxTakeLimiterReduction() : 0f;
+                limShown = Math.max(lim, limShown - 20f * 0.033f);
+                limText.setText(limShown > 0.05f ? String.format(Locale.ROOT, "-%.1f dB", limShown) : "");
+            }
             grShown = Math.max(peak, grShown - 20f * 0.033f);
             showGr(grShown);
             ui.postDelayed(this, 33);
@@ -471,6 +565,7 @@ final class FxTab {
             @Override
             public void onStopTrackingTouch(SeekBar b) {
                 fx.save();
+                showPresets();
             }
         });
         row.addView(s.bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));

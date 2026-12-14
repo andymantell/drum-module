@@ -670,6 +670,7 @@ public class MainActivity extends Activity {
                 if (titleView != null) updateTopBar();
             }
         });
+        fxTab.setMixer(mixerSettings, () -> mixTab.refreshStrips());
         // Velocity scaling (Setup > Velocity), pushed before MIDI connects.
         velocitySettings = new VelocitySettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         velocitySettings.apply();

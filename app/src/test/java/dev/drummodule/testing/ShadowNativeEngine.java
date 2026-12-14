@@ -86,6 +86,12 @@ public class ShadowNativeEngine {
     @Implementation protected static void fxSetReverb(boolean on, int type, float size, float decay, float mix) {}
     @Implementation protected static void fxSetSend(int group, float level) {}
     @Implementation protected static void fxSetReverbImpulse(boolean on) {}
+    @Implementation protected static void fxSetCompressorExtras(float mix, float hz) {}
+    @Implementation protected static void fxSetLimiter(boolean on, float ceilingDb) {}
+    @Implementation protected static float fxTakeLimiterReduction() { return 1.5f; }
+    @Implementation protected static float fxBusPeakDb() { return -6f; }
+    @Implementation protected static void mixSetComp(int c, boolean on, float t, float r, float a, float rel, float m) {}
+    @Implementation protected static float mixTakeCompReduction(int c) { return c == 2 ? 4f : 0f; }
     @Implementation protected static void fxSetImpulseFile(String path) {}
     @Implementation protected static String fxImpulseStatus() { return ""; }
     @Implementation protected static float fxTakeGainReduction() { return 4.5f; }

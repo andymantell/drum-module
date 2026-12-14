@@ -29,6 +29,11 @@ final class FxSettings {
     float attack;    // ms
     float release;   // ms
     float makeup;    // dB
+    int compMix;     // % (100 = fully compressed; lower = parallel)
+    int scHpf;       // sidechain high-pass, Hz (0 = off)
+    boolean limOn;   // output limiter
+    float limCeil;   // dBFS
+    String preset;   // last preset applied (null = none / edited by hand)
     // Reverb
     boolean revOn;
     int revType;     // index into REVERB_TYPES
@@ -58,6 +63,11 @@ final class FxSettings {
         attack = 10;
         release = 120;
         makeup = 3;
+        compMix = 100;
+        scHpf = 0;
+        limOn = false;
+        limCeil = -1;
+        preset = null;
         revOn = true;
         revType = 0;
         size = 40;
@@ -90,6 +100,11 @@ final class FxSettings {
             attack = (float) o.optDouble("attack", attack);
             release = (float) o.optDouble("release", release);
             makeup = (float) o.optDouble("makeup", makeup);
+            compMix = clamp(o.optInt("compMix", compMix), 0, 100);
+            scHpf = clamp(o.optInt("scHpf", scHpf), 0, 500);
+            limOn = o.optBoolean("limOn", limOn);
+            limCeil = Math.max(-12f, Math.min(0f, (float) o.optDouble("limCeil", limCeil)));
+            preset = o.has("preset") && !o.isNull("preset") ? o.optString("preset", null) : null;
             revOn = o.optBoolean("revOn", revOn);
             revType = clamp(o.optInt("revType", revType), 0, REVERB_TYPES.length - 1);
             size = clamp(o.optInt("size", size), 0, 100);
@@ -110,6 +125,8 @@ final class FxSettings {
             JSONObject o = new JSONObject();
             o.put("compOn", compOn).put("threshold", threshold).put("ratio", ratio).put("attack", attack)
                     .put("release", release).put("makeup", makeup);
+            o.put("compMix", compMix).put("scHpf", scHpf).put("limOn", limOn).put("limCeil", limCeil);
+            if (preset != null) o.put("preset", preset);
             o.put("revOn", revOn).put("revType", revType).put("size", size).put("decay", decay).put("mix", mix);
             o.put("revIr", revIr);
             if (irId != null) o.put("irId", irId);
@@ -123,9 +140,10 @@ final class FxSettings {
     }
 
     /**
-     * A kit's FX settings as the 16 values NativeEngine.takeRerender takes: compressor
+     * A kit's FX settings as the 20 values NativeEngine.takeRerender takes: compressor
      * on, threshold, ratio, attack, release, makeup; reverb on, type, size, decay, mix;
-     * sends kick, snare, toms, cymbals; impulse-response reverb on. Doesn't change the
+     * sends kick, snare, toms, cymbals; impulse-response reverb on; compressor mix,
+     * sidechain high-pass Hz; limiter on, ceiling dB. Doesn't change the
      * current settings.
      */
     static float[] rerenderParams(SharedPreferences prefs, String kitPath) {
@@ -134,7 +152,8 @@ final class FxSettings {
         return new float[] { f.compOn ? 1 : 0, f.threshold, f.ratio, f.attack, f.release, f.makeup,
                 f.revOn ? 1 : 0, f.revType, f.size / 100f, f.decay, f.mix / 100f,
                 f.sends[0] / 100f, f.sends[1] / 100f, f.sends[2] / 100f, f.sends[3] / 100f,
-                f.impulseFile() != null ? 1 : 0 };
+                f.impulseFile() != null ? 1 : 0,
+                f.compMix / 100f, f.scHpf, f.limOn ? 1 : 0, f.limCeil };
     }
 
     /** The impulse-response .wav a kit's settings use ("" = none), for NativeEngine.takeRerender. */
@@ -153,6 +172,7 @@ final class FxSettings {
     /** Pushes every setting to the engine. */
     void apply() {
         applyCompressor();
+        applyLimiter();
         applyReverb();
         applyImpulse();
         for (int i = 0; i < sends.length; i++) applySend(i);
@@ -161,6 +181,11 @@ final class FxSettings {
 
     void applyCompressor() {
         NativeEngine.fxSetCompressor(compOn, threshold, ratio, attack, release, makeup);
+        NativeEngine.fxSetCompressorExtras(compMix / 100f, scHpf);
+    }
+
+    void applyLimiter() {
+        NativeEngine.fxSetLimiter(limOn, limCeil);
     }
 
     void applyReverb() {

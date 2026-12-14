@@ -6,6 +6,8 @@ cd "$(dirname "$0")"
 SRC=../../main/cpp
 # DrumFx's impulse-response reverb and the vendored FFT convolver.
 CONV="$SRC/ConvReverb.cpp $SRC/fftconvolver/AudioFFT.cpp $SRC/fftconvolver/FFTConvolver.cpp $SRC/fftconvolver/TwoStageFFTConvolver.cpp $SRC/fftconvolver/Utilities.cpp -fno-sanitize=nonnull-attribute"
+# The built-in reverb (Cloud Seed, vendored).
+CONV="$CONV $SRC/cloudseed/Parameters.cpp $SRC/cloudseed/DSP/Biquad.cpp $SRC/cloudseed/DSP/RandomBuffer.cpp"
 # (FFTConvolver calls memset(nullptr, 0, 0) on empty buffers: harmless, but UBSan reports it.)
 OUT="${TMPDIR:-/tmp}"
 ${CXX:-c++} -std=c++17 -Wall -Wextra -g -fsanitize=address,undefined -I"$SRC/usb" \
