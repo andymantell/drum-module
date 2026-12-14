@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private String currentOutputLabel = "none";
     private boolean audioStartedOnce;
     private UsbDirectPanel usbPanel;
+    private PlayAlongPanel playAlong;
 
     private Spinner audioSpinner, burstSpinner, midiSpinner, kitSpinner;
     private EditText noteField;
@@ -167,7 +168,22 @@ public class MainActivity extends Activity {
         String lastKit = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_KIT, null);
         if (lastKit != null && new File(lastKit).isFile()) loadKit(new File(lastKit));
 
+        // Keep the engine (MIDI, kit, direct USB, play-along) running while
+        // YouTube or another app is in front. Must start while we're visible.
+        DrumService.onQuit = this::finish;
+        try {
+            startForegroundService(DrumService.intent(this, DrumService.ACTION_KEEP_ALIVE));
+        } catch (RuntimeException e) {
+            DrumService.serviceStatus = "Could not start the background service: " + e;
+        }
+
         ui.post(statsTick);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        playAlong.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     @SuppressWarnings("deprecation")
@@ -180,6 +196,11 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(statsTick);
         disconnectMidi();
         usbPanel.shutdown();
+        playAlong.shutdown();
+        // Leaving the app (Back, or Quit in the notification) stops everything,
+        // including play-along capture and the background service.
+        DrumService.onQuit = null;
+        stopService(new Intent(this, DrumService.class));
         NativeEngine.stopAudio();
         worker.shutdown();
         super.onDestroy();
@@ -191,7 +212,7 @@ public class MainActivity extends Activity {
             String midi = openMidiDevice == null ? "none"
                     : openMidiDevice.getInfo().getProperties().getString(MidiDeviceInfo.PROPERTY_NAME, "?");
             updateLastHit();
-            statsView.setText("Output: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + NativeEngine.stats());
+            statsView.setText("Background: " + DrumService.serviceStatus + "\nOutput: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + NativeEngine.stats());
             ui.postDelayed(this, 250);
         }
     };
@@ -435,6 +456,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (playAlong.onActivityResult(requestCode, resultCode, data)) return;
         if (requestCode != REQ_PICK_FOLDER || resultCode != RESULT_OK || data == null) return;
         Uri tree = data.getData();
         if (tree == null) return;
@@ -519,6 +541,10 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(usbPanel.view());
+
+        root.addView(header("Play-along (YouTube etc.)"));
+        playAlong = new PlayAlongPanel(this);
+        root.addView(playAlong.view());
 
         root.addView(header("MIDI input"));
         midiSpinner = new Spinner(this);
