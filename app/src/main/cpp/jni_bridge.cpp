@@ -3,6 +3,7 @@
 #include <amidi/AMidi.h>
 
 #include <ctime>
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -249,6 +250,44 @@ JNIEXPORT jlongArray JNICALL JNI_FN(metronomeState)(JNIEnv* env, jclass)
     jlongArray arr = env->NewLongArray(6);
     env->SetLongArrayRegion(arr, 0, 6, vals);
     return arr;
+}
+
+// ---- Playback capture (other apps' audio mixed into the output) ----
+
+JNIEXPORT void JNICALL JNI_FN(setCaptureActive)(JNIEnv*, jclass, jboolean on, jint sampleRate)
+{
+    CaptureMixer& c = engine().capture();
+    if (on)
+        c.setInputRate(sampleRate);
+    c.setActive(on);
+}
+
+JNIEXPORT void JNICALL JNI_FN(pushCapture)(JNIEnv* env, jclass, jfloatArray stereo, jint frames)
+{
+    const jsize len = env->GetArrayLength(stereo);
+    frames = std::min<jint>(frames, len / 2);
+    if (frames <= 0)
+        return;
+    void* data = env->GetPrimitiveArrayCritical(stereo, nullptr);
+    if (!data)
+        return;
+    engine().capture().push(static_cast<const float*>(data), frames);
+    env->ReleasePrimitiveArrayCritical(stereo, data, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL JNI_FN(setCaptureGain)(JNIEnv*, jclass, jfloat gain)
+{
+    engine().capture().setGain(gain);
+}
+
+JNIEXPORT void JNICALL JNI_FN(setCaptureTargetMs)(JNIEnv*, jclass, jint ms)
+{
+    engine().capture().setTargetMs(ms);
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(captureStats)(JNIEnv* env, jclass)
+{
+    return env->NewStringUTF(engine().captureStatsText().c_str());
 }
 
 } // extern "C"

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "Daylight chrome": ink on warm white, one orange-red signal colour.
+         Stock widgets (spinners, checkboxes, seek bars, the USB and play-along
+         panels) pick these up, so only custom pieces need code in Skin. -->
+    <style name="Theme.Daylight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#D93A12</item>
+        <item name="android:colorPrimary">#F5F4F0</item>
+        <item name="android:colorPrimaryDark">#F5F4F0</item>
+        <item name="android:colorControlNormal">#55554F</item>
+        <item name="android:colorControlActivated">#D93A12</item>
+        <item name="android:colorControlHighlight">#33D93A12</item>
+        <item name="android:windowBackground">#F5F4F0</item>
+        <item name="android:colorBackground">#F5F4F0</item>
+        <item name="android:textColorPrimary">#111111</item>
+        <item name="android:textColorSecondary">#55554F</item>
+        <item name="android:textColor">#111111</item>
+        <item name="android:textColorHighlight">#55D93A12</item>
+        <item name="android:fontFamily">@font/archivo_family</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:popupBackground">#FCFBF8</item>
+    </style>
+</resources>

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds and runs the native host tests on the build machine (Linux):
-# the USB audio driver and the metronome.
+# Builds and runs the native host tests (USB audio driver, capture mixer,
+# metronome) on the build machine (Linux).
 set -e
 cd "$(dirname "$0")"
 SRC=../../main/cpp
@@ -8,6 +8,13 @@ OUT="${TMPDIR:-/tmp}"
 ${CXX:-c++} -std=c++17 -Wall -Wextra -g -fsanitize=address,undefined -I"$SRC/usb" \
     usb_driver_test.cpp "$SRC/usb/UacDescriptors.cpp" "$SRC/usb/UsbAudioDriver.cpp" -o "$OUT/usb_driver_test" -lpthread
 "$OUT/usb_driver_test"
+
+# Playback-capture mixer (header-only).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    capture_mixer_test.cpp -o "$OUT/capture_mixer_test"
+"$OUT/capture_mixer_test"
+
+# Metronome.
 ${CXX:-c++} -std=c++17 -Wall -Wextra -g -fsanitize=address,undefined -I"$SRC" \
     metronome_test.cpp "$SRC/Metronome.cpp" -o "$OUT/metronome_test" -lpthread
 "$OUT/metronome_test"

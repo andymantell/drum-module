@@ -1,0 +1,90 @@
+package dev.drummodule.proto;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.view.View;
+
+import dev.drummodule.testing.ShadowNativeEngine;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowLooper;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.lang.reflect.Method;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Renders each screen of the app to PNG with Robolectric's native graphics, so
+ * the look can be checked without a phone. The engine is stubbed
+ * (ShadowNativeEngine). Output: app/build/screenshots/*.png.
+ * Run: gradle :app:testDebugUnitTest --tests '*ScreenshotTest*'
+ */
+@RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = 35, qualifiers = "w400dp-h870dp-xxhdpi", shadows = ShadowNativeEngine.class,
+        instrumentedPackages = "dev.drummodule.proto")
+public class ScreenshotTest {
+    private final File outDir = new File("build/screenshots");
+
+    @Test
+    public void renderScreens() throws Exception {
+        outDir.mkdirs();
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = c.get();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        shot(a, "1-play");
+
+        // A MIDI hit on the snare (no mapping: pad note 38 plays kit note 38).
+        ShadowNativeEngine.hits = 1;
+        ShadowNativeEngine.note = 38;
+        ShadowNativeEngine.vel = 96;
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "2-play-snare-hit");
+
+        call(a, "showTab", 1);
+        shot(a, "3-kits");
+        call(a, "showTab", 2);
+        shot(a, "4-fx");
+        call(a, "showTab", 3);
+        shot(a, "5-click");
+        call(a, "showTab", 4);
+        call(a, "showSetupPage", 0);
+        shot(a, "6-setup");
+        call(a, "showSetupPage", 1);
+        shot(a, "7-setup-mapping");
+        call(a, "showSetupPage", 2);
+        shot(a, "8-setup-learn");
+        call(a, "showSetupPage", 3);
+        shot(a, "9-setup-advanced");
+        c.pause().stop().destroy();
+    }
+
+    private static void call(MainActivity a, String name, int arg) throws Exception {
+        Method m = MainActivity.class.getDeclaredMethod(name, int.class);
+        m.setAccessible(true);
+        m.invoke(a, arg);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+    }
+
+    private void shot(MainActivity a, String name) throws Exception {
+        View root = a.getWindow().getDecorView();
+        int w = root.getWidth(), h = root.getHeight();
+        assertTrue("window has no size", w > 0 && h > 0);
+        // Tall enough to show a whole scrolling page.
+        View content = a.findViewById(android.R.id.content);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(b));
+        try (FileOutputStream out = new FileOutputStream(new File(outDir, name + ".png"))) {
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+}

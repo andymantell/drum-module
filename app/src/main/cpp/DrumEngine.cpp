@@ -236,6 +236,12 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
         }
     }
 
+    // 2c. Other apps' audio (YouTube etc.), when playback capture is on.
+    //     Added after the drums on purpose: drum FX (compressor, reverb...)
+    //     must be applied above this line so they never touch the play-along
+    //     audio, which has its own volume (CaptureMixer::setGain).
+    capture_.mixInto(out, numFrames, channels, sampleRate);
+
     // 3. Stats.
     callbacks_++;
     lastCallbackFrames_ = numFrames;
@@ -637,4 +643,20 @@ std::string DrumEngine::statsText()
         }
     }
     return s;
+}
+
+std::string DrumEngine::captureStatsText()
+{
+    if (!capture_.active())
+        return "Play-along capture: off\n";
+    const CaptureMixer::Stats st = capture_.takeStats();
+    char line[256];
+    const double rate = std::max(1, capture_.inputRate());
+    snprintf(line, sizeof(line),
+             "Play-along capture: %d Hz, buffer %.1f ms (target %d), rate trim %+d ppm\n"
+             "  in peak %.2f, mixed peak %.2f, underruns %lld, skips %lld, dropped %lld fr\n",
+             capture_.inputRate(), st.fillFrames * 1000.0 / rate, capture_.targetMs(), st.ratioPpm,
+             st.inPeak, st.outPeak, static_cast<long long>(st.underruns),
+             static_cast<long long>(st.skips), static_cast<long long>(st.overflowFrames));
+    return line;
 }

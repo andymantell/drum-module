@@ -114,4 +114,18 @@ final class NativeEngine {
      * count-ins finished, bpm x 100}.
      */
     static native long[] metronomeState();
+    // ---- Play-along: other apps' audio (playback capture) mixed into the output ----
+
+    /** Call with true (and the capture rate) before the first push, false after the last. */
+    static native void setCaptureActive(boolean on, int sampleRate);
+
+    /** Interleaved stereo frames from the capture thread. */
+    static native void pushCapture(float[] stereo, int frames);
+
+    static native void setCaptureGain(float gain);
+
+    /** How much captured audio to keep buffered (absorbs capture/output clock jitter). */
+    static native void setCaptureTargetMs(int ms);
+
+    static native String captureStats();
 }

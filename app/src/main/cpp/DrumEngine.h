@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Metronome.h"
+#include "CaptureMixer.h"
 #include "MidiParser.h"
 #include "usb/UsbAudioDriver.h"
 
@@ -105,6 +106,9 @@ public:
     // Metronome (click track), mixed after the drums. Its setters are
     // thread-safe; see Metronome.h.
     Metronome& metronome() { return metronome_; }
+    // Audio captured from other apps (playback capture), mixed into the output.
+    CaptureMixer& capture() { return capture_; }
+    std::string captureStatsText();
 
     // Latency test: pads play a short click instead of the kit.
     void setClickMode(bool on) { clickMode_ = on; }
@@ -165,6 +169,8 @@ private:
     // MIDI read by the USB driver, handed over on its audio thread.
     std::array<MidiMessage, 64> directMidi_ {};
     int directMidiCount_ = 0;
+
+    CaptureMixer capture_;
 
     TestHitQueue testHits_;
     std::array<std::atomic<uint8_t>, 128> noteMap_ {};
