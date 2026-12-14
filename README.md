@@ -54,10 +54,10 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | Mix | Per-pad volume, pan, tuning, mute and solo, and a compressor on each pad; master volume; send individual pads, the click or the play-along to separate interface outputs | Tests |
 | Compression | FX tab: drum-bus compressor with Mix (parallel compression) and a low-cut on its detector, an output limiter, and presets (Natural, Punchy rock, Tight studio, Parallel smash, Live room) that set the bus and per-pad compressors from your kit's measured level | Tests |
 | Reverb | FX tab: built-in reverb based on [Cloud Seed](https://github.com/GhostNoteAudio/CloudSeedCore) (Room, Studio, Hall, Plate) with per-group sends (kick, snare, toms, cymbals), or **Real space**: convolution with impulse responses of real rooms, downloaded from an in-app store ([details](docs/reverb-spaces.md)) | Tests (CPU measured on a PC only) |
+| Drum loops | Loops tab: 27 grooves (rock, pop, funk, hip-hop, 12/8 blues, jazz, Latin, reggae, country) played through the loaded kit, mixer and effects, at the click's tempo and in step with it; keeps playing on other tabs and in the background. Song forms (verse 8 bars, chorus 4, ...) with fills and crashes ([details](docs/drum-loops.md)) | Tests |
 | Metronome | Click tab: tempo, time signatures, three synthesised click sounds, count-in | Tests |
 | Play-along: other apps | Captures audio from apps such as YouTube and mixes it into the output, so it reaches your headphones along with the drums | HW |
 | Play-along: files | Load a song or video file; slow down (0.5x to 1.25x), A-B loop, count-in | Tests |
-| Drum loops | Loops tab: 27 grooves and song forms (intro, verse, chorus...) with fills and crashes, played through the loaded kit, mixer and effects; tempo shared with the click; a Loop card on the Play tab ([details](docs/drum-loops.md)) | Tests |
 | Record takes | Records drums, click and track separately; play back, re-render through another kit, export as WAV, FLAC or MIDI, and share | Tests |
 | Latency readouts | Setup > Advanced > Debug shows the output path, buffer, underruns, CPU load and an estimated MIDI-in to sound-out time | Tests |
 | Tablet landscape | On screens at least 720 dp wide in landscape, the Play tab puts the kit on the left, sized to the screen height, with the other Play cards in a scrolling side panel. Tablets follow the device rotation; phones stay portrait. | Tests (screenshot renders at 1280x800 and 800x1280 dp) |
@@ -81,7 +81,7 @@ reverb and compressor CPU cost on a phone, and the real end-to-end latency.
 
 **Automatically tested** (in CI on every pull request): the USB driver's descriptor
 parsing, sample formats, feedback handling and stream loop against a simulated
-device, and the native engine parts (effects, mixer, metronome, file player, takes,
+device, and the native engine parts (effects, mixer, metronome, drum loop player, file player, takes,
 FLAC encoder, kit routing) with host tests in `app/src/test/cpp/`. The Java side has
 Robolectric tests, including screenshot tests.
 
@@ -159,7 +159,7 @@ sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
 ## How it works
 
 - **Audio engine** (`app/src/main/cpp/DrumEngine.cpp`): owns the sfizz synth and
-  renders each audio block: drums -> kit mixer -> effects -> metronome -> play-along ->
+  renders each audio block: drums (pads and drum-loop notes) -> kit mixer -> effects -> metronome -> play-along ->
   master volume. MIDI is applied at the start of each block. Kit loading never blocks
   the audio thread (it outputs silence while a kit loads).
 - **USB driver** (`app/src/main/cpp/usb/`): a generic USB Audio Class driver written
@@ -228,8 +228,7 @@ real hardware and what you didn't.
 
 ## Licences and credits
 
-This project is under the [MIT licence](LICENSE), including the drum-loop grooves and
-fills, which were written for this app.
+This project is under the [MIT licence](LICENSE).
 
 Third-party code:
 
@@ -244,6 +243,9 @@ Third-party code:
   [app/src/main/cpp/cloudseed/](app/src/main/cpp/cloudseed/README.md).
 - [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) by HiFi-LoFi (MIT),
   for the real-space reverb.
+- Drum-loop grooves and fills: written for this app as step patterns
+  ([Grooves.java](app/src/main/java/dev/drummodule/proto/Grooves.java)); no third-party
+  MIDI or loop libraries, so they are under this project's MIT licence.
 - Fonts: Archivo and IBM Plex Mono (SIL Open Font License, copies in
   [docs/licenses/](docs/licenses/)).
 
