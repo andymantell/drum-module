@@ -103,6 +103,8 @@ final class KitInstaller {
             java.nio.file.Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
 
+        for (String[] e : kit.edits) applyEdit(unpack, e[0], e[1], e[2]);
+
         StringBuilder missing = new StringBuilder();
         for (KitCatalog.Entry e : kit.entries) {
             if (!new File(unpack, e.path).isFile()) missing.append(missing.length() > 0 ? ", " : "").append(e.path);
@@ -356,6 +358,21 @@ final class KitInstaller {
         l.onProgress(Stage.UNPACKING, total, total);
     }
 
+    /** Replaces exactly one occurrence of find in dir/file (bytes kept as-is otherwise). */
+    static void applyEdit(File dir, String file, String find, String replace) throws IOException {
+        File f = target(dir, file, null);
+        if (f == null || !f.isFile()) throw new IOException("Kit file to adjust is missing: " + file
+                + ". The source may have changed; the store entry needs updating.");
+        String text = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.ISO_8859_1);
+        int at = text.indexOf(find);
+        if (at < 0 || text.indexOf(find, at + 1) >= 0) {
+            throw new IOException("Couldn't adjust " + file + " (\"" + find + "\" not found exactly once)."
+                    + " The source may have changed; the store entry needs updating.");
+        }
+        text = text.substring(0, at) + replace + text.substring(at + find.length());
+        java.nio.file.Files.write(f.toPath(), text.getBytes(StandardCharsets.ISO_8859_1));
+    }
+
     /** Where an archive entry goes, or null to skip it. Refuses paths that escape dest. */
     static File target(File dest, String name, String stripTop) throws IOException {
         String n = name.replace('\\', '/');
@@ -378,9 +395,47 @@ final class KitInstaller {
 
     // ------------------------------------------------------------------ manifest
 
+    /** Bump when a catalogue recipe changes in a way installed kits should pick up. */
+    static final int RECIPE_VERSION = 2;
+
+    /**
+     * Brings kits installed by an older build up to the current recipe without
+     * downloading again: runs the copy and edit steps that are missing, then
+     * rewrites the manifest (which also resets the list of kits shown).
+     * Returns the names of kits that were updated.
+     */
+    static java.util.List<String> upgradeInstalled(File kitsDir) {
+        java.util.List<String> done = new java.util.ArrayList<>();
+        for (KitCatalog.Kit kit : KitCatalog.KITS) {
+            File dir = installDir(kitsDir, kit);
+            Properties m = readManifest(dir);
+            if (m == null || Integer.toString(RECIPE_VERSION).equals(m.getProperty("recipe"))) continue;
+            try {
+                for (String[] c : kit.copies) {
+                    File from = target(dir, c[0], null), to = target(dir, c[1], null);
+                    if (from != null && to != null && from.isFile() && !to.isFile()) {
+                        java.nio.file.Files.copy(from.toPath(), to.toPath());
+                    }
+                }
+                for (String[] e : kit.edits) {
+                    File f = target(dir, e[0], null);
+                    String text = f != null && f.isFile()
+                            ? new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.ISO_8859_1) : "";
+                    if (!text.contains(e[2])) applyEdit(dir, e[0], e[1], e[2]);
+                }
+                writeManifest(kit, dir);
+                done.add(kit.name);
+            } catch (IOException ignored) {
+                // Leave it as it was; it still plays with its old note layout.
+            }
+        }
+        return done;
+    }
+
     static void writeManifest(KitCatalog.Kit kit, File dir) throws IOException {
         Properties p = new Properties();
         p.setProperty("id", kit.id);
+        p.setProperty("recipe", Integer.toString(RECIPE_VERSION));
         p.setProperty("name", kit.name);
         p.setProperty("licence", kit.licence);
         p.setProperty("author", kit.author);
@@ -438,6 +493,26 @@ final class KitInstaller {
         } catch (NumberFormatException e) {
             return 0;
         }
+    }
+
+    /**
+     * The kit-note translation for an .sfz: index = the app's internal pad note
+     * (what every MIDI preset produces), value = the note to play in this kit.
+     * Identity for imported kits and for store kits that already match.
+     */
+    static int[] noteMapFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
+                if (kit != null) return kit.noteMap();
+                break;
+            }
+        }
+        int[] id = new int[128];
+        for (int i = 0; i < 128; i++) id[i] = i;
+        return id;
     }
 
     /** Reads a manifest; null when the folder isn't a store kit. */

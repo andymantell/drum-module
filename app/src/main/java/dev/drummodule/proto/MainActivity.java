@@ -69,6 +69,12 @@ public class MainActivity extends Activity {
     private long lastHitCount = -1;
     private int lastPadNote = -1;
     private final int[] noteMap = new int[128];
+    /**
+     * The loaded kit's translation from the app's pad notes to its own notes
+     * (store kits whose layout differs, e.g. AVL tom 1 = 45). Applied after the
+     * module preset, so it works whichever module is plugged in.
+     */
+    private int[] kitNoteMap = KitInstaller.noteMapFor(null);
     // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
     private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
     // CC maps: incoming CC -> {target CC, invert 0/1}.
@@ -492,6 +498,8 @@ public class MainActivity extends Activity {
                 if (err == null) {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_KIT, sfz.getAbsolutePath()).apply();
                     loadedKitPath = sfz.getAbsolutePath();
+                    kitNoteMap = KitInstaller.noteMapFor(sfz);
+                    pushMappingsToEngine();
                     fxTab.onKitLoaded(loadedKitPath);
                     status("Loaded " + sfz.getName());
                 } else {
@@ -822,7 +830,7 @@ public class MainActivity extends Activity {
         LinearLayout col = pageColumn();
         stage = new PadStageView(this);
         stage.setListener(p -> {
-            NativeEngine.testHit(p.kitNotes[0], 100);
+            NativeEngine.testHit(kitNote(p.kitNotes[0]), 100);
             showLastHit(p.name + " · tapped · kit note " + p.kitNotes[0], 100);
         });
         col.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -922,6 +930,7 @@ public class MainActivity extends Activity {
             @Override public void status(String message) { MainActivity.this.status(message); }
         });
         kitsPages[KITS_STORE] = kitStore.view();
+        kitStore.upgradeInstalled();
 
         LinearLayout imp = Skin.column(this, 8);
         imp.addView(Skin.navRow(this, "Import from phone storage",
@@ -1213,7 +1222,7 @@ public class MainActivity extends Activity {
         map.addView(kitNoteSpinner);
         LinearLayout mapRow = Skin.row(this, 8);
         mapRow.addView(Skin.primary(button("Map", v -> mapLastHit())));
-        mapRow.addView(button("Preview", v -> NativeEngine.testHit(kitNoteSpinner.getSelectedItemPosition(), 100)));
+        mapRow.addView(button("Preview", v -> NativeEngine.testHit(kitNote(kitNoteSpinner.getSelectedItemPosition()), 100)));
         mapRow.addView(Skin.outline(button("Clear all", v -> clearMappings())));
         map.addView(mapRow);
         mappingsView = Skin.readout(this);
@@ -1307,8 +1316,8 @@ public class MainActivity extends Activity {
         }
         int kitNote = kitNoteSpinner.getSelectedItemPosition();
         noteMap[lastPadNote] = kitNote;
-        NativeEngine.setNoteMap(lastPadNote, kitNote);
         if (hhSplits.remove(lastPadNote) != null) NativeEngine.setHiHatSplit(lastPadNote, -1, -1);
+        NativeEngine.setNoteMap(lastPadNote, kitNoteMap[kitNote]);
         saveMappings();
         lastHitView.setText("Last pad hit: note " + lastPadNote + " plays " + GmDrums.label(kitNote));
         status("Pad note " + lastPadNote + " now plays " + GmDrums.label(kitNote));
@@ -1323,12 +1332,20 @@ public class MainActivity extends Activity {
         saveMappings();
     }
 
+    /** The loaded kit's note for one of the app's pad notes. */
+    private int kitNote(int appNote) {
+        return appNote >= 0 && appNote < 128 ? kitNoteMap[appNote] : appNote;
+    }
+
     private void pushMappingsToEngine() {
         NativeEngine.resetNoteMap();
         NativeEngine.resetCcMap();
-        for (int i = 0; i < 128; i++) if (noteMap[i] != i) NativeEngine.setNoteMap(i, noteMap[i]);
+        for (int i = 0; i < 128; i++) {
+            int kit = kitNote(noteMap[i]);
+            if (kit != i) NativeEngine.setNoteMap(i, kit);
+        }
         for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet())
-            NativeEngine.setHiHatSplit(e.getKey(), e.getValue()[0], e.getValue()[1]);
+            NativeEngine.setHiHatSplit(e.getKey(), kitNote(e.getValue()[0]), kitNote(e.getValue()[1]));
         for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
             NativeEngine.setCcMap(e.getKey(), e.getValue()[0], e.getValue()[1] != 0);
     }

@@ -15,6 +15,7 @@ import android.widget.TextView;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -48,6 +49,21 @@ final class KitStorePanel {
     KitStorePanel(Context ctx, Host host) {
         this.ctx = ctx;
         this.host = host;
+    }
+
+    /** Applies recipe updates to kits installed by an older build (no download). */
+    void upgradeInstalled() {
+        File dir = host.kitsDir();
+        if (dir == null) return;
+        worker.execute(() -> {
+            List<String> updated = KitInstaller.upgradeInstalled(dir);
+            if (updated.isEmpty()) return;
+            ui.post(() -> {
+                host.status("Updated note layout of installed kits: " + String.join(", ", updated));
+                refresh();
+                host.kitsChanged();
+            });
+        });
     }
 
     View view() {
