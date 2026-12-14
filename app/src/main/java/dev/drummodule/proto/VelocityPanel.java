@@ -25,6 +25,11 @@ final class VelocityPanel {
         /** The kit note a module note plays with the current pad mapping. */
         int kitNoteFor(int padNote);
 
+        /** The key the loaded SFZ file plays for a module note (where its velocity layers are). */
+        default int sfzKeyFor(int padNote) {
+            return kitNoteFor(padNote);
+        }
+
         void status(String message);
     }
 
@@ -248,7 +253,7 @@ final class VelocityPanel {
 
     private VelocityCheck.Ideal idealFor(int padNote) {
         if (padNote < 0) return VelocityCheck.idealFor(null);
-        return VelocityCheck.idealFor(NativeEngine.kitVelocityLayers(host.kitNoteFor(padNote)));
+        return VelocityCheck.idealFor(NativeEngine.kitVelocityLayers(host.sfzKeyFor(padNote)));
     }
 
     private static int[] toArray(List<Integer> l) {
