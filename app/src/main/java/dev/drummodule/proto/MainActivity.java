@@ -81,6 +81,9 @@ public class MainActivity extends Activity {
      * module preset, so it works whichever module is plugged in.
      */
     private int[] kitNoteMap = KitInstaller.noteMapFor(null);
+    /** The loaded kit's own note map, before the player's swaps (long-press a pad on Play). */
+    private int[] kitDefaultNoteMap = KitInstaller.noteMapFor(null);
+    private java.util.TreeMap<Integer, Integer> kitSwaps = new java.util.TreeMap<>();
     // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
     private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
     // CC maps: incoming CC -> {target CC, invert 0/1}.
@@ -557,7 +560,9 @@ public class MainActivity extends Activity {
                 if (err == null) {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_KIT, sfz.getAbsolutePath()).apply();
                     loadedKitPath = sfz.getAbsolutePath();
-                    kitNoteMap = KitInstaller.noteMapFor(sfz);
+                    kitDefaultNoteMap = KitInstaller.noteMapFor(sfz);
+                    kitSwaps = KitSwaps.load(getSharedPreferences(PREFS, MODE_PRIVATE), loadedKitPath);
+                    kitNoteMap = KitSwaps.apply(kitDefaultNoteMap, kitSwaps);
                     pushMappingsToEngine();
                     fxTab.onKitLoaded(loadedKitPath);
                     NativeEngine.setKitNoteChannels(MixerSettings.noteChannels(kitNoteMap));
@@ -1081,6 +1086,10 @@ public class MainActivity extends Activity {
         // A loaded kit whose regions all span every key tells us nothing: show all pads.
         kitKeys = any || loadedKitPath == null ? keys : null;
         stage.setKitKeys(kitKeys, kitNoteMap);
+        java.util.Set<String> swapped = new java.util.HashSet<>();
+        if (loadedKitPath != null)
+            for (PadStageView.Pad p : PadStageView.PADS) if (KitSwaps.padSwapped(kitSwaps, p.id)) swapped.add(p.id);
+        stage.setSwapped(swapped);
         if (loopsTab != null) loopsTab.onKit(kitKeys, kitNoteMap);
         if (mixTab != null) mixTab.refreshAvailability();
     }
@@ -1146,6 +1155,7 @@ public class MainActivity extends Activity {
             NativeEngine.testHit(kitNote(note), 100);
             showLastHit(p.name + " \u00B7 tapped \u00B7 kit note " + kitNote(note), 100);
         });
+        stage.setLongPressListener(this::showSwapSheet);
         FrameLayout stageFrame = new FrameLayout(this);
         stageFrame.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -1372,6 +1382,7 @@ public class MainActivity extends Activity {
     private void removeKits(List<File> going, Runnable delete, String what) {
         boolean unloads = loadedKitPath != null && going.contains(new File(loadedKitPath));
         status("Removing " + what + "...");
+        for (File k : going) KitSwaps.forget(getSharedPreferences(PREFS, MODE_PRIVATE), k.getAbsolutePath());
         if (unloads) {
             loadedKitPath = null;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_KIT).apply();
@@ -1783,6 +1794,49 @@ public class MainActivity extends Activity {
         pushMappingsToEngine();
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_PRESET).apply();
         saveMappings();
+    }
+
+    // ------------------------------------------------------------------ pad sound swaps
+
+    /** Long-press on a Play pad: pick which of the loaded kit's sounds it plays. */
+    private void showSwapSheet(PadStageView.Pad pad) {
+        if (loadedKitPath == null || loadingKitPath != null) {
+            android.widget.Toast.makeText(this, loadingKitPath != null ? "Wait for the kit to load"
+                    : "Load a kit first", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        android.app.Dialog d = SwapSheet.show(this, new SwapSheet.Host() {
+            @Override
+            public int[] kitDefaults() {
+                return kitDefaultNoteMap;
+            }
+
+            @Override
+            public java.util.TreeMap<Integer, Integer> kitSwaps() {
+                return kitSwaps;
+            }
+
+            @Override
+            public void swapsChanged() {
+                applyKitSwaps();
+            }
+
+            @Override
+            public String kitName() {
+                return KitImporter.displayName(new File(loadedKitPath));
+            }
+        }, pad);
+        if (d == null) android.widget.Toast.makeText(this, "This kit has no separate sounds to swap",
+                android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    /** Saves the swaps and re-applies the kit's note map everywhere it is used. */
+    private void applyKitSwaps() {
+        KitSwaps.save(getSharedPreferences(PREFS, MODE_PRIVATE), loadedKitPath, kitSwaps);
+        kitNoteMap = KitSwaps.apply(kitDefaultNoteMap, kitSwaps);
+        pushMappingsToEngine();
+        NativeEngine.setKitNoteChannels(MixerSettings.noteChannels(kitNoteMap));
+        refreshPadAvailability();
     }
 
     /** The loaded kit's note for one of the app's pad notes. */

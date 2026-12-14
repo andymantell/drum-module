@@ -60,3 +60,9 @@ int applyRegionSettings(KitRegions& regions, const uint8_t channelOfNote[128], c
 // so they are skipped too. Returns the number of keys marked. Call with the
 // synth locked.
 int playableKeys(sfz::Sfizz& synth, bool keys[128]);
+
+// For each key playableKeys() marks, the sample file of the loudest region on
+// it (highest hivel; the first such region wins), as the .sfz wrote it. Empty
+// for keys with no sample. Lets the app name a kit's sounds when the player
+// swaps which one a pad plays. Call with the synth locked.
+void keySamples(sfz::Sfizz& synth, std::string out[128]);

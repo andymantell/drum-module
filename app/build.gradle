@@ -13,7 +13,8 @@ android {
         minSdk 29
         targetSdk 36
         versionCode 55
-        versionName '1.8.2-kit-copy'
+        versionCode 57
+        versionName '1.8.4'
 
         ndk {
             // The Oppo Find X9 Pro (and nearly every current phone) is arm64.

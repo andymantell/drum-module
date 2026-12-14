@@ -67,6 +67,12 @@ final class MixerSettings {
                 if (k >= 0 && k < 128) t[k] = (byte) ch;
             }
         }
+        // The pads' real slots win over their spare General MIDI notes (a crash
+        // swapped onto a kit note that another pad lists as a spare is still that crash).
+        for (KitSwaps.Slot s : KitSwaps.SLOTS) {
+            int k = kitNoteMap != null && s.appNote < kitNoteMap.length ? kitNoteMap[s.appNote] : s.appNote;
+            if (k >= 0 && k < 128) t[k] = (byte) channelForPad(s.padId);
+        }
         return t;
     }
 

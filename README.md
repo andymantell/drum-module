@@ -48,6 +48,7 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | MIDI input | From a USB MIDI device, or read by the USB driver from the audio interface's own MIDI port (default when the interface is in use) | See the hardware table |
 | Module presets and pad mapping | Built-in note maps for Roland, Alesis, Yamaha, Simmons, EFNOTE, Millenium and ATV modules ([sources](docs/midi-presets.md)), a "Learn my module" wizard, and hit-a-pad-then-pick-a-sound mapping | Tests. The ATV xD3 preset is unconfirmed because ATV publishes no MIDI map. |
 | Kit store | Kits > Store downloads and installs free kits, with per-kit note maps so they play correctly from an e-kit ([details](docs/kit-store.md)). Kits > Paid links to paid kits that ship with SFZ files. You can also import any SFZ kit folder. | Tests (install and load checked on a computer) |
+| Swap a pad's sound | Long-press a pad on Play to pick which of the loaded kit's sounds it plays (another of SM Drums' four crashes, a different snare, the other ride). Tap a sound to hear it; if another pad had it, the two swap. Snare, hi-hat, floor tom and ride let you pick each articulation (head, rim, cross-stick; closed, open; bow, bell). Saved per kit, and used by the MIDI pads, loops and mixer. | Tests (screenshot renders with SM Drums' real sample names) |
 | Velocity check | Setup > Velocity: hit soft to hard, see how your module's velocities fit the kit's layers, and scale them | Tests |
 | Hi-hat pedal | Setup > Hi-hat pedal: live pedal graphic, calibration, closed point, curve, optional app-made foot splash ([details](docs/hihat-pedal.md)) | Tests |
 | Cymbal choke | Grabbing a cymbal (poly aftertouch) stops it ringing ([details](docs/cymbal-choke.md)) | Tests |
@@ -75,7 +76,7 @@ Being exact matters here, because this is tested on one setup by one person.
 
 **Not yet on real hardware:** MIDI read by the direct USB driver, auto-start on
 plug-in, multi-channel outputs, the kit store downloads on a phone, velocity check,
-hi-hat pedal, cymbal choke, mixer, effects, metronome, drum loops, file play-along,
+hi-hat pedal, cymbal choke, pad sound swaps, mixer, effects, metronome, drum loops, file play-along,
 recording, any other interface, module or phone, any tablet (the tablet layout), the
 reverb and compressor CPU cost on a phone, and the real end-to-end latency.
 
