@@ -68,7 +68,7 @@ final class KitStorePanel {
 
     View view() {
         root = Skin.column(ctx, 10);
-        root.addView(Skin.hint(ctx, "Free kits, one-tap install. Big kits are hundreds of MB: use Wi-Fi."));
+        root.addView(Skin.hint(ctx, "Free SFZ kits. Use Wi-Fi for the big ones."));
         for (KitCatalog.Kit k : KitCatalog.KITS) {
             Card c = new Card(k);
             cards.put(k.id, c);
