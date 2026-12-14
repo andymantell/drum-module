@@ -134,7 +134,46 @@ final class KitInstaller {
 
     // ------------------------------------------------------------------ download
 
+    /**
+     * Pauses between automatic retries of a dropped download. A phone that
+     * loses signal, changes network, or comes back from the background often
+     * leaves the connection dead; the download resumes from the .part file on
+     * its own instead of stalling or asking for a tap. Tests shorten these.
+     */
+    static long[] retryDelaysMs = { 2000, 5000, 10000, 20000, 30000 };
+
+    /** A network failure worth retrying (as opposed to HTTP 404 or a bad file). */
+    static final class RetryableException extends IOException {
+        RetryableException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     private void download(KitCatalog.Kit kit, File part, Listener l) throws IOException {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                downloadOnce(kit, part, l);
+                return;
+            } catch (RetryableException e) {
+                // On-the-fly snapshot zips restart from zero, so retrying them
+                // repeatedly would waste data; leave that to the user.
+                if (kit.downloadBytes == 0 || attempt >= retryDelaysMs.length) throw e;
+                long until = System.currentTimeMillis() + retryDelaysMs[attempt];
+                while (System.currentTimeMillis() < until) {
+                    if (cancelled.get()) throw new CancelledException();
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new CancelledException();
+                    }
+                }
+            }
+        }
+    }
+
+    private void downloadOnce(KitCatalog.Kit kit, File part, Listener l) throws IOException {
+        if (cancelled.get()) throw new CancelledException();
         long have = part.isFile() ? part.length() : 0;
         if (kit.downloadBytes > 0 && have == kit.downloadBytes) return; // finished earlier
         if (kit.downloadBytes > 0 && have > kit.downloadBytes) {
@@ -149,9 +188,17 @@ final class KitInstaller {
             have = 0;
         }
 
-        HttpURLConnection c = open(kit.url, have);
+        HttpURLConnection c;
+        int code;
         try {
-            int code = c.getResponseCode();
+            c = open(kit.url, have);
+            code = c.getResponseCode();
+        } catch (IOException e) {
+            if (cancelled.get()) throw new CancelledException();
+            throw new RetryableException("Couldn't reach " + hostOf(kit.url) + " (" + e.getMessage()
+                    + "). Tap again to resume.", e);
+        }
+        try {
             boolean append;
             if (code == HttpURLConnection.HTTP_PARTIAL && have > 0) {
                 append = true;
@@ -160,6 +207,8 @@ final class KitInstaller {
                 have = 0;
             } else if (code == 416 && kit.downloadBytes > 0 && have == kit.downloadBytes) {
                 return;
+            } else if (code >= 500 || code == 429) { // server busy: worth another go
+                throw new RetryableException("Download failed: HTTP " + code + " from " + c.getURL().getHost(), null);
             } else {
                 throw new IOException("Download failed: HTTP " + code + " from " + c.getURL().getHost());
             }
@@ -184,16 +233,25 @@ final class KitInstaller {
             } catch (CancelledException e) {
                 throw e;
             } catch (IOException e) {
-                throw new IOException("Download interrupted at " + (done >> 20) + " MB ("
+                if (cancelled.get()) throw new CancelledException();
+                throw new RetryableException("Download interrupted at " + (done >> 20) + " MB ("
                         + e.getMessage() + "). Tap again to resume.", e);
             }
             l.onProgress(Stage.DOWNLOADING, done, total);
             if (kit.downloadBytes > 0 && done != kit.downloadBytes) {
-                throw new IOException("Download stopped early (" + (done >> 20) + " of "
-                        + (kit.downloadBytes >> 20) + " MB). Tap again to resume.");
+                throw new RetryableException("Download stopped early (" + (done >> 20) + " of "
+                        + (kit.downloadBytes >> 20) + " MB). Tap again to resume.", null);
             }
         } finally {
             c.disconnect();
+        }
+    }
+
+    private static String hostOf(String url) {
+        try {
+            return new URL(url).getHost();
+        } catch (IOException e) {
+            return url;
         }
     }
 
@@ -205,7 +263,9 @@ final class KitInstaller {
             HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(20000);
-            c.setReadTimeout(60000);
+            // A dead connection (common after the app was in the background or
+            // the phone changed network) is noticed within 30 s and retried.
+            c.setReadTimeout(30000);
             c.setRequestProperty("User-Agent", "DrumModule-KitStore/1");
             c.setRequestProperty("Accept-Encoding", "identity");
             if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");

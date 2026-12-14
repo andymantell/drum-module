@@ -23,7 +23,8 @@ import java.util.concurrent.Executors;
 
 /**
  * Kits > Store: the catalogue in KitCatalog, with a download & install button
- * per kit, live progress, and the installed state. One install runs at a time.
+ * per kit, live progress, and the installed state. Downloads run side by side
+ * and carry on in the background (KitDownloads); the cards just show them.
  */
 final class KitStorePanel {
     interface Host {
@@ -41,14 +42,41 @@ final class KitStorePanel {
     private final Map<String, Card> cards = new HashMap<>();
     private LinearLayout root;
 
-    private KitCatalog.Kit busyKit;
-    private KitInstaller busyInstaller;
-    private String error; // last error, shown on the card of errorKit
+    private String error; // last error before a download started, shown on the card of errorKit
     private String errorKit;
+    private final Map<String, KitDownloads.State> reported = new HashMap<>();
+    private final KitDownloads.Listener listener = this::onDownload;
 
     KitStorePanel(Context ctx, Host host) {
         this.ctx = ctx;
         this.host = host;
+        KitDownloads.addListener(listener);
+    }
+
+    private void onDownload(KitDownloads.Task t) {
+        if (t.shelf != KitDownloads.Shelf.KITS) return;
+        Card card = cards.get(t.kit.id);
+        if (card == null) return;
+        File dir = host.kitsDir();
+        if (dir == null || !t.dir.equals(dir)) return;
+        if (t.active()) {
+            // Progress ticks only move the meter; rebuilding the buttons each
+            // time would swallow a tap on Cancel.
+            if (reported.put(t.kit.id, t.state) == t.state && card.shownBusy) card.progress(t);
+            else card.render();
+            return;
+        }
+        // Report how it ended once (not again on every later refresh).
+        if (reported.put(t.kit.id, t.state) == t.state) return;
+        if (t.state == KitDownloads.State.FAILED) {
+            host.status("Install of " + t.kit.name + " failed: " + t.error);
+        } else if (t.state == KitDownloads.State.CANCELLED) {
+            host.status("Stopped " + t.kit.name + ". Tap Download again to resume.");
+        } else if (t.state == KitDownloads.State.DONE) {
+            host.status("Installed " + t.kit.name + " (Kits > Installed)");
+        }
+        refresh();
+        host.kitsChanged();
     }
 
     /** Applies recipe updates to kits installed by an older build (no download). */
@@ -89,21 +117,22 @@ final class KitStorePanel {
         for (Card c : cards.values()) c.render();
     }
 
+    /** The screen is going away. Downloads keep running (and finish in the background). */
     void shutdown() {
-        if (busyInstaller != null) busyInstaller.cancel();
+        KitDownloads.removeListener(listener);
         worker.shutdown();
     }
 
     // ------------------------------------------------------------------ actions
 
     private void startInstall(KitCatalog.Kit k) {
-        if (busyKit != null) return;
         File dir = host.kitsDir();
         if (dir == null) {
             host.status("Kit storage isn't available.");
             return;
         }
-        long spare = KitInstaller.spareBytes(dir, k);
+        if (KitDownloads.isActive(dir, k)) return;
+        long spare = KitInstaller.spareBytes(dir, k) - KitDownloads.reservedBytes(dir, k);
         if (spare < 0) {
             showError(k, "Not enough space: needs about " + mb(k.downloadBytes + k.installBytes)
                     + " to install, " + mb(dir.getUsableSpace()) + " free.");
@@ -124,46 +153,17 @@ final class KitStorePanel {
     }
 
     private void run(KitCatalog.Kit k, File dir) {
-        busyKit = k;
         error = null;
         errorKit = null;
-        KitInstaller inst = new KitInstaller(dir);
-        busyInstaller = inst;
-        Card card = cards.get(k.id);
-        card.render();
-        card.progress(KitInstaller.Stage.DOWNLOADING, KitInstaller.partFile(dir, k).length(), k.downloadBytes);
-        worker.execute(() -> {
-            String err = null;
-            boolean cancelled = false;
-            try {
-                inst.install(k, (stage, done, total) -> ui.post(() -> card.progress(stage, done, total)));
-            } catch (KitInstaller.CancelledException e) {
-                cancelled = true;
-            } catch (Exception e) {
-                err = e.getMessage() != null ? e.getMessage() : e.toString();
-            }
-            final String fErr = err;
-            final boolean fCancelled = cancelled;
-            ui.post(() -> {
-                busyKit = null;
-                busyInstaller = null;
-                if (fErr != null) {
-                    error = fErr;
-                    errorKit = k.id;
-                    host.status("Install of " + k.name + " failed: " + fErr);
-                } else if (fCancelled) {
-                    host.status("Stopped " + k.name + ". Tap Download again to resume.");
-                } else {
-                    host.status("Installed " + k.name + " (Kits > Installed)");
-                }
-                refresh();
-                host.kitsChanged();
-            });
-        });
+        KitDownloads.clear(dir, k);
+        reported.remove(k.id);
+        KitDownloads.start(ctx, k, dir, KitDownloads.Shelf.KITS);
+        cards.get(k.id).render();
     }
 
-    private void cancel() {
-        if (busyInstaller != null) busyInstaller.cancel();
+    private void cancel(KitCatalog.Kit k) {
+        KitDownloads.Task t = KitDownloads.get(host.kitsDir(), k);
+        if (t != null && t.active()) KitDownloads.cancel(ctx, t);
     }
 
     private void remove(KitCatalog.Kit k) {
@@ -237,6 +237,7 @@ final class KitStorePanel {
         final TextView stage;
         final TextView errorText;
         final LinearLayout actions, extra;
+        boolean shownBusy;
 
         Card(KitCatalog.Kit k) {
             kit = k;
@@ -274,19 +275,22 @@ final class KitStorePanel {
         void render() {
             File dir = host.kitsDir();
             boolean installed = dir != null && KitInstaller.isInstalled(dir, kit);
-            boolean busy = busyKit == kit;
-            boolean otherBusy = busyKit != null && !busy;
+            KitDownloads.Task task = KitDownloads.get(dir, kit);
+            boolean busy = task != null && task.active();
             long partial = dir == null ? 0 : KitInstaller.partFile(dir, kit).length();
 
+            shownBusy = busy;
             progressRow.setVisibility(busy ? View.VISIBLE : View.GONE);
-            boolean showErr = kit.id.equals(errorKit) && error != null;
-            errorText.setVisibility(showErr ? View.VISIBLE : View.GONE);
-            if (showErr) errorText.setText(error);
+            if (busy) progress(task);
+            String err = kit.id.equals(errorKit) ? error : null;
+            if (err == null && task != null && task.state == KitDownloads.State.FAILED && !installed) err = task.error;
+            errorText.setVisibility(err != null ? View.VISIBLE : View.GONE);
+            if (err != null) errorText.setText(err);
 
             actions.removeAllViews();
             extra.removeAllViews();
             if (busy) {
-                actions.addView(Skin.outline(button("Cancel", v -> cancel())), wrap());
+                actions.addView(Skin.outline(button("Cancel", v -> cancel(kit))), wrap());
             } else if (installed) {
                 String loaded = host.loadedKitPath();
                 boolean isLoaded = loaded != null && dir != null
@@ -298,16 +302,12 @@ final class KitStorePanel {
                     extra.addView(Skin.secondary(button("Bring back " + hidden + " removed kit" + (hidden > 1 ? "s" : ""),
                             v -> restore(kit))), wrap());
                 }
-                Button rm = Skin.secondary(button("Remove", v -> remove(kit)));
-                rm.setEnabled(!otherBusy);
-                actions.addView(rm, wrap());
+                actions.addView(Skin.secondary(button("Remove", v -> remove(kit))), wrap());
             } else {
                 String label = partial > 0 && kit.downloadBytes > 0
                         ? "Resume · " + mb(partial) + " of " + mb(kit.downloadBytes)
                         : "Download & install";
-                Button dl = Skin.primary(button(label, v -> startInstall(kit)));
-                dl.setEnabled(!otherBusy);
-                actions.addView(dl, wrap());
+                actions.addView(Skin.primary(button(label, v -> startInstall(kit))), wrap());
             }
             TextView src = Skin.text(ctx, "Source ›", 13, Skin.semi, Skin.INK);
             src.setMinHeight(Skin.dp(40));
@@ -318,28 +318,9 @@ final class KitStorePanel {
             extra.setVisibility(extra.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         }
 
-        void progress(KitInstaller.Stage s, long done, long total) {
-            if (busyKit != kit) return;
-            float f = total > 0 ? (float) done / total : 0f;
-            switch (s) {
-                case DOWNLOADING:
-                    stage.setText(total > 0 ? String.format(Locale.ROOT, "Downloading %d%%", Math.round(f * 100))
-                            : "Downloading " + mb(done));
-                    meter.set(total > 0 ? f : 0.05f);
-                    break;
-                case VERIFYING:
-                    stage.setText(String.format(Locale.ROOT, "Checking %d%%", Math.round(f * 100)));
-                    meter.set(f);
-                    break;
-                case UNPACKING:
-                    stage.setText(String.format(Locale.ROOT, "Installing %d%%", Math.round(f * 100)));
-                    meter.set(f);
-                    break;
-                case DONE:
-                    stage.setText("Done");
-                    meter.set(1f);
-                    break;
-            }
+        void progress(KitDownloads.Task t) {
+            stage.setText(t.stageText());
+            meter.set(t.fraction());
         }
     }
 

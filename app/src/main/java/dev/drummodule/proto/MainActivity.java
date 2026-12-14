@@ -293,6 +293,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        // Store downloads carry on while we're away; show where they are now.
+        if (kitStore != null) kitStore.refresh();
         if (!hitTickRunning) {
             hitTickRunning = true;
             ui.post(hitTick);

@@ -12,7 +12,7 @@ pads -> your e-drum module --MIDI--> USB audio interface <--USB-C--> Android pho
 
 It started as a way to replace the sounds of one ATV EXS-5 kit with better,
 multi-sampled ones, and it is still a hobby project tested on that one kit. It is
-not on the Play Store. Version 1.8.0 is the current build on `main`.
+not on the Play Store. Version 1.8.4 is the current build on `main`.
 
 **Status, in one line:** direct USB audio and YouTube play-along have been confirmed
 on one real setup (below). Most other features are built and covered by automated
@@ -27,7 +27,7 @@ it worked or not.
 
 | Kit and module | MIDI connection | Audio interface | Phone | App build | Confirmed working | Not confirmed / didn't work | Date |
 |---|---|---|---|---|---|---|---|
-| ATV EXS-5 with ATV xD3 module | xD3 5-pin MIDI OUT into the interface's MIDI IN | Behringer UMC1820, straight into the phone's USB-C port | Oppo Find X9 Pro, Android 17 | 0.5.1 | Audio out through the app's direct USB driver; YouTube playing in the background and mixed into the drum output (play-along capture) | MIDI read by the direct USB driver (did not work in that test; a fix landed afterwards and has not been retested). Everything added since 0.5.1, including the 1.8.0 build on `main`. | 2026-12-14 |
+| ATV EXS-5 with ATV xD3 module | xD3 5-pin MIDI OUT into the interface's MIDI IN | Behringer UMC1820, straight into the phone's USB-C port | Oppo Find X9 Pro, Android 17 | 0.5.1 | Audio out through the app's direct USB driver; YouTube playing in the background and mixed into the drum output (play-along capture) | MIDI read by the direct USB driver (did not work in that test; a fix landed afterwards and has not been retested). Everything added since 0.5.1, including the 1.8.4 build on `main`. | 2026-12-14 |
 
 Notes on this row:
 
@@ -47,7 +47,7 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | Direct USB audio | Its own USB Audio Class driver (UAC1 and UAC2) talks to the interface directly, bypassing Android's audio stack. Starts when you plug the interface in. Phone speaker/headphones are only a fallback for testing. | HW (playback); auto-start on plug-in not confirmed |
 | MIDI input | From a USB MIDI device, or read by the USB driver from the audio interface's own MIDI port (default when the interface is in use) | See the hardware table |
 | Module presets and pad mapping | Built-in note maps for Roland, Alesis, Yamaha, Simmons, EFNOTE, Millenium and ATV modules ([sources](docs/midi-presets.md)), a "Learn my module" wizard, and hit-a-pad-then-pick-a-sound mapping | Tests. The ATV xD3 preset is unconfirmed because ATV publishes no MIDI map. |
-| Kit store | Kits > Store downloads and installs free kits, with per-kit note maps so they play correctly from an e-kit ([details](docs/kit-store.md)). Kits > Paid links to paid kits that ship with SFZ files. You can also import any SFZ kit folder. | Tests (install and load checked on a computer) |
+| Kit store | Kits > Store downloads and installs free kits, with per-kit note maps so they play correctly from an e-kit ([details](docs/kit-store.md)). Several kits (and reverb spaces) can download at once; downloads keep going with the app in the background, show progress in a notification, and retry a dropped connection by themselves. Kits > Paid links to paid kits that ship with SFZ files. You can also import any SFZ kit folder. | Tests (install and load checked on a computer). Background downloads not yet retested on the Oppo. |
 | Swap a pad's sound | Long-press a pad on Play to pick which of the loaded kit's sounds it plays (another of SM Drums' four crashes, a different snare, the other ride). Tap a sound to hear it; if another pad had it, the two swap. Snare, hi-hat, floor tom and ride let you pick each articulation (head, rim, cross-stick; closed, open; bow, bell). Saved per kit, and used by the MIDI pads, loops and mixer. | Tests (screenshot renders with SM Drums' real sample names) |
 | Velocity check | Setup > Velocity: hit soft to hard, see how your module's velocities fit the kit's layers, and scale them | Tests |
 | Hi-hat pedal | Setup > Hi-hat pedal: live pedal graphic, calibration, closed point, curve, optional app-made foot splash ([details](docs/hihat-pedal.md)) | Tests |
