@@ -1,0 +1,304 @@
+package dev.drummodule.proto;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.BlendMode;
+import android.graphics.BlurMaskFilter;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * The Play screen's drum kit: the rendered pad images laid out as on the
+ * mockup (design space 358 x 332), flashing orange when hit. Tapping a pad
+ * reports it to the listener, which plays its kit note.
+ */
+final class PadStageView extends View {
+    static final float DESIGN_W = 358f, DESIGN_H = 332f;
+
+    /** One pad on the stage. kitNotes[0] is what a tap plays. */
+    static final class Pad {
+        final String id, name, shortName;
+        final float x, y, size;
+        final int[] kitNotes;
+        final int image;
+        final boolean cymbal, pedal;
+        Bitmap bitmap, shadow;
+        long hitAt = -1;
+
+        Pad(String id, String name, String shortName, float x, float y, float size, int image, boolean cymbal,
+                int... kitNotes) {
+            this.id = id;
+            this.name = name;
+            this.shortName = shortName;
+            this.x = x;
+            this.y = y;
+            this.size = size;
+            this.image = image;
+            this.cymbal = cymbal;
+            this.pedal = id.equals("pedal");
+            this.kitNotes = kitNotes;
+        }
+
+        String notesLabel() {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Math.min(2, kitNotes.length); i++) {
+                if (i > 0) sb.append(" / ");
+                sb.append(kitNotes[i]);
+            }
+            return sb.toString();
+        }
+    }
+
+    // Drawing order = mockup order (later pads sit on top). Positions and sizes
+    // are the mockup's, in its 358 x 332 design space. Kit notes are General
+    // MIDI drum notes; the first one is played when the pad is tapped.
+    static final Pad[] PADS = {
+            new Pad("crash", "Crash 1", "CRASH", 35, 11, 90, R.drawable.pad_crash, true, 49, 55),
+            new Pad("hh", "Hi-hat", "HH", 3, 110, 85, R.drawable.pad_hihat, true, 42, 46),
+            new Pad("tom1", "Tom 1", "TOM 1", 120, 73, 72, R.drawable.pad_tom, false, 48, 50),
+            new Pad("tom2", "Tom 2", "TOM 2", 190, 73, 72, R.drawable.pad_tom, false, 45, 47),
+            new Pad("crash2", "Crash 2", "CRASH 2", 245, 6, 87, R.drawable.pad_crash, true, 57, 52),
+            new Pad("ride", "Ride", "RIDE", 263, 112, 94, R.drawable.pad_ride, true, 51, 53, 59),
+            new Pad("snare", "Snare", "SNARE", 63, 197, 92, R.drawable.pad_snare, false, 38, 40, 37, 39),
+            new Pad("floor", "Floor tom", "FLOOR", 241, 218, 94, R.drawable.pad_floor, false, 43, 41),
+            new Pad("kick", "Kick", "KICK", 145, 230, 96, R.drawable.pad_kick, false, 36, 35),
+            new Pad("pedal", "Hi-hat pedal", "HH PED", 0, 248, 82, R.drawable.pad_pedal, true, 44),
+    };
+
+    private static final Map<Integer, Pad> BY_KIT_NOTE = new HashMap<>();
+    static {
+        for (Pad p : PADS) for (int n : p.kitNotes) BY_KIT_NOTE.put(n, p);
+    }
+
+    /** The pad that shows a kit (General MIDI) note, or null if none does. */
+    static Pad padForKitNote(int kitNote) {
+        return BY_KIT_NOTE.get(kitNote);
+    }
+
+    interface Listener {
+        void onPadTapped(Pad pad);
+    }
+
+    private static final long GLOW_HOLD_MS = 70, GLOW_FADE_MS = 140, PRESS_MS = 90;
+
+    private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint shadowPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint gridPaint = new Paint();
+    private final Paint flashPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint namePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint notePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Rect src = new Rect();
+    private final RectF dst = new RectF();
+    private Listener listener;
+    private float scale = 1f, originX, originY;
+
+    PadStageView(Context c) {
+        super(c);
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inScaled = false;
+        Map<Integer, Bitmap[]> cache = new HashMap<>();
+        for (Pad p : PADS) {
+            Bitmap[] pair = cache.get(p.image);
+            if (pair == null) {
+                Bitmap b = BitmapFactory.decodeResource(getResources(), p.image, o);
+                pair = new Bitmap[] { b, b == null ? null : makeShadow(b) };
+                cache.put(p.image, pair);
+            }
+            p.bitmap = pair[0];
+            p.shadow = pair[1];
+        }
+        gridPaint.setColor(Skin.TRACK);
+        gridPaint.setStrokeWidth(Math.max(1, Skin.dp(1)));
+        flashPaint.setBlendMode(BlendMode.MULTIPLY);
+        ringPaint.setStyle(Paint.Style.STROKE);
+        ringPaint.setColor(0x59D93A12);
+        namePaint.setTypeface(Skin.heavy);
+        namePaint.setColor(Skin.INK);
+        namePaint.setTextAlign(Paint.Align.CENTER);
+        namePaint.setLetterSpacing(0.02f);
+        notePaint.setTypeface(Skin.monoMedium);
+        notePaint.setColor(Skin.INK);
+        notePaint.setTextAlign(Paint.Align.CENTER);
+        setContentDescription("Drum kit. Tap a pad to play it.");
+    }
+
+    void setListener(Listener l) {
+        listener = l;
+    }
+
+    /** A soft drop shadow like the mockup's drop-shadow(0 4px 5px rgba(0,0,0,.3)). */
+    private static Bitmap makeShadow(Bitmap b) {
+        // Rendered at the bitmap's own 400 px scale; the blur is sized so that
+        // after scaling to roughly 90 dp on screen it reads as ~5 px.
+        int pad = 24;
+        Bitmap alpha = b.extractAlpha();
+        Bitmap out = Bitmap.createBitmap(b.getWidth() + pad * 2, b.getHeight() + pad * 2, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0x4D000000);
+        p.setMaskFilter(new BlurMaskFilter(18, BlurMaskFilter.Blur.NORMAL));
+        c.drawBitmap(alpha, pad, pad, p);
+        alpha.recycle();
+        return out;
+    }
+
+    /** Flash the pad that shows this kit note. */
+    void flashKitNote(int kitNote) {
+        Pad p = padForKitNote(kitNote);
+        if (p != null) flash(p);
+    }
+
+    void flash(Pad p) {
+        p.hitAt = SystemClock.uptimeMillis();
+        postInvalidateOnAnimation();
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        int w = MeasureSpec.getSize(widthSpec);
+        int h = Math.round(w * DESIGN_H / DESIGN_W);
+        if (MeasureSpec.getMode(heightSpec) == MeasureSpec.AT_MOST || MeasureSpec.getMode(heightSpec) == MeasureSpec.EXACTLY) {
+            h = Math.min(h, MeasureSpec.getSize(heightSpec));
+        }
+        setMeasuredDimension(w, h);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        scale = Math.min(w / DESIGN_W, h / DESIGN_H);
+        originX = (w - DESIGN_W * scale) / 2f;
+        originY = (h - DESIGN_H * scale) / 2f;
+        namePaint.setTextSize(10 * scale * 1.05f);
+        notePaint.setTextSize(9 * scale * 1.05f);
+        float halo = Math.max(2f, 3 * scale);
+        namePaint.setShadowLayer(halo, 0, 0, Skin.PAPER);
+        notePaint.setShadowLayer(halo, 0, 0, Skin.PAPER);
+        ringPaint.setStrokeWidth(4 * scale);
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        // Faint 13 x 12 grid, as on the mockup's stage.
+        float left = originX, top = originY, right = originX + DESIGN_W * scale, bottom = originY + DESIGN_H * scale;
+        for (int i = 0; i <= 13; i++) {
+            float x = left + i * (DESIGN_W * scale / 13f);
+            c.drawLine(x, top, x, bottom, gridPaint);
+        }
+        for (int i = 0; i <= 12; i++) {
+            float y = top + i * (DESIGN_H * scale / 12f);
+            c.drawLine(left, y, right, y, gridPaint);
+        }
+
+        long now = SystemClock.uptimeMillis();
+        boolean animating = false;
+        for (Pad p : PADS) {
+            long age = p.hitAt < 0 ? Long.MAX_VALUE : now - p.hitAt;
+            float glow = age < GLOW_HOLD_MS ? 1f
+                    : age < GLOW_HOLD_MS + GLOW_FADE_MS ? 1f - (age - GLOW_HOLD_MS) / (float) GLOW_FADE_MS : 0f;
+            float press = age < PRESS_MS ? 0.96f : 1f;
+            if (glow > 0f || press < 1f) animating = true;
+
+            float s = p.size * scale;
+            float cx = originX + (p.x + p.size / 2f) * scale;
+            float cy = originY + (p.y + p.size / 2f) * scale;
+            c.save();
+            c.scale(press, press, cx, cy);
+            if (p.bitmap != null) {
+                // Shadow: 4 design px down.
+                float k = s / p.bitmap.getWidth();
+                int padPx = (p.shadow.getWidth() - p.bitmap.getWidth()) / 2;
+                dst.set(cx - s / 2f - padPx * k, cy - s / 2f - padPx * k + 4 * scale,
+                        cx + s / 2f + padPx * k, cy + s / 2f + padPx * k + 4 * scale);
+                c.drawBitmap(p.shadow, null, dst, shadowPaint);
+                src.set(0, 0, p.bitmap.getWidth(), p.bitmap.getHeight());
+                dst.set(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f);
+                c.drawBitmap(p.bitmap, src, dst, bmpPaint);
+            }
+            if (glow > 0f) drawFlash(c, p, cx, cy, s, glow);
+            float pb = s * (p.pedal ? 0.42f : 0.17f);
+            float noteBase = cy + s / 2f - pb - notePaint.descent();
+            float nameBase = noteBase - notePaint.getTextSize() * 1.05f;
+            c.drawText(p.shortName, cx, nameBase, namePaint);
+            c.drawText(p.notesLabel(), cx, noteBase, notePaint);
+            c.restore();
+        }
+        if (animating) postInvalidateOnAnimation();
+    }
+
+    private void drawFlash(Canvas c, Pad p, float cx, float cy, float s, float glow) {
+        int a = Math.round(glow * 255);
+        if (p.pedal) {
+            // Pedal: rounded rect, inset 2% top/bottom and 27% left/right.
+            float l = cx - s / 2f + s * 0.27f, r = cx + s / 2f - s * 0.27f;
+            float t = cy - s / 2f + s * 0.02f, b = cy + s / 2f - s * 0.02f;
+            float rad = 7 * scale;
+            flashPaint.setShader(new RadialGradient(cx, cy, Math.max(r - l, b - t) / 2f,
+                    0xF2D93A12, 0x80D93A12, Shader.TileMode.CLAMP));
+            flashPaint.setAlpha(a);
+            dst.set(l, t, r, b);
+            c.drawRoundRect(dst, rad, rad, flashPaint);
+            ringPaint.setAlpha(Math.round(0x59 * glow));
+            float o = 3 * scale;
+            float rl = cx - s / 2f + s * 0.23f, rr = cx + s / 2f - s * 0.23f;
+            dst.set(rl, t - o, rr, b + o);
+            c.drawRoundRect(dst, rad, rad, ringPaint);
+            return;
+        }
+        float radius = s / 2f * (p.cymbal ? 1f : 0.84f);
+        flashPaint.setShader(new RadialGradient(cx, cy, radius, 0xF2D93A12, 0x80D93A12, Shader.TileMode.CLAMP));
+        flashPaint.setAlpha(a);
+        c.drawCircle(cx, cy, radius, flashPaint);
+        ringPaint.setAlpha(Math.round(0x59 * glow));
+        c.drawCircle(cx, cy, s / 2f + 5 * scale - ringPaint.getStrokeWidth() / 2f, ringPaint);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+            int i = e.getActionIndex();
+            Pad p = padAt(e.getX(i), e.getY(i));
+            if (p != null) {
+                flash(p);
+                if (listener != null) listener.onPadTapped(p);
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP) performClick();
+        return true;
+    }
+
+    @Override
+    public boolean performClick() {
+        return super.performClick();
+    }
+
+    /** Topmost pad under the point (pads drawn later win). */
+    Pad padAt(float x, float y) {
+        for (int i = PADS.length - 1; i >= 0; i--) {
+            Pad p = PADS[i];
+            float s = p.size * scale;
+            float cx = originX + (p.x + p.size / 2f) * scale;
+            float cy = originY + (p.y + p.size / 2f) * scale;
+            if (p.pedal) {
+                if (Math.abs(x - cx) <= s * 0.25f && Math.abs(y - cy) <= s / 2f) return p;
+            } else {
+                float dx = x - cx, dy = y - cy;
+                if (dx * dx + dy * dy <= (s / 2f) * (s / 2f)) return p;
+            }
+        }
+        return null;
+    }
+}
