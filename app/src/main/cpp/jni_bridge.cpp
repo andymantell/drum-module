@@ -2,6 +2,7 @@
 
 #include <amidi/AMidi.h>
 
+#include <ctime>
 #include <memory>
 #include <string>
 #include <vector>
@@ -190,6 +191,64 @@ JNIEXPORT void JNICALL JNI_FN(resetStats)(JNIEnv*, jclass)
 JNIEXPORT jstring JNICALL JNI_FN(stats)(JNIEnv* env, jclass)
 {
     return env->NewStringUTF(engine().statsText().c_str());
+}
+
+// ---------------------------------------------------------------------------
+// Metronome
+// ---------------------------------------------------------------------------
+
+JNIEXPORT void JNICALL JNI_FN(metronomeSetBpm)(JNIEnv*, jclass, jfloat bpm)
+{
+    engine().metronome().setBpm(bpm);
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeSetTimeSignature)(JNIEnv*, jclass, jint beatsPerBar, jint accentMask)
+{
+    engine().metronome().setTimeSignature(beatsPerBar, uint32_t(accentMask));
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeSetSound)(JNIEnv*, jclass, jint sound)
+{
+    engine().metronome().setSound(sound);
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeSetLevel)(JNIEnv*, jclass, jfloat level)
+{
+    engine().metronome().setLevel(level);
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeStart)(JNIEnv*, jclass)
+{
+    engine().metronome().start();
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeStop)(JNIEnv*, jclass)
+{
+    engine().metronome().stop();
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeCountIn)(JNIEnv*, jclass, jint bars, jboolean keepRunning)
+{
+    engine().metronome().countIn(bars, keepRunning);
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(metronomeTap)(JNIEnv*, jclass)
+{
+    timespec ts {};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return engine().metronome().tap(int64_t(ts.tv_sec) * 1000000000LL + ts.tv_nsec);
+}
+
+// Returns {running 0/1, beat in bar (-1 = none), total clicks, count-in clicks
+// left, count-ins finished, bpm x 100}.
+JNIEXPORT jlongArray JNICALL JNI_FN(metronomeState)(JNIEnv* env, jclass)
+{
+    const Metronome::State st = engine().metronome().state();
+    jlong vals[6] = { st.running ? 1 : 0, st.beat, st.beats, st.countInLeft, st.countInsDone,
+                      jlong(st.bpm * 100.0f + 0.5f) };
+    jlongArray arr = env->NewLongArray(6);
+    env->SetLongArrayRegion(arr, 0, 6, vals);
+    return arr;
 }
 
 } // extern "C"

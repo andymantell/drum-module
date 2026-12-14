@@ -221,6 +221,10 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
         activeVoices_.store(synth_.getNumActiveVoices(), std::memory_order_relaxed);
     }
 
+    // 2a. Metronome, after the drums (so drum-bus FX never touch it) and also
+    //     while a kit is loading. Beats land on their exact frame.
+    metronome_.render(out, numFrames, channels, sampleRate);
+
     // 2b. Latency click: a 2 ms full-scale square burst at the start of the
     //     buffer after a pad hit, so the onset is easy to spot in a recording.
     if (pendingClick_.exchange(false, std::memory_order_relaxed)) {

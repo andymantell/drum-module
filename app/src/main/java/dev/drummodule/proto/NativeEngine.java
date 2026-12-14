@@ -78,4 +78,40 @@ final class NativeEngine {
     static native long[] lastHit();
 
     static native String stats();
+
+    // --- Metronome (sample-accurate click, mixed after the drums; works on both
+    //     Oboe and the direct USB driver). Settings apply from the next buffer. ---
+
+    /** Clicks per minute (one click per beat of the time signature), 20..300. */
+    static native void metronomeSetBpm(float bpm);
+
+    /** beatsPerBar 1..16; accentMask bit i = secondary accent on beat i (0-based). */
+    static native void metronomeSetTimeSignature(int beatsPerBar, int accentMask);
+
+    /** 0 woodblock, 1 beep, 2 cowbell. */
+    static native void metronomeSetSound(int sound);
+
+    /** 0..1. */
+    static native void metronomeSetLevel(float level);
+
+    /** Starts on beat 1 (restarts if already running). */
+    static native void metronomeStart();
+
+    static native void metronomeStop();
+
+    /**
+     * Plays {@code bars} bars from beat 1. When they end, count-ins finished (see
+     * metronomeState) goes up at the frame where the next bar starts; the click then
+     * stops unless keepRunning.
+     */
+    static native void metronomeCountIn(int bars, boolean keepRunning);
+
+    /** Tap tempo: call on each tap. Returns the new BPM, or 0 if more taps are needed. */
+    static native float metronomeTap();
+
+    /**
+     * {running 0/1, beat in bar (-1 none), total clicks, count-in clicks left,
+     * count-ins finished, bpm x 100}.
+     */
+    static native long[] metronomeState();
 }

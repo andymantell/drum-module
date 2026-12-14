@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private String currentOutputLabel = "none";
     private boolean audioStartedOnce;
     private UsbDirectPanel usbPanel;
+    private ClickPanel clickPanel;
 
     private Spinner audioSpinner, burstSpinner, midiSpinner, kitSpinner;
     private EditText noteField;
@@ -178,6 +179,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         ui.removeCallbacks(statsTick);
+        clickPanel.shutdown();
         disconnectMidi();
         usbPanel.shutdown();
         NativeEngine.stopAudio();
@@ -477,6 +479,12 @@ public class MainActivity extends Activity {
         title.setTextSize(22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
+
+        // Temporary metronome controls until the new shell's Click tab lands.
+        ClickSettings clickSettings = new ClickSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        clickSettings.applyAll();
+        clickPanel = new ClickPanel(this, clickSettings);
+        root.addView(clickPanel.view());
 
         root.addView(header("Audio output"));
         audioSpinner = new Spinner(this);
