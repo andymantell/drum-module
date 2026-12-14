@@ -4,6 +4,11 @@
 set -e
 cd "$(dirname "$0")"
 SRC=../../main/cpp
+# DrumFx's impulse-response reverb and the vendored FFT convolver.
+CONV="$SRC/ConvReverb.cpp $SRC/fftconvolver/AudioFFT.cpp $SRC/fftconvolver/FFTConvolver.cpp $SRC/fftconvolver/TwoStageFFTConvolver.cpp $SRC/fftconvolver/Utilities.cpp -fno-sanitize=nonnull-attribute"
+# The built-in reverb (Cloud Seed, vendored).
+CONV="$CONV $SRC/cloudseed/Parameters.cpp $SRC/cloudseed/DSP/Biquad.cpp $SRC/cloudseed/DSP/RandomBuffer.cpp"
+# (FFTConvolver calls memset(nullptr, 0, 0) on empty buffers: harmless, but UBSan reports it.)
 OUT="${TMPDIR:-/tmp}"
 ${CXX:-c++} -std=c++17 -Wall -Wextra -g -fsanitize=address,undefined -I"$SRC/usb" \
     usb_driver_test.cpp "$SRC/usb/UacDescriptors.cpp" "$SRC/usb/UsbAudioDriver.cpp" -o "$OUT/usb_driver_test" -lpthread
@@ -21,12 +26,17 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -g -fsanitize=address,undefined -I"$SRC" \
 
 # Drum-bus FX (compressor + reverb).
 ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
-    drum_fx_test.cpp "$SRC/DrumFx.cpp" -o "$OUT/drum_fx_test"
+    drum_fx_test.cpp "$SRC/DrumFx.cpp" $CONV -o "$OUT/drum_fx_test" -lpthread
 "$OUT/drum_fx_test"
+
+# Impulse-response reverb (convolution, IR loading, resampling).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    conv_reverb_test.cpp "$SRC/DrumFx.cpp" $CONV -o "$OUT/conv_reverb_test" -lpthread
+"$OUT/conv_reverb_test"
 
 # Kit mixer (per-pad levels and output routing).
 ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
-    kit_mixer_test.cpp "$SRC/KitMixer.cpp" "$SRC/DrumFx.cpp" -o "$OUT/kit_mixer_test"
+    kit_mixer_test.cpp "$SRC/KitMixer.cpp" "$SRC/DrumFx.cpp" $CONV -o "$OUT/kit_mixer_test" -lpthread
 "$OUT/kit_mixer_test"
 
 # Recording takes: recorder, player, export (WAV/FLAC/MIDI). The FLAC checks

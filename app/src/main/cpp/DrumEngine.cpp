@@ -254,7 +254,7 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
             }
             synth_.renderBlock(bufs, size_t(n), KitMixer::kNumChannels);
             float* dst = out + size_t(done) * channels;
-            mixer_.mixPads(pl, pr, n, gbl, gbr, dst, channels);
+            mixer_.mixPads(pl, pr, n, gbl, gbr, dst, channels, sampleRate);
             fx_.process(gl, gr, left_.data(), right_.data(), n, sampleRate);
             mixer_.addMain(left_.data(), right_.data(), n, dst, channels);
             done += n;

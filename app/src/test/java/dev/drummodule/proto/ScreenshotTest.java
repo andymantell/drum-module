@@ -195,15 +195,67 @@ public class ScreenshotTest {
         Field mt = MainActivity.class.getDeclaredField("mixTab");
         mt.setAccessible(true);
         MixTab mix = (MixTab) mt.get(a);
+        Method ec = MixTab.class.getDeclaredMethod("editComp", int.class,
+                Class.forName("dev.drummodule.proto.MixTab$ChannelStrip"));
+        ec.setAccessible(true);
+        Field sf = MixTab.class.getDeclaredField("strips");
+        sf.setAccessible(true);
+        ec.invoke(mix, 2, ((Object[]) sf.get(mix))[2]);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        android.app.Dialog cd = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        shotView(cd.getWindow().getDecorView(), "18b-mix-pad-compressor");
+        cd.dismiss();
         mix.showPage(MixTab.PAGE_FX);
         ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
         shot(a, "20-mix-effects");
+        scroll.scrollTo(0, Skin.dp(420));
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "20b-mix-effects-compressor");
+        scroll.scrollTo(0, 0);
         mix.showPage(MixTab.PAGE_OUTPUTS);
         ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
         shot(a, "21-mix-outputs");
         scroll.scrollTo(0, 100000);
         ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
         shot(a, "22-mix-outputs-end");
+        c.pause().stop().destroy();
+    }
+
+    /** Mix > Effects with the reverb on a real space (impulse response) and the spaces store. */
+    @Test
+    public void renderSpaces() throws Exception {
+        outDir.mkdirs();
+        android.content.Context ctx = androidx_test_context();
+        // Pretend the Chatham pack is installed: manifest plus the chosen .wav.
+        java.io.File irs = ctx.getExternalFilesDir("irs");
+        KitCatalog.Kit pack = IrCatalog.SONIC_PALIMPSEST;
+        java.io.File dir = KitInstaller.installDir(irs, pack);
+        java.io.File wav = new java.io.File(dir, pack.entries.get(0).path);
+        wav.getParentFile().mkdirs();
+        new java.io.FileOutputStream(wav).close();
+        KitInstaller.writeManifest(pack, dir);
+        ctx.getSharedPreferences("drum", 0).edit()
+                .putString("fx:default", "{\"revOn\":true,\"revIr\":true,\"irId\":\"" + pack.id + "/"
+                        + pack.entries.get(0).path + "\",\"mix\":22}")
+                .commit();
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = c.get();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        call(a, "showTab", 2);
+        Field mt = MainActivity.class.getDeclaredField("mixTab");
+        mt.setAccessible(true);
+        MixTab mix = (MixTab) mt.get(a);
+        mix.showPage(MixTab.PAGE_FX);
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
+        Field pages = MainActivity.class.getDeclaredField("tabPages");
+        pages.setAccessible(true);
+        View scroll = ((android.view.ViewGroup) ((View[]) pages.get(a))[2]).getChildAt(1);
+        scroll.scrollTo(0, Skin.dp(330));
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "20b-mix-effects-real-space");
+        scroll.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "20c-mix-effects-spaces-store");
         c.pause().stop().destroy();
     }
 

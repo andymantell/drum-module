@@ -432,6 +432,21 @@ JNIEXPORT void JNICALL JNI_FN(fxSetSend)(JNIEnv*, jclass, jint group, jfloat lev
     engine().fx().setSend(group, level);
 }
 
+JNIEXPORT void JNICALL JNI_FN(fxSetReverbImpulse)(JNIEnv*, jclass, jboolean on)
+{
+    engine().fx().setReverbImpulse(on);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetImpulseFile)(JNIEnv* env, jclass, jstring path)
+{
+    engine().fx().setImpulseFile(toString(env, path));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(fxImpulseStatus)(JNIEnv* env, jclass)
+{
+    return env->NewStringUTF(engine().fx().impulseStatus().c_str());
+}
+
 JNIEXPORT jfloat JNICALL JNI_FN(fxTakeGainReduction)(JNIEnv*, jclass)
 {
     return engine().fx().takeGainReductionDb();
@@ -448,6 +463,37 @@ JNIEXPORT void JNICALL JNI_FN(mixSetChannel)(JNIEnv*, jclass, jint channel, jflo
                                              jboolean mute, jboolean solo)
 {
     engine().mixer().setChannel(channel, gain, pan, mute, solo);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetComp)(JNIEnv*, jclass, jint channel, jboolean on, jfloat thresholdDb,
+                                          jfloat ratio, jfloat attackMs, jfloat releaseMs, jfloat makeupDb)
+{
+    engine().mixer().setChannelComp(channel, on, thresholdDb, ratio, attackMs, releaseMs, makeupDb);
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(mixTakeCompReduction)(JNIEnv*, jclass, jint channel)
+{
+    return engine().mixer().takeChannelGainReduction(channel);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetCompressorExtras)(JNIEnv*, jclass, jfloat mix, jfloat sidechainHz)
+{
+    engine().fx().setCompressorExtras(mix, sidechainHz);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetLimiter)(JNIEnv*, jclass, jboolean on, jfloat ceilingDb)
+{
+    engine().fx().setLimiter(on, ceilingDb);
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(fxTakeLimiterReduction)(JNIEnv*, jclass)
+{
+    return engine().fx().takeLimiterReductionDb();
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(fxBusPeakDb)(JNIEnv*, jclass)
+{
+    return engine().fx().busPeakDb();
 }
 
 JNIEXPORT void JNICALL JNI_FN(mixSetTune)(JNIEnv*, jclass, jint channel, jfloat cents)
@@ -615,18 +661,20 @@ JNIEXPORT jstring JNICALL JNI_FN(takeWriteMidi)(JNIEnv* env, jclass, jstring dir
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(takeRerender)(JNIEnv* env, jclass, jstring dir, jstring outWav, jstring kitPath,
-                                              jbyteArray table, jfloatArray fx)
+                                              jbyteArray table, jfloatArray fx, jstring impulsePath)
 {
     unsigned char t[128];
     env->GetByteArrayRegion(table, 0, 128, reinterpret_cast<jbyte*>(t));
-    float f[15] = {};
-    env->GetFloatArrayRegion(fx, 0, std::min<jsize>(15, env->GetArrayLength(fx)), f);
+    float f[20] = {};
+    f[16] = 1.0f;  // compressor mix, for callers that send fewer values
+    f[19] = -1.0f; // limiter ceiling
+    env->GetFloatArrayRegion(fx, 0, std::min<jsize>(20, env->GetArrayLength(fx)), f);
     uint8_t channels[128];
     engine().kitNoteChannels(channels);
     gJobProgress.store(0.0f);
     gJobCancel.store(false);
     return errOrNull(env, rerenderDrums(toString(env, dir), toString(env, outWav), toString(env, kitPath), t, f,
-                                        &gJobProgress, &gJobCancel, channels));
+                                        toString(env, impulsePath), &gJobProgress, &gJobCancel, channels));
 }
 
 JNIEXPORT jfloat JNICALL JNI_FN(takeJobProgress)(JNIEnv*, jclass)

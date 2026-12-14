@@ -31,6 +31,13 @@ final class MixerSettings {
     final float[] tune = new float[COUNT];   // semitones
     final boolean[] mute = new boolean[COUNT];
     final boolean[] solo = new boolean[COUNT];
+    // Per-pad insert compressor.
+    final boolean[] compOn = new boolean[COUNT];
+    final float[] compThr = new float[COUNT];     // dB
+    final float[] compRatio = new float[COUNT];
+    final float[] compAttack = new float[COUNT];  // ms
+    final float[] compRelease = new float[COUNT]; // ms
+    final float[] compMakeup = new float[COUNT];  // dB
 
     private static final String P_KIT_PREFIX = "mix:", P_DEFAULT = "mix:default";
     private final SharedPreferences prefs;
@@ -70,7 +77,20 @@ final class MixerSettings {
             tune[c] = 0f;
             mute[c] = false;
             solo[c] = false;
+            compDefaults(c);
         }
+    }
+
+    /** Starting compressor settings for a pad: drums fast and firm, cymbals gentle. */
+    void compDefaults(int c) {
+        compOn[c] = false;
+        boolean cymbal = c == HIHAT || c == PEDAL || c == CRASH1 || c == CRASH2 || c == RIDE;
+        boolean tom = c == TOM1 || c == TOM2 || c == FLOOR;
+        compThr[c] = cymbal ? -24f : -20f;
+        compRatio[c] = cymbal ? 2f : tom ? 3f : 4f;
+        compAttack[c] = cymbal ? 20f : c == SNARE ? 5f : 10f;
+        compRelease[c] = cymbal ? 200f : tom ? 150f : c == KICK ? 80f : 100f;
+        compMakeup[c] = cymbal ? 1f : 2f;
     }
 
     /** Switches to a kit's mixer (flat if it has none yet) and applies it. */
@@ -94,6 +114,17 @@ final class MixerSettings {
                 if (t != null && c < t.length()) tune[c] = clamp((float) t.optDouble(c, 0), -TUNE_RANGE, TUNE_RANGE);
                 if (m != null && c < m.length()) mute[c] = m.optBoolean(c, false);
             }
+            JSONArray cp = o.optJSONArray("comp");
+            for (int c = 0; cp != null && c < COUNT && c < cp.length(); c++) {
+                JSONObject k = cp.optJSONObject(c);
+                if (k == null) continue;
+                compOn[c] = k.optBoolean("on", false);
+                compThr[c] = clamp((float) k.optDouble("thr", compThr[c]), -60f, 0f);
+                compRatio[c] = clamp((float) k.optDouble("ratio", compRatio[c]), 1f, 20f);
+                compAttack[c] = clamp((float) k.optDouble("att", compAttack[c]), 0.1f, 100f);
+                compRelease[c] = clamp((float) k.optDouble("rel", compRelease[c]), 10f, 1000f);
+                compMakeup[c] = clamp((float) k.optDouble("makeup", compMakeup[c]), 0f, 18f);
+            }
         } catch (JSONException e) {
             defaults();
         }
@@ -108,7 +139,13 @@ final class MixerSettings {
                 t.put(tune[c]);
                 m.put(mute[c]);
             }
-            JSONObject o = new JSONObject().put("volume", v).put("pan", p).put("tune", t).put("mute", m);
+            JSONArray cp = new JSONArray();
+            for (int c = 0; c < COUNT; c++) {
+                cp.put(new JSONObject().put("on", compOn[c]).put("thr", compThr[c]).put("ratio", compRatio[c])
+                        .put("att", compAttack[c]).put("rel", compRelease[c]).put("makeup", compMakeup[c]));
+            }
+            JSONObject o = new JSONObject().put("volume", v).put("pan", p).put("tune", t).put("mute", m)
+                    .put("comp", cp);
             prefs.edit().putString(kitKey, o.toString()).apply();
         } catch (JSONException ignored) {
             // Only thrown for NaN/infinite numbers, which the sliders can't produce.
@@ -123,14 +160,19 @@ final class MixerSettings {
     }
 
     boolean isFlat(int c) {
-        return volume[c] == 0f && pan[c] == 0 && tune[c] == 0f && !mute[c];
+        return volume[c] == 0f && pan[c] == 0 && tune[c] == 0f && !mute[c] && !compOn[c];
     }
 
     void apply() {
         for (int c = 0; c < COUNT; c++) {
             applyLevel(c);
             applyTune(c);
+            applyComp(c);
         }
+    }
+
+    void applyComp(int c) {
+        NativeEngine.mixSetComp(c, compOn[c], compThr[c], compRatio[c], compAttack[c], compRelease[c], compMakeup[c]);
     }
 
     void applyLevel(int c) {

@@ -509,6 +509,12 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ kits
 
+    private File irsDir() {
+        File dir = getExternalFilesDir("irs");
+        if (dir != null && !dir.isDirectory()) dir.mkdirs();
+        return dir;
+    }
+
     private File kitsDir() {
         File dir = getExternalFilesDir("kits");
         if (dir != null && !dir.isDirectory()) dir.mkdirs();
@@ -633,6 +639,7 @@ public class MainActivity extends Activity {
         songPlayer = new SongPlayer(this, clickTab);
         playAlongTransport = new PlayAlongTransport(this, clickTab, songPlayer);
         // Drum FX + master volume: defaults pushed now, each kit's own settings on load.
+        IrCatalog.dir = irsDir(); // reverb spaces (impulse responses), see IrStorePanel
         FxSettings fxSettings = new FxSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         fxSettings.apply();
         fxTab = new FxTab(this, fxSettings);
@@ -663,6 +670,7 @@ public class MainActivity extends Activity {
                 if (titleView != null) updateTopBar();
             }
         });
+        fxTab.setMixer(mixerSettings, () -> mixTab.refreshStrips());
         // Velocity scaling (Setup > Velocity), pushed before MIDI connects.
         velocitySettings = new VelocitySettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         velocitySettings.apply();
