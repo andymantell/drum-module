@@ -1,4 +1,5 @@
 #include "DrumEngine.h"
+#include "SfzGroupRouting.h"
 
 #include <android/log.h>
 #include <oboe/OboeExtensions.h>
@@ -39,6 +40,8 @@ DrumEngine::DrumEngine()
     : left_(kMaxBlock)
     , right_(kMaxBlock)
 {
+    for (auto& b : groupBufs_)
+        b.assign(kMaxBlock, 0.0f);
     synth_.setSamplesPerBlock(kMaxBlock);
     synth_.setSampleRate(48000.0f);
     synth_.setNumVoices(64);
@@ -198,15 +201,27 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
     }
     directMidiCount_ = 0;
 
-    // 2. Render.
+    // 2. Render. sfizz renders one stereo output per drum group (see
+    //    SfzGroupRouting.h); DrumFx sends each group to the reverb at its
+    //    own level and compresses the sum. Everything mixed in after this
+    //    (metronome, latency click, play-along) never goes through the FX.
     if (!synthReady) {
         std::fill(out, out + size_t(numFrames) * channels, 0.0f);
     } else {
         int done = 0;
         while (done < numFrames) {
             const int n = std::min(kMaxBlock, numFrames - done);
-            float* bufs[2] = { left_.data(), right_.data() };
-            synth_.renderBlock(bufs, size_t(n), 1);
+            float* bufs[2 * DrumFx::kNumGroups];
+            const float* gl[DrumFx::kNumGroups];
+            const float* gr[DrumFx::kNumGroups];
+            for (int g = 0; g < DrumFx::kNumGroups; ++g) {
+                bufs[2 * g] = groupBufs_[size_t(2 * g)].data();
+                bufs[2 * g + 1] = groupBufs_[size_t(2 * g + 1)].data();
+                gl[g] = bufs[2 * g];
+                gr[g] = bufs[2 * g + 1];
+            }
+            synth_.renderBlock(bufs, size_t(n), DrumFx::kNumGroups);
+            fx_.process(gl, gr, left_.data(), right_.data(), n, sampleRate);
             float* dst = out + size_t(done) * channels;
             for (int i = 0; i < n; ++i) {
                 dst[0] = left_[i];
@@ -225,8 +240,33 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
     //     while a kit is loading. Beats land on their exact frame.
     metronome_.render(out, numFrames, channels, sampleRate);
 
-    // 2b. Latency click: a 2 ms full-scale square burst at the start of the
+    // 2b. Other apps' audio (YouTube etc.), when playback capture is on.
+    //     Added after the drums on purpose: the drum FX above never touch the
+    //     play-along audio, which has its own volume (CaptureMixer::setGain).
+    capture_.mixInto(out, numFrames, channels, sampleRate);
+
+    // 2c. Master volume: the whole output (drums, click, play-along), ramped
+    //     across the buffer so slider moves don't click.
+    {
+        const float target = masterGain_.load(std::memory_order_relaxed);
+        const float start = masterNow_;
+        if (start != 1.0f || target != 1.0f) {
+            const float step = (target - start) / float(std::max(1, numFrames));
+            float g = start;
+            float* p = out;
+            for (int i = 0; i < numFrames; ++i) {
+                g += step;
+                for (int c = 0; c < channels; ++c)
+                    p[c] *= g;
+                p += channels;
+            }
+        }
+        masterNow_ = target;
+    }
+
+    // 2d. Latency click: a 2 ms full-scale square burst at the start of the
     //     buffer after a pad hit, so the onset is easy to spot in a recording.
+    //     Last, so neither FX nor master volume change it.
     if (pendingClick_.exchange(false, std::memory_order_relaxed)) {
         const int clickFrames = std::min(numFrames, sampleRate / 500);
         for (int i = 0; i < clickFrames; ++i) {
@@ -235,12 +275,6 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
                 out[size_t(i) * channels + c] = v;
         }
     }
-
-    // 2c. Other apps' audio (YouTube etc.), when playback capture is on.
-    //     Added after the drums on purpose: drum FX (compressor, reverb...)
-    //     must be applied above this line so they never touch the play-along
-    //     audio, which has its own volume (CaptureMixer::setGain).
-    capture_.mixInto(out, numFrames, channels, sampleRate);
 
     // 3. Stats.
     callbacks_++;
@@ -420,18 +454,42 @@ std::string DrumEngine::loadSfz(const std::string& path)
     std::lock_guard<std::mutex> lock(synthMutex_);
     synth_.allSoundOff();
     const int64_t t0 = monotonicNs();
-    const bool ok = synth_.loadSfzFile(path);
+    // Load through a small wrapper so sfizz gives each drum group its own
+    // output (per-group reverb sends); fall back to the plain file.
+    std::string routing;
+    bool ok = false;
+    bool wrapped = false;
+    const std::string wrapper = groupRoutingWrapper(path);
+    if (!wrapper.empty()) {
+        const size_t slash = path.find_last_of('/');
+        const std::string dir = slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+        // A name that doesn't exist: only its folder matters (relative sample
+        // paths resolve from it, as for the kit file itself).
+        ok = synth_.loadSfzString(dir + "/.drum-module-fx-wrapper.sfz", wrapper);
+        wrapped = ok && synth_.getNumRegions() > 1;
+    }
+    if (!wrapped) {
+        ok = synth_.loadSfzFile(path);
+        routing = "per-group sends off (kit loaded directly)";
+    } else {
+        std::string why;
+        const int routed = routeRegionsByGroup(synth_, why);
+        routing = routed >= 0 ? "per-group reverb sends on (" + std::to_string(routed) + " regions routed)"
+                              : "per-group sends off (" + why + ")";
+    }
     const int64_t ms = (monotonicNs() - t0) / 1000000;
-    if (!ok || synth_.getNumRegions() == 0) {
+    const int regions = synth_.getNumRegions() - (wrapped ? 1 : 0);
+    if (!ok || regions <= 0) {
         kitPath_.clear();
         kitInfo_.clear();
         return ok ? "File parsed but contains no regions (check sample paths)" : "sfizz could not load the file";
     }
     kitPath_ = path;
-    char info[256];
-    snprintf(info, sizeof(info), "%d regions, %d groups, %zu samples preloaded, loaded in %lld ms",
-             synth_.getNumRegions(), synth_.getNumGroups(), synth_.getNumPreloadedSamples(),
-             static_cast<long long>(ms));
+    fx_.reset();
+    char info[320];
+    snprintf(info, sizeof(info), "%d regions, %d groups, %zu samples preloaded, loaded in %lld ms; %s",
+             regions, synth_.getNumGroups(), synth_.getNumPreloadedSamples(),
+             static_cast<long long>(ms), routing.c_str());
     kitInfo_ = info;
     LOGI("Loaded %s: %s", path.c_str(), info);
     return "";

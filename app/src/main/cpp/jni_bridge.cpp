@@ -290,4 +290,35 @@ JNIEXPORT jstring JNICALL JNI_FN(captureStats)(JNIEnv* env, jclass)
     return env->NewStringUTF(engine().captureStatsText().c_str());
 }
 
+// ---------------------------------------------------------------------------
+// Drum-bus FX and master volume
+// ---------------------------------------------------------------------------
+
+JNIEXPORT void JNICALL JNI_FN(fxSetCompressor)(JNIEnv*, jclass, jboolean on, jfloat thresholdDb, jfloat ratio,
+                                               jfloat attackMs, jfloat releaseMs, jfloat makeupDb)
+{
+    engine().fx().setCompressor(on, thresholdDb, ratio, attackMs, releaseMs, makeupDb);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetReverb)(JNIEnv*, jclass, jboolean on, jint type, jfloat size, jfloat decaySeconds,
+                                           jfloat mix)
+{
+    engine().fx().setReverb(on, type, size, decaySeconds, mix);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetSend)(JNIEnv*, jclass, jint group, jfloat level)
+{
+    engine().fx().setSend(group, level);
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(fxTakeGainReduction)(JNIEnv*, jclass)
+{
+    return engine().fx().takeGainReductionDb();
+}
+
+JNIEXPORT void JNICALL JNI_FN(setMasterVolume)(JNIEnv*, jclass, jfloat gain)
+{
+    engine().setMasterVolume(gain);
+}
+
 } // extern "C"

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds and runs the native host tests (USB audio driver, capture mixer,
-# metronome) on the build machine (Linux).
+# metronome, drum FX) on the build machine (Linux).
 set -e
 cd "$(dirname "$0")"
 SRC=../../main/cpp
@@ -18,3 +18,8 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC
 ${CXX:-c++} -std=c++17 -Wall -Wextra -g -fsanitize=address,undefined -I"$SRC" \
     metronome_test.cpp "$SRC/Metronome.cpp" -o "$OUT/metronome_test" -lpthread
 "$OUT/metronome_test"
+
+# Drum-bus FX (compressor + reverb).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    drum_fx_test.cpp "$SRC/DrumFx.cpp" -o "$OUT/drum_fx_test"
+"$OUT/drum_fx_test"

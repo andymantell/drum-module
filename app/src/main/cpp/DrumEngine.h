@@ -4,6 +4,7 @@
 #include <oboe/Oboe.h>
 #include <sfizz.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "DrumFx.h"
 #include "Metronome.h"
 #include "CaptureMixer.h"
 #include "MidiParser.h"
@@ -106,6 +108,11 @@ public:
     // Metronome (click track), mixed after the drums. Its setters are
     // thread-safe; see Metronome.h.
     Metronome& metronome() { return metronome_; }
+    // Drum-bus effects (compressor, reverb with per-group sends). Setters are
+    // thread-safe; see DrumFx.h.
+    DrumFx& fx() { return fx_; }
+    // Master volume, 0..1 linear gain on the whole output. Thread-safe.
+    void setMasterVolume(float gain) { masterGain_.store(std::max(0.0f, std::min(gain, 1.0f)), std::memory_order_relaxed); }
     // Audio captured from other apps (playback capture), mixed into the output.
     CaptureMixer& capture() { return capture_; }
     std::string captureStatsText();
@@ -183,6 +190,10 @@ private:
     std::atomic<bool> clickMode_ { false };
     std::atomic<bool> pendingClick_ { false };
     std::vector<float> left_, right_;
+    std::array<std::vector<float>, 2 * DrumFx::kNumGroups> groupBufs_;
+    DrumFx fx_;
+    std::atomic<float> masterGain_ { 1.0f };
+    float masterNow_ = 1.0f; // audio thread
     Metronome metronome_;
 
     // Stats written by the audio thread, read by the UI thread.

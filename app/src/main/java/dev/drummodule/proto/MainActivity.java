@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private UsbDirectPanel usbPanel;
     private PlayAlongPanel playAlong;
     private ClickTab clickTab;
+    private FxTab fxTab;
     private PlayAlongTransport playAlongTransport;
 
     private Spinner audioSpinner, burstSpinner, midiSpinner;
@@ -203,6 +204,7 @@ public class MainActivity extends Activity {
         usbPanel.shutdown();
         playAlong.shutdown();
         clickTab.shutdown();
+        fxTab.shutdown();
         playAlongTransport.shutdown();
         // Leaving the app (Back, or Quit in the notification) stops everything,
         // including play-along capture and the background service.
@@ -488,6 +490,7 @@ public class MainActivity extends Activity {
                 if (err == null) {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_KIT, sfz.getAbsolutePath()).apply();
                     loadedKitPath = sfz.getAbsolutePath();
+                    fxTab.onKitLoaded(loadedKitPath);
                     status("Loaded " + sfz.getName());
                 } else {
                     status("Load failed: " + err);
@@ -565,14 +568,18 @@ public class MainActivity extends Activity {
         clickSettings.applyAll();
         clickTab = new ClickTab(this, clickSettings);
         playAlongTransport = new PlayAlongTransport(this, clickTab);
+        // Drum FX + master volume: defaults pushed now, each kit's own settings on load.
+        FxSettings fxSettings = new FxSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        fxSettings.apply();
+        fxTab = new FxTab(this, fxSettings);
 
         // Panels other tabs need are created first, in the order the old screen made them.
         tabPages[TAB_SETUP] = page(buildSetupTab());
         tabPages[TAB_PLAY] = page(buildPlayTab());
         tabPages[TAB_KITS] = page(buildKitsTab());
-        tabPages[TAB_FX] = page(placeholder("Effects",
-                "Compressor and reverb are not built yet: the audio engine has no effects today. "
-                        + "This tab is where they will go, with settings saved per kit."));
+        LinearLayout fxCol = pageColumn();
+        fxTab.buildPage(fxCol);
+        tabPages[TAB_FX] = page(fxCol);
         LinearLayout clickCol = pageColumn();
         clickTab.buildPage(clickCol);
         tabPages[TAB_CLICK] = page(clickCol);
@@ -696,6 +703,7 @@ public class MainActivity extends Activity {
             tabNums[i].setTextColor(on ? Skin.INK : Skin.MUTED);
             tabLabels[i].setSelected(on);
         }
+        fxTab.setVisible(tab == TAB_FX);
         updateTopBar();
     }
 
@@ -840,6 +848,7 @@ public class MainActivity extends Activity {
         quick.addView(playAlongTransport.buildQuickCard(this::showPlayAlongOptions),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         col.addView(quick);
+        col.addView(fxTab.buildMasterRow());
 
         LinearLayout pa = Skin.card(this);
         playAlong = new PlayAlongPanel(this);

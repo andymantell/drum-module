@@ -54,4 +54,10 @@ public class ShadowNativeEngine {
     @Implementation protected static void metronomeCountIn(int bars, boolean keep) {}
     @Implementation protected static float metronomeTap() { return 0f; }
     @Implementation protected static long[] metronomeState() { return new long[] { 1, 1, 6, 0, 0, 9600 }; }
+    // Drum FX: a little gain reduction so the meter shows in screenshots.
+    @Implementation protected static void fxSetCompressor(boolean on, float t, float r, float a, float rel, float m) {}
+    @Implementation protected static void fxSetReverb(boolean on, int type, float size, float decay, float mix) {}
+    @Implementation protected static void fxSetSend(int group, float level) {}
+    @Implementation protected static float fxTakeGainReduction() { return 4.5f; }
+    @Implementation protected static void setMasterVolume(float gain) {}
 }

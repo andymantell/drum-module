@@ -128,4 +128,20 @@ final class NativeEngine {
     static native void setCaptureTargetMs(int ms);
 
     static native String captureStats();
+
+    // Drum-bus FX (see DrumFx.h). Settings take effect at the next buffer.
+    static native void fxSetCompressor(boolean on, float thresholdDb, float ratio, float attackMs, float releaseMs,
+            float makeupDb);
+
+    /** type: 0 Room, 1 Studio, 2 Hall, 3 Plate. size 0..1, decay = RT60 seconds, mix 0..1. */
+    static native void fxSetReverb(boolean on, int type, float size, float decaySeconds, float mix);
+
+    /** group: 1 kick, 2 snare, 3 toms, 4 cymbals. level 0..1. */
+    static native void fxSetSend(int group, float level);
+
+    /** Largest compressor gain reduction (dB, positive) since the last call. */
+    static native float fxTakeGainReduction();
+
+    /** Master volume: linear gain 0..1 on the whole output (drums, click, play-along). */
+    static native void setMasterVolume(float gain);
 }
