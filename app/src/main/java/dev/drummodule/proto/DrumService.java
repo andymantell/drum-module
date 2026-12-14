@@ -190,7 +190,7 @@ public final class DrumService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle("Drums running in background")
+                .setContentTitle("Drums running")
                 .setContentIntent(open)
                 .setOngoing(true);
         if (capture) {

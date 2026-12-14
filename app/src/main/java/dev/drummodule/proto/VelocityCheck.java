@@ -194,9 +194,8 @@ final class VelocityCheck {
                     + ideal.hardFrom + ". You'll never hear them.");
         }
         if (uneven) {
-            r.findings.add(String.format(Locale.ROOT, "Velocity didn't rise steadily as you hit harder (score %.2f, "
-                    + "1.00 = perfectly in step). Try the run again; if it stays uneven, the pad's trigger settings "
-                    + "need a look.", r.rise));
+            r.findings.add(String.format(Locale.ROOT, "Velocity didn't rise steadily as you hit harder (score %.2f "
+                    + "of 1.00). Try again; if it stays uneven, check the pad's trigger settings.", r.rise));
         }
 
         if (clipping) r.verdict = Verdict.CLIPPING;
@@ -261,7 +260,7 @@ final class VelocityCheck {
 
         r.suggestion = suggest(raw, ideal, clipping);
         if (clipping) {
-            r.appAdvice = "The app can't undo this: once hits arrive as 127 they can't be told apart. Fix it on the "
+            r.appAdvice = "The app can't undo this: hits that arrive as 127 can't be told apart. Fix it on the "
                     + "module first.";
             if (r.suggestion != null) r.appAdvice += " The suggestion below only fixes the soft end.";
         } else if (r.suggestion == null) {

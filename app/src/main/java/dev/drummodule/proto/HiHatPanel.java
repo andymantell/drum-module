@@ -83,8 +83,7 @@ final class HiHatPanel {
     // ------------------------------------------------------------------ view
 
     void buildPage(LinearLayout col) {
-        col.addView(Skin.hint(ctx, "Shows where the app thinks your hi-hat is open and closed as you move the pedal, "
-                + "and lets you line that up with what your foot feels. Move the pedal and watch the red needle."));
+        col.addView(Skin.hint(ctx, "Move the pedal and watch the red needle. Line it up with what your foot feels."));
 
         LinearLayout live = Skin.card(ctx);
         nowText = Skin.heading(ctx, "", 20);
@@ -114,9 +113,8 @@ final class HiHatPanel {
             }
         });
         live.addView(graph, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Skin.dp(270)));
-        live.addView(Skin.hint(ctx, "Top bar: drag OPEN and CLOSED to where your pedal really stops. Bottom bar: drag "
-                + "the CLOSED FROM marker to where a hit should start sounding closed; the dashed line on the top bar "
-                + "shows that point on your pedal. Dots are your recent hi-hat hits, orange when they played closed."));
+        live.addView(Skin.hint(ctx, "Top bar: drag OPEN and CLOSED to your pedal's real stops. Bottom bar: drag "
+                + "CLOSED FROM to where hits start sounding closed. Dots are recent hits, orange if closed."));
         col.addView(section("Live pedal", live));
 
         LinearLayout cal = Skin.card(ctx);
@@ -153,8 +151,8 @@ final class HiHatPanel {
         });
         curveRow.addView(curveSpinner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         cal.addView(curveRow);
-        cal.addView(Skin.hint(ctx, "Stays open longer keeps the first part of the travel open and closes near the "
-                + "bottom; Closes sooner does the opposite. The curve only applies once the pedal is calibrated."));
+        cal.addView(Skin.hint(ctx, "Stays open longer closes near the bottom of the travel; Closes sooner, near the "
+                + "top. Applies once calibrated."));
         calText = Skin.readout(ctx);
         cal.addView(calText);
         resetButton = Skin.outline(Skin.button(ctx, "Reset hi-hat pedal settings", v -> {
@@ -209,20 +207,9 @@ final class HiHatPanel {
         foot.addView(msRow);
         splashText = Skin.hint(ctx, "");
         foot.addView(splashText);
-        foot.addView(Skin.hint(ctx, "The chick (closing the pedal with your foot) is the module's foot note, usually 44; "
-                + "set how loud it plays in Velocity check. A splash is the pedal snapping shut and straight back open. "
-                + "Turn on app splashes only if your module doesn't send a note for them: the list above shows every "
-                + "foot note that arrives, so try a few splashes first. App splashes play the kit's open hi-hat, "
-                + "louder the faster you snap the pedal open within the window."));
+        foot.addView(Skin.hint(ctx, "Try a few splashes first. Only turn on app splashes if no splash note shows up "
+                + "above. They play the open hi-hat, louder the faster you lift. Set chick volume in Velocity check."));
         col.addView(section("Foot chick and splash", foot));
-
-        col.addView(section("About your module", Skin.hint(ctx, "ATV doesn't publish which CC the xD3 sends for the "
-                + "aD-H14 pedal, or which way round. The calibration finds out: it works with any CC, either "
-                + "direction. The xD3 has its own HH Closed Adjust (where it treats the hi-hat as closed) and "
-                + "Pedal HH Sens (chick and splash volume); if the needle never reaches the closed end, try raising "
-                + "HH Closed Adjust on the module before recalibrating here. Roland modules send the pedal on a "
-                + "selectable CC (CC4 by default on the TD-30); the Alesis Nitro Ultimate XL sends it as aftertouch, "
-                + "which this page can't read yet.")));
         refresh();
     }
 
@@ -450,7 +437,7 @@ final class HiHatPanel {
     private void nextStep() {
         if (step == STEP_PUMP) {
             if (detectedCc < 0) {
-                host.status("No pedal movement seen yet: move it all the way open and closed");
+                host.status("No pedal movement yet: move it fully open and closed");
                 return;
             }
             step = STEP_OPEN;
@@ -460,7 +447,7 @@ final class HiHatPanel {
             // The closed stop is whichever end of the travel is further from where the foot-off pedal rests.
             int closed = Math.abs(open - lo) > Math.abs(open - hi) ? lo : hi;
             if (open == closed) {
-                host.status("Open and closed came out the same: take your foot fully off and try again");
+                host.status("Open and closed read the same: take your foot off and try again");
                 return;
             }
             s.cc = detectedCc;
@@ -510,19 +497,19 @@ final class HiHatPanel {
         switch (step) {
             case STEP_PUMP:
                 stepPrompt.setText("1 of 3: Rock the pedal");
-                stepSub.setText("Move the pedal all the way from fully open to fully closed a few times. "
+                stepSub.setText("Move the pedal fully open to fully closed a few times. "
                         + (detectedCc >= 0 ? "Found CC" + detectedCc + ", " + ccMin[detectedCc] + " to "
                                 + ccMax[detectedCc] + ". Tap Next when it stops growing." : "Nothing seen yet."));
                 break;
             case STEP_OPEN:
                 stepPrompt.setText("2 of 3: Foot off");
-                stepSub.setText("Take your foot right off so the hi-hat is fully open, then tap Next. Now: CC"
+                stepSub.setText("Take your foot off, then tap Next. Now: CC"
                         + detectedCc + " = " + NativeEngine.ccValue(detectedCc) + ".");
                 break;
             case STEP_CLOSED_POINT:
                 stepPrompt.setText("3 of 3: Where does it close?");
-                stepSub.setText("Press down until the cymbals just meet, the point you'd call closed, hold it there "
-                        + "and tap Next. Or Skip to keep closed from CC4 " + s.closedFrom + ". Now: "
+                stepSub.setText("Press down until the cymbals just meet, hold, and tap Next. Skip keeps CC4 "
+                        + s.closedFrom + ". Now: "
                         + percentClosed(s.map(Math.max(0, NativeEngine.ccValue(s.cc)))) + "% closed.");
                 break;
             default:
@@ -552,8 +539,8 @@ final class HiHatPanel {
             showStep();
         } else {
             stepPrompt.setText(s.calibrated() ? "Calibrated" : "Not calibrated");
-            stepSub.setText(s.calibrated() ? "Run it again any time, or drag the stops on the graphic."
-                    : "Three steps: rock the pedal, take your foot off, then show where it closes.");
+            stepSub.setText(s.calibrated() ? "Run again any time, or drag the stops above."
+                    : "Rock the pedal, take your foot off, show where it closes.");
         }
         curveSpinner.setSelection(s.curve);
         curveSpinner.setEnabled(s.calibrated());

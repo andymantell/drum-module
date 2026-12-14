@@ -61,9 +61,8 @@ final class VelocityPanel {
     // ------------------------------------------------------------------ view
 
     void buildPage(LinearLayout col) {
-        col.addView(Skin.hint(ctx, "Checks the velocities your module sends against what the loaded kit expects. "
-                + "Hit one pad about " + VelocityCheck.TARGET_HITS + " times: start as softly as you can and get "
-                + "gradually louder until your hardest hit. Then tap Next pad and do the next one."));
+        col.addView(Skin.hint(ctx, "Hit one pad about " + VelocityCheck.TARGET_HITS + " times, softest to hardest, "
+                + "then tap Next pad. Compares what your module sends with what the kit expects."));
 
         LinearLayout check = Skin.card(ctx);
         prompt = Skin.heading(ctx, "", 20);
@@ -144,9 +143,9 @@ final class VelocityPanel {
         resetRow.addView(reset, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         resetRow.addView(resetAll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         scale.addView(resetRow);
-        scale.addView(Skin.hint(ctx, "Scaling can stretch or tame the range the module sends, but it can't separate hits "
-                + "that all arrive at 127. If the check says the module is maxing out, lower its sensitivity first."));
-        col.addView(section("Velocity scaling in the app", scale));
+        scale.addView(Skin.hint(ctx, "Scaling can't separate hits that all arrive at 127. If the module maxes out, "
+                + "lower its sensitivity first."));
+        col.addView(section("App scaling", scale));
 
         summary = Skin.readout(ctx);
         col.addView(section("Pads checked", summary));
@@ -274,14 +273,14 @@ final class VelocityPanel {
 
         if (pad < 0) {
             prompt.setText("Hit any pad to start");
-            sub.setText("Softest first, then a little harder each hit, ending with your hardest.");
+            sub.setText("Softest first, a little harder each hit, ending with your hardest.");
         } else if (takeOpen) {
             prompt.setText(padName(pad));
             String s = raw.length + " of about " + VelocityCheck.TARGET_HITS + " hits. "
                     + (raw.length < VelocityCheck.TARGET_HITS ? "Keep going, a little harder each time."
                             : "Tap Next pad when you've played your hardest.");
             if (ignored > 0) s += " " + ignored + (ignored == 1 ? " hit" : " hits") + " on other pads ignored "
-                    + "(if you didn't hit them, that's crosstalk).";
+                    + "(crosstalk, if you didn't hit them).";
             sub.setText(s);
         } else {
             prompt.setText(padName(pad) + ": done");

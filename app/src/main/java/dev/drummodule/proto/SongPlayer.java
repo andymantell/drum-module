@@ -299,7 +299,7 @@ final class SongPlayer {
 
     private void toggleLoop() {
         if (loopA < 0 || loopB <= loopA) {
-            message = "Set A and B first: move the playhead and tap A, then B.";
+            message = "Tap A, then B, at the playhead to set the loop.";
             show();
             return;
         }
@@ -464,7 +464,7 @@ final class SongPlayer {
         transportRows.addView(bpmRow);
 
         countInBox = new CheckBox(activity);
-        countInBox.setText("Count in one bar of click before the song starts");
+        countInBox.setText("One-bar count-in");
         countInBox.setOnCheckedChangeListener((b, on) -> {
             if (click.settings().countIn != on) click.settings().setCountIn(on);
         });
@@ -503,9 +503,7 @@ final class SongPlayer {
         });
         transportRows.addView(levelRow);
         transportRows.addView(Skin.hint(activity,
-                "Speed changes the tempo, not the pitch. With a song tempo set, the count-in clicks at that "
-                        + "tempo times the speed (and sets the Click tab to it). The song bypasses the drum "
-                        + "effects; master volume still applies."));
+                "Set the song tempo to count in at the right speed (it also sets the Click tab)."));
         col.addView(transportRows);
         show();
         return col;
@@ -528,7 +526,7 @@ final class SongPlayer {
         titleView.setText(name == null ? "No song chosen" : name);
         String msg = loading ? String.format(Locale.ROOT, "Loading %d%%…", Math.round(loadFraction * 100)) : message;
         if (!loading && !loaded && uri == null)
-            msg = "Choose an MP3, AAC/M4A, WAV, FLAC or Ogg file, or a video (its soundtrack is used).";
+            msg = "MP3, M4A, WAV, FLAC, Ogg or a video file.";
         msgView.setText(msg);
         msgView.setVisibility(msg.isEmpty() ? View.GONE : View.VISIBLE);
         transportRows.setAlpha(loaded ? 1f : 0.45f);

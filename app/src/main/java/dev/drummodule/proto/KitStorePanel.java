@@ -68,14 +68,13 @@ final class KitStorePanel {
 
     View view() {
         root = Skin.column(ctx, 10);
-        root.addView(Skin.hint(ctx, "Free kits you can download and install in one tap. Big kits are hundreds of MB: use Wi-Fi."));
+        root.addView(Skin.hint(ctx, "Free kits, one-tap install. Big kits are hundreds of MB: use Wi-Fi."));
         for (KitCatalog.Kit k : KitCatalog.KITS) {
             Card c = new Card(k);
             cards.put(k.id, c);
             root.addView(c.view);
         }
-        TextView more = Skin.hint(ctx, "More sources get added as we find them. Each card shows the kit's licence; "
-                + "tap Source for the full terms from the author.");
+        TextView more = Skin.hint(ctx, "Tap Source for each kit's full licence terms.");
         android.graphics.drawable.GradientDrawable dash = Skin.rounded(0, Skin.DASH, 1, 8);
         dash.setStroke(Math.max(1, Skin.dp(1)), Skin.DASH, Skin.dpf(4), Skin.dpf(3));
         more.setBackground(dash);
@@ -106,9 +105,8 @@ final class KitStorePanel {
         }
         long spare = KitInstaller.spareBytes(dir, k);
         if (spare < 0) {
-            showError(k, "Not enough free space: this kit needs about " + mb(k.downloadBytes + k.installBytes)
-                    + " while it installs (download plus unpacked), and the phone has "
-                    + mb(dir.getUsableSpace()) + " free.");
+            showError(k, "Not enough space: needs about " + mb(k.downloadBytes + k.installBytes)
+                    + " to install, " + mb(dir.getUsableSpace()) + " free.");
             return;
         }
         ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -156,7 +154,7 @@ final class KitStorePanel {
                 } else if (fCancelled) {
                     host.status("Stopped " + k.name + ". Tap Download again to resume.");
                 } else {
-                    host.status("Installed " + k.name + ". It's in Kits > Installed.");
+                    host.status("Installed " + k.name + " (Kits > Installed)");
                 }
                 refresh();
                 host.kitsChanged();
@@ -174,12 +172,12 @@ final class KitStorePanel {
         String loaded = host.loadedKitPath();
         File inst = KitInstaller.installDir(dir, k);
         if (loaded != null && loaded.startsWith(inst.getAbsolutePath() + File.separator)) {
-            showError(k, "This kit is loaded. Load another kit first, then remove it.");
+            showError(k, "This kit is loaded. Load another kit first.");
             return;
         }
         new AlertDialog.Builder(ctx)
                 .setTitle("Remove " + k.name + "?")
-                .setMessage("Deletes the whole download, every kit in it, and its samples. You can download it again later.")
+                .setMessage("Deletes every kit in this download and its samples. You can download it again.")
                 .setPositiveButton("Remove", (d, w) -> {
                     worker.execute(() -> {
                         KitInstaller.uninstall(dir, k);
