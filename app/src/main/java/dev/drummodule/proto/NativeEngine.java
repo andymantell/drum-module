@@ -156,6 +156,37 @@ final class NativeEngine {
      * count-ins finished, bpm x 100}.
      */
     static native long[] metronomeState();
+
+    // --- Drum loops (Loops tab): a note sequence played through the kit at the
+    //     metronome's tempo, sample-accurately, on both outputs. ---
+
+    /**
+     * Sets the sequence: event i plays app (GM) note notes[i] at velocity velocities[i],
+     * beats[i] beats from the start. switchMode while playing: 0 = at the next bar line
+     * from its start, 1 = at the next bar line keeping the bar count, 2 = now.
+     */
+    static native void loopSetSequence(float[] beats, byte[] notes, byte[] velocities, float lengthBeats,
+            int beatsPerBar, boolean repeat, int id, int switchMode);
+
+    /** Starts from the top at the next buffer (restarting a running click with it). */
+    static native void loopStart();
+
+    static native void loopStop();
+
+    /** 128 bytes: app note -> kit note, (byte) 255 = silent with this kit. */
+    static native void loopSetNoteMap(byte[] map);
+
+    /** Velocity scale 0.3..1.5. */
+    static native void loopSetDynamics(float scale);
+
+    /** The click starts and stops with the loop. */
+    static native void loopSetClickAlong(boolean on);
+
+    /** {running 0/1, position in beats, playing sequence id, one-shot sequences finished}. */
+    static native double[] loopState();
+
+    /** {total loop notes played, then the app notes played since {@code since}}. */
+    static native long[] loopHitsSince(long since);
     // ---- Play-along: other apps' audio (playback capture) mixed into the output ----
 
     /** Call with true (and the capture rate) before the first push, false after the last. */
@@ -180,6 +211,34 @@ final class NativeEngine {
 
     /** group: 1 kick, 2 snare, 3 toms, 4 cymbals. level 0..1. */
     static native void fxSetSend(int group, float level);
+
+    /** Reverb source: true = the impulse response (fxSetImpulseFile), false = the algorithmic reverb. */
+    static native void fxSetReverbImpulse(boolean on);
+
+    /** Impulse-response .wav for the reverb ("" = none). Loads in the background. */
+    static native void fxSetImpulseFile(String path);
+
+    /** "" (no IR), "loading", "ready" or "error: ...". */
+    static native String fxImpulseStatus();
+
+    /** Drum-bus compressor: parallel mix 0..1 (1 = fully compressed), sidechain high-pass Hz (0 = off). */
+    static native void fxSetCompressorExtras(float mix, float sidechainHz);
+
+    /** Output limiter on the drums (instant attack, 80 ms release). */
+    static native void fxSetLimiter(boolean on, float ceilingDb);
+
+    /** Largest limiter gain reduction (dB, positive) since the last call. */
+    static native float fxTakeLimiterReduction();
+
+    /** The drums' recent loud peak in dBFS (holds, falls 0.5 dB/s; -120 = nothing played yet). */
+    static native float fxBusPeakDb();
+
+    /** Per-pad insert compressor on a mixer channel (before the fader). */
+    static native void mixSetComp(int channel, boolean on, float thresholdDb, float ratio, float attackMs,
+            float releaseMs, float makeupDb);
+
+    /** Largest gain reduction (dB) of a channel's compressor since the last call. */
+    static native float mixTakeCompReduction(int channel);
 
     /** Largest compressor gain reduction (dB, positive) since the last call. */
     static native float fxTakeGainReduction();
@@ -268,7 +327,8 @@ final class NativeEngine {
     static native String takeWriteMidi(String dir, String outPath, byte[] table, double bpm, int sampleRate);
 
     /** Blocking (worker thread). Renders the take's hits with another kit to outWav. */
-    static native String takeRerender(String dir, String outWav, String kitPath, byte[] table, float[] fx);
+    static native String takeRerender(String dir, String outWav, String kitPath, byte[] table, float[] fx,
+            String impulsePath);
 
     /** 0..1 progress of the running export or re-render. */
     static native float takeJobProgress();

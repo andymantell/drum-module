@@ -38,7 +38,15 @@ find_package(oboe REQUIRED CONFIG)
 add_library(drumengine SHARED
     CymbalChoke.cpp
     DrumEngine.cpp
+    ConvReverb.cpp
     DrumFx.cpp
+    cloudseed/Parameters.cpp
+    cloudseed/DSP/Biquad.cpp
+    cloudseed/DSP/RandomBuffer.cpp
+    fftconvolver/AudioFFT.cpp
+    fftconvolver/FFTConvolver.cpp
+    fftconvolver/TwoStageFFTConvolver.cpp
+    fftconvolver/Utilities.cpp
     KitMixer.cpp
     KitVelocityLayers.cpp
     Metronome.cpp

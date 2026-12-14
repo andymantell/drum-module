@@ -41,10 +41,21 @@ final class FxTab {
     private TextView grText, kitNote;
     private final List<Slider> sliders = new ArrayList<>();
     private final List<Button> typeChips = new ArrayList<>();
+    private final List<Button> sourceChips = new ArrayList<>();
+    private LinearLayout algoControls, irControls;
+    private TextView irName, irStatus, irCredit;
+    private IrStorePanel irStore;
+    private final List<Button> presetChips = new ArrayList<>();
+    private Switch limSwitch;
+    private TextView limText;
+    private MixerSettings mixer;
+    private Runnable mixerChanged;
     private SeekBar masterBar;
     private TextView masterValue;
 
     private boolean visible;
+    private int statusTicks;
+    private float limShown;
     private float grShown;
 
     FxTab(Context ctx, FxSettings fx) {
@@ -54,6 +65,12 @@ final class FxTab {
 
     // ------------------------------------------------------------------ FX tab
 
+    /** The kit mixer, whose per-pad compressors the presets set; `changed` refreshes the mixer page. */
+    void setMixer(MixerSettings m, Runnable changed) {
+        mixer = m;
+        mixerChanged = changed;
+    }
+
     /** Fills a page column with the FX tab. */
     void buildPage(LinearLayout col) {
         // Compressor
@@ -61,6 +78,21 @@ final class FxTab {
         compSwitch = toggle("Compressor on or off");
         comp.addView(header("Compressor", compSwitch));
         compControls = Skin.column(ctx, 6);
+        android.widget.HorizontalScrollView presetScroll = new android.widget.HorizontalScrollView(ctx);
+        presetScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout presets = Skin.row(ctx, 6);
+        for (int i = 0; i < CompPresets.NAMES.length; i++) {
+            final int idx = i;
+            Button b = chip(CompPresets.NAMES[i]);
+            b.setOnClickListener(v -> applyPreset(idx));
+            presetChips.add(b);
+            presets.addView(b);
+        }
+        presetScroll.addView(presets);
+        comp.addView(presetScroll);
+        TextView presetHint = Skin.hint(ctx, "Presets set the bus and per-pad compressors from how loud you've just "
+                + "played, so play a few hits first.");
+        comp.addView(presetHint);
         LinearLayout gr = Skin.row(ctx, 8);
         gr.addView(Skin.text(ctx, "Gain reduction", 12, Skin.regular, Skin.MUTED),
                 new LinearLayout.LayoutParams(Skin.dp(96), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -73,30 +105,67 @@ final class FxTab {
         compControls.addView(gr);
         addSlider(compControls, new Slider("Threshold", -40, 0, 1) {
             float get() { return fx.threshold; }
-            void set(float v) { fx.threshold = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.threshold = v; fx.applyCompressor(); }
             String text(float v) { return fmt(v) + " dB"; }
         });
         addSlider(compControls, new Slider("Ratio", 1, 20, 0.5f) {
             float get() { return fx.ratio; }
-            void set(float v) { fx.ratio = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.ratio = v; fx.applyCompressor(); }
             String text(float v) { return fmt(v) + ":1"; }
         });
         addSlider(compControls, new Slider("Attack", 0.1f, 50, 0.1f) {
             float get() { return fx.attack; }
-            void set(float v) { fx.attack = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.attack = v; fx.applyCompressor(); }
             String text(float v) { return fmt(v) + " ms"; }
         });
         addSlider(compControls, new Slider("Release", 10, 500, 5) {
             float get() { return fx.release; }
-            void set(float v) { fx.release = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.release = v; fx.applyCompressor(); }
             String text(float v) { return fmt(v) + " ms"; }
         });
         addSlider(compControls, new Slider("Makeup", 0, 18, 0.5f) {
             float get() { return fx.makeup; }
-            void set(float v) { fx.makeup = v; fx.applyCompressor(); }
+            void set(float v) { fx.preset = null; fx.makeup = v; fx.applyCompressor(); }
             String text(float v) { return "+" + fmt(v) + " dB"; }
         });
+        addSlider(compControls, new Slider("Mix", 0, 100, 5) {
+            float get() { return fx.compMix; }
+            void set(float v) { fx.preset = null; fx.compMix = Math.round(v); fx.applyCompressor(); }
+            String text(float v) { return Math.round(v) >= 100 ? "100%" : fmt(v) + "% wet"; }
+        });
+        addSlider(compControls, new Slider("Low cut", 0, 300, 10) {
+            float get() { return fx.scHpf; }
+            void set(float v) { fx.preset = null; fx.scHpf = Math.round(v); fx.applyCompressor(); }
+            String text(float v) { return v < 1 ? "Off" : fmt(v) + " Hz"; }
+        });
+        TextView scHint = Skin.hint(ctx, "Mix below 100% blends in the uncompressed kit (parallel compression). "
+                + "Low cut stops the kick's low end from driving the compressor.");
+        compControls.addView(scHint);
         comp.addView(compControls);
+
+        // Output limiter (drums only).
+        LinearLayout limRow = Skin.row(ctx, 8);
+        limRow.addView(Skin.heading(ctx, "Limiter", 15), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        limText = Skin.text(ctx, "", 12, Skin.regular, Skin.MUTED);
+        limRow.addView(limText);
+        limSwitch = toggle("Limiter on or off");
+        limRow.addView(limSwitch);
+        comp.addView(limRow);
+        LinearLayout limControls = Skin.column(ctx, 6);
+        addSlider(limControls, new Slider("Ceiling", -6, 0, 0.5f) {
+            float get() { return fx.limCeil; }
+            void set(float v) { fx.limCeil = v; fx.applyLimiter(); }
+            String text(float v) { return fmt(v) + " dB"; }
+        });
+        comp.addView(limControls);
+        comp.addView(Skin.hint(ctx, "Catches the loudest hits so the drums never clip."));
+        limSwitch.setOnCheckedChangeListener((b, on) -> {
+            if (fx.limOn == on) return;
+            fx.limOn = on;
+            fx.applyLimiter();
+            fx.save();
+            limControls.setAlpha(on ? 1f : 0.4f);
+        });
         compSwitch.setOnCheckedChangeListener((b, on) -> {
             if (fx.compOn == on) return;
             fx.compOn = on;
@@ -111,6 +180,19 @@ final class FxTab {
         revSwitch = toggle("Reverb on or off");
         rev.addView(header("Reverb", revSwitch));
         revControls = Skin.column(ctx, 8);
+        // Source: the built-in (algorithmic) reverb or a recorded real space.
+        LinearLayout sources = Skin.row(ctx, 6);
+        String[] sourceNames = { "Built-in", "Real space" };
+        for (int i = 0; i < sourceNames.length; i++) {
+            final boolean ir = i == 1;
+            Button b = chip(sourceNames[i]);
+            b.setOnClickListener(v -> setSource(ir));
+            sourceChips.add(b);
+            sources.addView(b);
+        }
+        revControls.addView(sources);
+
+        algoControls = Skin.column(ctx, 8);
         LinearLayout chips = Skin.row(ctx, 6);
         for (int i = 0; i < FxSettings.REVERB_TYPES.length; i++) {
             final int idx = i;
@@ -124,17 +206,36 @@ final class FxTab {
             typeChips.add(b);
             chips.addView(b);
         }
-        revControls.addView(chips);
-        addSlider(revControls, new Slider("Size", 0, 100, 1) {
+        algoControls.addView(chips);
+        addSlider(algoControls, new Slider("Size", 0, 100, 1) {
             float get() { return fx.size; }
             void set(float v) { fx.size = Math.round(v); fx.applyReverb(); }
             String text(float v) { return fmt(v) + "%"; }
         });
-        addSlider(revControls, new Slider("Decay", 0.2f, 6, 0.1f) {
+        addSlider(algoControls, new Slider("Decay", 0.2f, 6, 0.1f) {
             float get() { return fx.decay; }
             void set(float v) { fx.decay = v; fx.applyReverb(); }
             String text(float v) { return fmt(v) + " s"; }
         });
+        revControls.addView(algoControls);
+
+        irControls = Skin.column(ctx, 4);
+        LinearLayout pick = Skin.row(ctx, 8);
+        pick.addView(Skin.text(ctx, "Space", 13, Skin.regular, Skin.BODY2),
+                new LinearLayout.LayoutParams(Skin.dp(84), ViewGroup.LayoutParams.WRAP_CONTENT));
+        irName = Skin.text(ctx, "", 14, Skin.semi, Skin.INK);
+        irName.setMinHeight(Skin.dp(40));
+        irName.setGravity(Gravity.CENTER_VERTICAL);
+        irName.setContentDescription("Choose a space");
+        irName.setOnClickListener(v -> pickSpace());
+        pick.addView(irName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        irControls.addView(pick);
+        irStatus = Skin.text(ctx, "", 12, Skin.regular, Skin.MUTED);
+        irControls.addView(irStatus);
+        irCredit = Skin.hint(ctx, "");
+        irControls.addView(irCredit);
+        revControls.addView(irControls);
+
         addSlider(revControls, new Slider("Mix", 0, 100, 1) {
             float get() { return fx.mix; }
             void set(float v) { fx.mix = Math.round(v); fx.applyReverb(); }
@@ -161,6 +262,15 @@ final class FxTab {
         });
         col.addView(rev);
 
+        // Real spaces store.
+        LinearLayout spaces = card();
+        spaces.addView(Skin.heading(ctx, "Real spaces", 17));
+        spaces.addView(Skin.hint(ctx, "Recordings of real rooms to use as the reverb (impulse responses). "
+                + "Download a pack, then pick Real space above."));
+        irStore = new IrStorePanel(ctx, this::onSpacesChanged);
+        spaces.addView(irStore.view());
+        col.addView(spaces);
+
         TextView note = Skin.hint(ctx, "FX settings save with the kit, so each kit can sound different. "
                 + "Compressor sits on the drum bus only, so the click and play-along track are not squashed.");
         note.setPadding(Skin.dp(2), 0, Skin.dp(2), 0);
@@ -173,7 +283,10 @@ final class FxTab {
     }
 
     /** Call when a kit has loaded (null = none): switches to its settings. */
+    private String currentKit;
+
     void onKitLoaded(String kitPath) {
+        currentKit = kitPath;
         fx.loadForKit(kitPath);
         refresh(kitPath);
     }
@@ -193,14 +306,98 @@ final class FxTab {
     void shutdown() {
         visible = false;
         ui.removeCallbacks(meterTick);
+        if (irStore != null) irStore.shutdown();
+    }
+
+    // ------------------------------------------------------------------ real spaces
+
+    private void setSource(boolean ir) {
+        if (ir && fx.irId == null) {
+            java.util.List<IrCatalog.Ir> all = IrCatalog.installed();
+            if (!all.isEmpty()) fx.irId = all.get(0).id();
+        }
+        fx.revIr = ir;
+        fx.applyImpulse();
+        fx.save();
+        showChips();
+        showSpace();
+    }
+
+    private void pickSpace() {
+        java.util.List<IrCatalog.Ir> all = IrCatalog.installed();
+        if (all.isEmpty()) {
+            android.widget.Toast.makeText(ctx, "Download a pack under Real spaces first.", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[all.size()];
+        int checked = -1;
+        for (int i = 0; i < all.size(); i++) {
+            IrCatalog.Ir ir = all.get(i);
+            labels[i] = ir.entry.label + (ir.pack == IrCatalog.VOXENGO ? " (modelled)" : "");
+            if (ir.id().equals(fx.irId)) checked = i;
+        }
+        new android.app.AlertDialog.Builder(ctx)
+                .setTitle("Choose a space")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    fx.irId = all.get(which).id();
+                    fx.revIr = true;
+                    fx.applyImpulse();
+                    fx.save();
+                    showChips();
+                    showSpace();
+                    d.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void onSpacesChanged(KitCatalog.Kit pack, boolean installed) {
+        if (installed && fx.irId == null && !pack.entries.isEmpty()) {
+            // First download: start using it straight away.
+            fx.irId = pack.id + "/" + pack.entries.get(0).path;
+            fx.revIr = true;
+            fx.save();
+        }
+        fx.applyImpulse();
+        showChips();
+        showSpace();
+    }
+
+    /** Shows the chosen space, its credit and the engine's load state. */
+    private void showSpace() {
+        if (irName == null) return;
+        algoControls.setVisibility(fx.revIr ? View.GONE : View.VISIBLE);
+        irControls.setVisibility(fx.revIr ? View.VISIBLE : View.GONE);
+        IrCatalog.Ir ir = IrCatalog.byId(fx.irId);
+        boolean present = IrCatalog.fileOf(ir) != null;
+        if (ir == null) {
+            irName.setText("Choose a space ›");
+            irCredit.setText("");
+        } else {
+            irName.setText(ir.entry.label + " ›");
+            irCredit.setText(ir.pack.name + " · " + ir.pack.author + " · " + ir.pack.licence);
+        }
+        if (!present) {
+            irStatus.setText(ir == null ? "No space chosen: the built-in reverb plays until you pick one."
+                    : "This space's pack isn't downloaded: the built-in reverb plays instead.");
+        } else {
+            String st = NativeEngine.fxImpulseStatus();
+            irStatus.setText(st.startsWith("error") ? "Couldn't load it (" + st.substring(Math.min(st.length(), 7)) + ")"
+                    : "loading".equals(st) ? "Loading…" : "");
+        }
+        irStatus.setVisibility(irStatus.getText().length() > 0 ? View.VISIBLE : View.GONE);
+        irCredit.setVisibility(ir == null ? View.GONE : View.VISIBLE);
     }
 
     private void refresh(String kitPath) {
         if (compSwitch == null) return;
         compSwitch.setChecked(fx.compOn);
+        if (limSwitch != null) limSwitch.setChecked(fx.limOn);
         revSwitch.setChecked(fx.revOn);
         for (Slider s : sliders) s.show();
         showChips();
+        showSpace();
+        if (irStore != null) irStore.refresh();
         showEnabled();
         showGr(0);
         if (kitPath != null) {
@@ -217,14 +414,36 @@ final class FxTab {
         revControls.setAlpha(fx.revOn ? 1f : 0.4f);
     }
 
+    private void showPresets() {
+        for (int i = 0; i < presetChips.size(); i++) styleChip(presetChips.get(i), CompPresets.NAMES[i].equals(fx.preset));
+    }
+
+    private void applyPreset(int idx) {
+        if (mixer == null) return;
+        float peak = NativeEngine.fxBusPeakDb();
+        CompPresets.apply(idx, fx, mixer, peak);
+        mixer.apply();
+        mixer.save();
+        if (mixerChanged != null) mixerChanged.run();
+        fx.apply();
+        fx.save();
+        refresh(currentKit);
+        android.widget.Toast.makeText(ctx, peak > -60f
+                ? String.format(Locale.ROOT, "%s: thresholds set from your last peak (%.0f dBFS)", CompPresets.NAMES[idx], peak)
+                : CompPresets.NAMES[idx] + ": nothing played yet, so thresholds assume a typical level",
+                android.widget.Toast.LENGTH_SHORT).show();
+    }
+
     private void showChips() {
-        for (int i = 0; i < typeChips.size(); i++) {
-            Button b = typeChips.get(i);
-            boolean on = i == fx.revType;
-            b.setBackground(on ? Skin.rounded(Skin.INK, Skin.INK, 1.5f, 6) : Skin.rounded(0, CHIP_EDGE, 1.5f, 6));
-            b.setTextColor(on ? Skin.PAPER : Skin.INK);
-            b.setSelected(on);
-        }
+        showPresets();
+        for (int i = 0; i < sourceChips.size(); i++) styleChip(sourceChips.get(i), (i == 1) == fx.revIr);
+        for (int i = 0; i < typeChips.size(); i++) styleChip(typeChips.get(i), i == fx.revType);
+    }
+
+    private void styleChip(Button b, boolean on) {
+        b.setBackground(on ? Skin.rounded(Skin.INK, Skin.INK, 1.5f, 6) : Skin.rounded(0, CHIP_EDGE, 1.5f, 6));
+        b.setTextColor(on ? Skin.PAPER : Skin.INK);
+        b.setSelected(on);
     }
 
     /** ~30 Hz meter: peak since the last poll, falling back at 20 dB/s. */
@@ -233,6 +452,12 @@ final class FxTab {
         public void run() {
             if (!visible) return;
             float peak = fx.compOn ? NativeEngine.fxTakeGainReduction() : 0f;
+            if (fx.revIr && ++statusTicks % 10 == 0) showSpace(); // IR load state, ~3 Hz
+            if (limText != null) {
+                float lim = fx.limOn ? NativeEngine.fxTakeLimiterReduction() : 0f;
+                limShown = Math.max(lim, limShown - 20f * 0.033f);
+                limText.setText(limShown > 0.05f ? String.format(Locale.ROOT, "-%.1f dB", limShown) : "");
+            }
             grShown = Math.max(peak, grShown - 20f * 0.033f);
             showGr(grShown);
             ui.postDelayed(this, 33);
@@ -340,6 +565,7 @@ final class FxTab {
             @Override
             public void onStopTrackingTouch(SeekBar b) {
                 fx.save();
+                showPresets();
             }
         });
         row.addView(s.bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));

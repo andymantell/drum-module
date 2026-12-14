@@ -360,6 +360,56 @@ public class KitInstallerTest {
         }
     }
 
+    @Test
+    public void irCatalogueIsWellFormed() {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (KitCatalog.Kit k : KitCatalog.KITS) ids.add(k.id);
+        for (KitCatalog.Kit k : IrCatalog.PACKS) {
+            assertTrue("duplicate id " + k.id, ids.add(k.id));
+            assertTrue(k.url, k.url.startsWith("https://"));
+            assertTrue(k.homepage, k.homepage.startsWith("https://"));
+            assertFalse(k.id + " has no entries", k.entries.isEmpty());
+            assertEquals(64, k.sha256.length());
+            assertTrue(k.downloadBytes > 0);
+            for (KitCatalog.Entry e : k.entries) {
+                assertTrue(e.path, e.path.endsWith(".wav"));
+                IrCatalog.Ir ir = IrCatalog.byId(k.id + "/" + e.path);
+                assertTrue(e.path, ir != null && ir.entry == e);
+            }
+        }
+        assertEquals(null, IrCatalog.byId("nope/x.wav"));
+        assertEquals(null, IrCatalog.byId(null));
+    }
+
+    /** Optional: the real IR pack archives, served locally (IRSTORE_REAL_DIR/<pack id>.zip). */
+    @Test
+    public void realIrArchivesIfAvailable() throws Exception {
+        String dir = System.getenv("IRSTORE_REAL_DIR");
+        if (dir == null) return;
+        for (KitCatalog.Kit real : IrCatalog.PACKS) {
+            File f = new File(dir, real.id + ".zip");
+            if (!f.isFile()) continue;
+            realFiles.put("/real/" + f.getName(), f);
+            KitCatalog.Kit k = new KitCatalog.Kit(real.id, real.name, real.source, real.author, real.licence,
+                    real.licenceUrl, real.homepage, real.desc, url("/real/" + f.getName()), real.format,
+                    real.stripTopFolder, real.downloadBytes, real.installBytes, real.sha256, real.recipe,
+                    real.entries.toArray(new KitCatalog.Entry[0]));
+            File irs = tmp.newFolder("irs-" + real.id);
+            new KitInstaller(irs).install(k, (s, d, t) -> {});
+            for (KitCatalog.Entry e : k.entries) {
+                File w = new File(KitInstaller.installDir(irs, k), e.path);
+                assertTrue("missing " + e.path, w.isFile());
+                byte[] head = new byte[12];
+                try (java.io.InputStream in = new java.io.FileInputStream(w)) {
+                    assertEquals(12, in.read(head));
+                }
+                assertEquals("RIFF", new String(head, 0, 4, "US-ASCII"));
+                assertEquals("WAVE", new String(head, 8, 4, "US-ASCII"));
+            }
+            System.out.println("real IR pack OK: " + real.id + " (" + k.entries.size() + " IRs)");
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static KitCatalog.Kit kit(String id, String url, KitCatalog.Format f, boolean strip, long bytes,
