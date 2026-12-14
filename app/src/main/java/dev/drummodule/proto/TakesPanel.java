@@ -54,8 +54,8 @@ final class TakesPanel {
 
     static final int REQ_SAVE = 0x7A4E;
     private static final long MIN_FREE_BYTES = 300L * 1024 * 1024;
-    private static final String[] FORMAT_NAMES = { "WAV (24-bit)", "FLAC (24-bit, about half the size)",
-            "MIDI (the hits as General MIDI drum notes)" };
+    private static final String[] FORMAT_NAMES = { "WAV (24-bit)", "FLAC (24-bit, half the size)",
+            "MIDI (General MIDI drum notes)" };
     private static final int FMT_WAV = 0, FMT_FLAC = 1, FMT_MIDI = 2;
 
     private final Activity activity;
@@ -135,12 +135,12 @@ final class TakesPanel {
             return;
         }
         if (!audioRunning()) {
-            toast("Start the audio output first (Setup): recording captures what the app plays.");
+            toast("Start the audio output first (Setup).");
             return;
         }
         File root = Takes.root(activity);
         if (root.getUsableSpace() < MIN_FREE_BYTES) {
-            toast("Not enough free storage to record (" + Takes.size(root.getUsableSpace()) + " left).");
+            toast("Not enough storage to record (" + Takes.size(root.getUsableSpace()) + " free).");
             return;
         }
         long[] click = ClickSettings.state();
@@ -183,7 +183,7 @@ final class TakesPanel {
             StringBuilder b = new StringBuilder("Saved " + t.name + " (" + Takes.time(t.seconds()) + ", "
                     + onDisk.parts().toLowerCase(Locale.ROOT) + ").");
             if (s[3] > 0) b.append(String.format(Locale.ROOT,
-                    " %.1f s were lost because storage couldn't keep up.", s[3] / Math.max(1, s[1])));
+                    " %.1f s lost: storage couldn't keep up.", s[3] / Math.max(1, s[1])));
             if (!msg.isEmpty()) b.append(' ').append(msg);
             toast(b.toString());
         }
@@ -328,7 +328,7 @@ final class TakesPanel {
             stems.addView(cb);
         }
         playerCard.addView(stems);
-        playerCard.addView(Skin.hint(activity, "Ticked parts are heard, and go into a shared or saved WAV/FLAC."));
+        playerCard.addView(Skin.hint(activity, "Ticked parts play and export."));
         LinearLayout actions = Skin.row(activity, 8);
         actions.addView(Skin.button(activity, "Share", v -> chooseFormat(false)), weight());
         actions.addView(Skin.button(activity, "Save to…", v -> chooseFormat(true)), weight());
@@ -378,10 +378,10 @@ final class TakesPanel {
             listView.addView(row);
         }
         if (takes.isEmpty() || (takes.size() == 1 && recording != null)) {
-            listView.addView(Skin.hint(activity, "No takes yet. Press ● Rec on the Play tab, play, then ■ Stop."));
+            listView.addView(Skin.hint(activity, "No takes yet. Tap ● Rec on the Play tab."));
         }
-        storageHint.setText(takes.isEmpty() ? "" : "Takes use " + Takes.size(total) + ". Stored in the app's own folder; "
-                + "uninstalling the app deletes them, so share or save the ones you want to keep.");
+        storageHint.setText(takes.isEmpty() ? "" : "Takes use " + Takes.size(total) + ". Uninstalling the app "
+                + "deletes them: save the ones you want to keep.");
         if (selected == null && !takes.isEmpty() && recording == null) select(takes.get(0));
         else showPlayer();
     }
@@ -468,7 +468,7 @@ final class TakesPanel {
         if (p[1] != 0) {
             NativeEngine.takePause();
         } else {
-            if (!audioRunning()) toast("The audio output is off, so nothing will be heard (start it in Setup).");
+            if (!audioRunning()) toast("Audio output is off: start it in Setup.");
             NativeEngine.takePlay();
         }
         showPlayer();
@@ -507,7 +507,7 @@ final class TakesPanel {
         File out = new File(dir, t.fileBase() + ext);
         float[] g = gains();
         if (format != FMT_MIDI && g[0] + g[1] + g[2] == 0) {
-            toast("Tick at least one part (drums, click or play-along) to export.");
+            toast("Tick at least one part to export.");
             return;
         }
         Progress progress = new Progress(format == FMT_MIDI ? "Writing MIDI…" : "Exporting…");
@@ -645,7 +645,7 @@ final class TakesPanel {
     private void confirmDelete(Takes.Take t) {
         new AlertDialog.Builder(activity)
                 .setTitle("Delete “" + t.name + "”?")
-                .setMessage("Its audio and hits are removed from the phone. This can't be undone.")
+                .setMessage("This can't be undone.")
                 .setPositiveButton("Delete", (d, w) -> {
                     if (selected != null && selected.dir.equals(t.dir)) {
                         NativeEngine.takeClose();
@@ -665,9 +665,8 @@ final class TakesPanel {
         if (kitPath == null) return;
         new AlertDialog.Builder(activity)
                 .setTitle("Re-render “" + t.name + "”?")
-                .setMessage("Plays the take's recorded hits through " + kitName + " with that kit's FX settings and "
-                        + "saves the result as a new take. The click and play-along parts are kept; the original "
-                        + "take stays as it is. Hits on pads this kit has no sound for stay silent.")
+                .setMessage("Plays the recorded hits through " + kitName + " and saves a new take. Click and "
+                        + "play-along are kept; the original is unchanged.")
                 .setPositiveButton("Re-render", (d, w) -> rerender(t, kitPath, kitName))
                 .setNegativeButton("Cancel", null)
                 .show();

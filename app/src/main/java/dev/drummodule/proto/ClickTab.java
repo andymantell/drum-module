@@ -143,7 +143,7 @@ final class ClickTab {
         count.setPadding(Skin.dp(14), Skin.dp(10), Skin.dp(14), Skin.dp(10));
         LinearLayout texts = Skin.column(ctx, 1);
         texts.addView(Skin.text(ctx, "Count-in", 14, Skin.semi, Skin.INK));
-        texts.addView(Skin.hint(ctx, "One bar before the play-along track starts"));
+        texts.addView(Skin.hint(ctx, "One bar before the play-along track"));
         count.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Switch sw = new Switch(ctx);
         sw.setContentDescription("Count-in on or off");

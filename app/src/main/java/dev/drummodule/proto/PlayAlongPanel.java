@@ -165,10 +165,8 @@ final class PlayAlongPanel {
         col.addView(Skin.heading(activity, "Play along", 20));
 
         appsCard = sourceCard("YouTube and other apps",
-                "Captures what other apps play and mixes it into the drum output, so it works with USB direct "
-                        + "and gets its own level, untouched by drum effects. Android asks to start recording "
-                        + "or casting: choose the entire screen. Nothing is saved. Apps that block capture "
-                        + "(some DRM video) stay silent.",
+                "Mixes other apps' audio into the drum output, at its own level. When Android asks, choose "
+                        + "the entire screen. Nothing is saved. Some DRM video stays silent.",
                 "Works with every output", GOOD, true, v -> pick(SOURCE_APPS));
         col.addView(appsCard);
 
@@ -230,11 +228,10 @@ final class PlayAlongPanel {
         }
         captureControls.addView(chips);
         captureControls.addView(Skin.hint(activity,
-                "Milliseconds of captured audio kept in hand. Raise it if the stats below show underruns; "
-                        + "lower adds less delay to the track."));
+                "Milliseconds. Raise if the stats show underruns; lower delays the track less."));
 
         muteBox = new CheckBox(activity);
-        muteBox.setText("Silence the phone speaker while capturing (media volume 0, restored on stop)");
+        muteBox.setText("Mute the phone speaker while capturing");
         muteBox.setChecked(prefs.getBoolean(PREF_MUTE, true));
         muteBox.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean(PREF_MUTE, on).apply());
         Skin.styleTree(muteBox);
@@ -251,17 +248,15 @@ final class PlayAlongPanel {
         col.addView(captureControls);
 
         fileCard = sourceCard("Song or video file on the phone",
-                "Played by the app and mixed into the drum output at its own level, untouched by drum "
-                        + "effects. Slow down without changing pitch, loop a section, count in with the click. "
-                        + "No capture prompt.",
+                "Slow down without changing pitch, loop a section, count in with the click.",
                 "Works with every output", GOOD, true, v -> pick(SOURCE_FILE));
         col.addView(fileCard);
         songControls = song.buildControls();
         col.addView(songControls);
 
         lineInCard = sourceCard("Another device into the interface",
-                "Plug a tablet or laptop playing YouTube into a UMC1820 line input and turn on its direct "
-                        + "monitor. No phone setup needed.",
+                "Plug a tablet or laptop into your interface's line input and use its direct monitor. "
+                        + "Nothing to set up here.",
                 "Works with USB direct", GOOD, true, v -> pick(SOURCE_LINE_IN));
         col.addView(lineInCard);
 
@@ -395,8 +390,7 @@ final class PlayAlongPanel {
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             requestProjection();
         } else {
-            DrumService.status = "Needs the microphone/recording permission: Android requires it "
-                    + "for capturing other apps' audio (the microphone itself is not used).";
+            DrumService.status = "Needs the recording permission to capture other apps (the mic isn't used).";
         }
         return true;
     }

@@ -136,13 +136,9 @@ final class MidiPresets {
         p.add(new Preset("None (pads play their own notes)", "", new ArrayList<>()));
 
         p.add(new Preset("ATV xD3 (EXS series) - from kit files, unconfirmed",
-                "ATV publishes no MIDI note list for the xD3. These notes are the per-pad noteNum "
-                        + "values stored in xD3 kit files, identical in a kit exported from Andy's module "
-                        + "and ATV's add-on kits (andymantell/ATV-EXS-5-kit-spec, SPEC.md section 6.1). "
-                        + "That the module's MIDI out sends the same notes is not yet confirmed: run "
-                        + "Learn my module to check. The xD3 uses one bow note (46) at every pedal "
-                        + "position, so 46 and 26 switch open/closed by CC4; if the pedal sends a "
-                        + "different CC, use Learn my module instead.",
+                "ATV publishes no xD3 note list. These notes come from xD3 kit files "
+                        + "(andymantell/ATV-EXS-5-kit-spec) and aren't confirmed against its MIDI out: "
+                        + "run Learn my module to check. Hi-hat open/closed follows CC4.",
                 new B().add("Kick", 36, 36)
                         .add("Snare head", 38, 38)
                         .add("Snare rim", 40, 40)

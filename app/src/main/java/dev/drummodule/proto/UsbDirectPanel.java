@@ -169,8 +169,7 @@ final class UsbDirectPanel {
         root.setOrientation(LinearLayout.VERTICAL);
 
         autoBox = new CheckBox(activity);
-        autoBox.setText("Use a USB audio interface automatically when it is plugged in "
-                + "(and keep the phone speaker silent while it is)");
+        autoBox.setText("Use a USB audio interface automatically when plugged in (mutes the phone speaker)");
         autoBox.setTextSize(12);
         autoBox.setChecked(prefs.getBoolean(PREF_AUTO, true));
         autoBox.setOnCheckedChangeListener((b, on) -> {
@@ -193,8 +192,7 @@ final class UsbDirectPanel {
         row1.addView(latencySpinner);
         root.addView(row1);
         TextView latencyHint = new TextView(activity);
-        latencyHint.setText("How much audio is queued ahead of the interface. Lower feels tighter; "
-                + "if you hear crackles (Underruns in Debug counts up), pick the next one up. "
+        latencyHint.setText("Lower feels tighter. If it crackles (Underruns in Debug rise), go up one. "
                 + "Applies on the next Start.");
         latencyHint.setTextSize(12);
         root.addView(latencyHint);
@@ -205,13 +203,13 @@ final class UsbDirectPanel {
         row2.addView(rateSpinner);
         root.addView(row2);
         TextView outputsHint = new TextView(activity);
-        outputsHint.setText("Which outputs the drums, click and play-along use is set in Mix > Outputs.");
+        outputsHint.setText("Output routing is in Mix > Outputs.");
         outputsHint.setTextSize(12);
         root.addView(outputsHint);
 
         directMidiBox = new CheckBox(activity);
-        directMidiBox.setText("Read the interface's MIDI input in the driver (untick to use the "
-                + "MIDI input chosen on the Setup page for it instead)");
+        directMidiBox.setText("Read the interface's MIDI in through the driver (untick to use the Setup page's "
+                + "MIDI input)");
         directMidiBox.setTextSize(12);
         directMidiBox.setChecked(prefs.getBoolean(PREF_MIDI, true));
         root.addView(directMidiBox);
@@ -361,15 +359,15 @@ final class UsbDirectPanel {
         } else if (d == null) {
             text = "No USB audio interface plugged in. Using phone audio.";
         } else if (!autoBox.isChecked()) {
-            text = name(d) + " is plugged in. Automatic use is switched off (Advanced).";
+            text = name(d) + " is plugged in. Automatic use is off (Advanced).";
             action = "Start";
         } else if (!usb.hasPermission(d)) {
-            text = name(d) + " is plugged in. Android needs your OK before the app can use it.";
+            text = name(d) + " is plugged in. Android needs your OK to use it.";
             action = "Allow USB access";
         } else {
             text = name(d) + " is plugged in but not running"
                     + (lastFailure != null ? " (" + lastFailure + ")" : "")
-                    + ". The phone speaker is kept silent.";
+                    + ". The phone speaker stays muted.";
             action = "Start";
         }
         if (!text.contentEquals(summaryText.getText())) summaryText.setText(text);
@@ -405,7 +403,7 @@ final class UsbDirectPanel {
         lastFailure = "stopped by you";
         stop(true);
         host.status(speakerBlocked()
-                ? "Direct USB stopped. The phone speaker stays off while the interface is plugged in."
+                ? "Direct USB stopped. The phone speaker stays muted while the interface is plugged in."
                 : "Direct USB stopped; using phone audio");
     }
 
@@ -467,7 +465,7 @@ final class UsbDirectPanel {
             tookMidi = NativeEngine.usbMidiActive();
             if (wantMidi && !tookMidi) {
                 host.status("USB audio running on " + activeName
-                        + ", but the driver could not read its MIDI (see the report in Advanced); using Android MIDI");
+                        + "; its MIDI failed in the driver, using Android MIDI (report in Advanced)");
                 host.restoreAndroidMidi();
             } else {
                 if (!tookMidi && hadMidi) host.restoreAndroidMidi();
@@ -479,8 +477,8 @@ final class UsbDirectPanel {
             if (probeOnly) {
                 host.status("Probe done (nothing was changed)");
             } else {
-                lastFailure = "it failed to start, see the report in Advanced";
-                host.status("USB audio failed to start: see the report in Setup > Advanced");
+                lastFailure = "failed to start, see Advanced";
+                host.status("USB audio failed to start (report in Setup > Advanced)");
                 host.resumeSystemAudio();
             }
         }

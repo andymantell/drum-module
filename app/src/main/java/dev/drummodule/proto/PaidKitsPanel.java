@@ -61,9 +61,8 @@ final class PaidKitsPanel {
 
     View view() {
         LinearLayout root = Skin.column(ctx, 10);
-        root.addView(Skin.hint(ctx, "Paid kits that come with an SFZ file. Buy them on the shop's site, "
-                + "unzip the download, then add the folder from Import. Their note mapping hasn't been "
-                + "checked in this app yet, so pads may need Setup > Pad mapping."));
+        root.addView(Skin.hint(ctx, "Paid kits with an SFZ file. Buy, unzip, then add the folder from Import. "
+                + "Mapping not checked yet: pads may need Setup > Pad mapping."));
         for (PaidKit k : KITS) root.addView(card(k));
         return root;
     }
@@ -80,7 +79,7 @@ final class PaidKitsPanel {
         TextView desc = Skin.text(ctx, k.desc, 13, Skin.regular, Skin.BODY2);
         desc.setLineSpacing(0, 1.2f);
         view.addView(desc);
-        view.addView(Skin.hint(ctx, k.shop + " · buy the " + k.pack + " (it has the SFZ) · mapping not checked"));
+        view.addView(Skin.hint(ctx, k.shop + " · " + k.pack + " has the SFZ"));
 
         LinearLayout actions = Skin.row(ctx, 8);
         Button buy = new Button(ctx);

@@ -75,8 +75,8 @@ final class IrStorePanel {
             return;
         }
         if (KitInstaller.spareBytes(dir, k) < 0) {
-            showError(k, "Not enough free space: this pack needs about "
-                    + KitStorePanel.mb(k.downloadBytes + k.installBytes) + " while it installs.");
+            showError(k, "Not enough space: needs about "
+                    + KitStorePanel.mb(k.downloadBytes + k.installBytes) + " to install.");
             return;
         }
         busyPack = k;
@@ -119,8 +119,7 @@ final class IrStorePanel {
         if (dir == null) return;
         new AlertDialog.Builder(ctx)
                 .setTitle("Remove " + k.name + "?")
-                .setMessage("Deletes these spaces from the phone. Kits that use one go back to the built-in reverb. "
-                        + "You can download them again later.")
+                .setMessage("Kits using these spaces go back to the built-in reverb. You can download them again.")
                 .setPositiveButton("Remove", (d, w) -> worker.execute(() -> {
                     KitInstaller.uninstall(dir, k);
                     ui.post(() -> {
