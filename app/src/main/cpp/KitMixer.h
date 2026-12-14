@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cstdint>
 
+#include "Compressor.h"
 #include "DrumFx.h"
 
 class KitMixer {
@@ -58,6 +59,12 @@ public:
     void setSourceRoute(int source, int dest, bool alsoMain);
     // First of the two interface channels the main mix goes to (0 = outputs 1-2).
     void setMainOutput(int firstChannel);
+    // Per-channel insert compressor (before the fader, so it also shapes
+    // separately routed outputs). See Compressor.h.
+    void setChannelComp(int channel, bool on, float thresholdDb, float ratio, float attackMs, float releaseMs,
+                        float makeupDb);
+    // Largest gain reduction (dB) of a channel's compressor since the last call.
+    float takeChannelGainReduction(int channel);
     // Highest post-fader peak of a channel since the last call (linear).
     float takePeak(int channel);
     // Number of interface channels the current routing needs (at least 2).
@@ -69,7 +76,7 @@ public:
     // (DrumFx::kNumGroups pointers each) and ADDS separately routed channels
     // to the interleaved buffer out (`channels` wide, n frames).
     void mixPads(const float* const* padL, const float* const* padR, int n,
-                 float* const* groupL, float* const* groupR, float* out, int channels);
+                 float* const* groupL, float* const* groupR, float* out, int channels, int sampleRate = 48000);
     // Adds a stereo signal to the main outputs of out.
     void addMain(const float* l, const float* r, int n, float* out, int channels) const;
     // Routes a source given as interleaved stereo (n frames) into out (adds).
@@ -106,4 +113,6 @@ private:
     // Audio-thread state: gains reached at the end of the last block.
     std::array<float, kNumChannels> nowL_ {}, nowR_ {};
     std::array<float, kMaxBlock> tmpL_ {}, tmpR_ {};
+    std::array<Compressor, kNumChannels> comp_;
+    std::array<float, kMaxBlock> compL_ {}, compR_ {};
 };

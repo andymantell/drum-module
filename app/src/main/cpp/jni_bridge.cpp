@@ -357,6 +357,93 @@ JNIEXPORT jlongArray JNICALL JNI_FN(metronomeState)(JNIEnv* env, jclass)
     return arr;
 }
 
+// ---------------------------------------------------------------------------
+// Drum loops (Loops tab)
+// ---------------------------------------------------------------------------
+
+JNIEXPORT void JNICALL JNI_FN(loopSetSequence)(JNIEnv* env, jclass, jfloatArray beats, jbyteArray notes,
+                                               jbyteArray velocities, jfloat lengthBeats, jint beatsPerBar,
+                                               jboolean repeat, jint id, jint switchMode)
+{
+    const jsize n = env->GetArrayLength(beats);
+    if (env->GetArrayLength(notes) != n || env->GetArrayLength(velocities) != n)
+        return;
+    auto seq = std::make_unique<LoopPlayer::Sequence>();
+    std::vector<jfloat> b(static_cast<size_t>(n));
+    std::vector<jbyte> nt(static_cast<size_t>(n)), v(static_cast<size_t>(n));
+    if (n > 0) {
+        env->GetFloatArrayRegion(beats, 0, n, b.data());
+        env->GetByteArrayRegion(notes, 0, n, nt.data());
+        env->GetByteArrayRegion(velocities, 0, n, v.data());
+    }
+    seq->events.reserve(size_t(n));
+    for (jsize i = 0; i < n; ++i)
+        seq->events.push_back({ double(b[size_t(i)]), uint8_t(nt[size_t(i)] & 0x7F), uint8_t(v[size_t(i)] & 0x7F) });
+    seq->lengthBeats = lengthBeats;
+    seq->beatsPerBar = beatsPerBar;
+    seq->repeat = repeat;
+    seq->id = id;
+    engine().loops().setSequence(std::move(seq), LoopPlayer::Switch(std::clamp(int(switchMode), 0, 2)));
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopStart)(JNIEnv*, jclass)
+{
+    engine().loops().start();
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopStop)(JNIEnv*, jclass)
+{
+    engine().loops().stop();
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopSetNoteMap)(JNIEnv* env, jclass, jbyteArray map)
+{
+    if (env->GetArrayLength(map) < 128)
+        return;
+    jbyte raw[128];
+    env->GetByteArrayRegion(map, 0, 128, raw);
+    uint8_t m[128];
+    for (int i = 0; i < 128; ++i)
+        m[i] = uint8_t(raw[i]);
+    engine().loops().setNoteMap(m);
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopSetDynamics)(JNIEnv*, jclass, jfloat scale)
+{
+    engine().loops().setDynamics(scale);
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopSetClickAlong)(JNIEnv*, jclass, jboolean on)
+{
+    engine().loops().setClickAlong(on);
+}
+
+// {running 0/1, position in beats, playing sequence id (-1 none), times a
+// one-shot sequence has finished}.
+JNIEXPORT jdoubleArray JNICALL JNI_FN(loopState)(JNIEnv* env, jclass)
+{
+    const LoopPlayer::State st = engine().loops().state();
+    jdouble vals[4] = { st.running ? 1.0 : 0.0, st.beat, double(st.seqId), double(st.endedCount) };
+    jdoubleArray arr = env->NewDoubleArray(4);
+    env->SetDoubleArrayRegion(arr, 0, 4, vals);
+    return arr;
+}
+
+// {total loop notes played, then the app notes played since `since`}.
+JNIEXPORT jlongArray JNICALL JNI_FN(loopHitsSince)(JNIEnv* env, jclass, jlong since)
+{
+    std::vector<uint8_t> notes;
+    const int64_t total = engine().loops().hitsSince(since, notes);
+    std::vector<jlong> vals;
+    vals.reserve(notes.size() + 1);
+    vals.push_back(total);
+    for (uint8_t n : notes)
+        vals.push_back(n);
+    jlongArray arr = env->NewLongArray(jsize(vals.size()));
+    env->SetLongArrayRegion(arr, 0, jsize(vals.size()), vals.data());
+    return arr;
+}
+
 // ---- Playback capture (other apps' audio mixed into the output) ----
 
 JNIEXPORT void JNICALL JNI_FN(setCaptureActive)(JNIEnv*, jclass, jboolean on, jint sampleRate)
@@ -432,6 +519,21 @@ JNIEXPORT void JNICALL JNI_FN(fxSetSend)(JNIEnv*, jclass, jint group, jfloat lev
     engine().fx().setSend(group, level);
 }
 
+JNIEXPORT void JNICALL JNI_FN(fxSetReverbImpulse)(JNIEnv*, jclass, jboolean on)
+{
+    engine().fx().setReverbImpulse(on);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetImpulseFile)(JNIEnv* env, jclass, jstring path)
+{
+    engine().fx().setImpulseFile(toString(env, path));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(fxImpulseStatus)(JNIEnv* env, jclass)
+{
+    return env->NewStringUTF(engine().fx().impulseStatus().c_str());
+}
+
 JNIEXPORT jfloat JNICALL JNI_FN(fxTakeGainReduction)(JNIEnv*, jclass)
 {
     return engine().fx().takeGainReductionDb();
@@ -448,6 +550,37 @@ JNIEXPORT void JNICALL JNI_FN(mixSetChannel)(JNIEnv*, jclass, jint channel, jflo
                                              jboolean mute, jboolean solo)
 {
     engine().mixer().setChannel(channel, gain, pan, mute, solo);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetComp)(JNIEnv*, jclass, jint channel, jboolean on, jfloat thresholdDb,
+                                          jfloat ratio, jfloat attackMs, jfloat releaseMs, jfloat makeupDb)
+{
+    engine().mixer().setChannelComp(channel, on, thresholdDb, ratio, attackMs, releaseMs, makeupDb);
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(mixTakeCompReduction)(JNIEnv*, jclass, jint channel)
+{
+    return engine().mixer().takeChannelGainReduction(channel);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetCompressorExtras)(JNIEnv*, jclass, jfloat mix, jfloat sidechainHz)
+{
+    engine().fx().setCompressorExtras(mix, sidechainHz);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetLimiter)(JNIEnv*, jclass, jboolean on, jfloat ceilingDb)
+{
+    engine().fx().setLimiter(on, ceilingDb);
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(fxTakeLimiterReduction)(JNIEnv*, jclass)
+{
+    return engine().fx().takeLimiterReductionDb();
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(fxBusPeakDb)(JNIEnv*, jclass)
+{
+    return engine().fx().busPeakDb();
 }
 
 JNIEXPORT void JNICALL JNI_FN(mixSetTune)(JNIEnv*, jclass, jint channel, jfloat cents)
@@ -615,18 +748,20 @@ JNIEXPORT jstring JNICALL JNI_FN(takeWriteMidi)(JNIEnv* env, jclass, jstring dir
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(takeRerender)(JNIEnv* env, jclass, jstring dir, jstring outWav, jstring kitPath,
-                                              jbyteArray table, jfloatArray fx)
+                                              jbyteArray table, jfloatArray fx, jstring impulsePath)
 {
     unsigned char t[128];
     env->GetByteArrayRegion(table, 0, 128, reinterpret_cast<jbyte*>(t));
-    float f[15] = {};
-    env->GetFloatArrayRegion(fx, 0, std::min<jsize>(15, env->GetArrayLength(fx)), f);
+    float f[20] = {};
+    f[16] = 1.0f;  // compressor mix, for callers that send fewer values
+    f[19] = -1.0f; // limiter ceiling
+    env->GetFloatArrayRegion(fx, 0, std::min<jsize>(20, env->GetArrayLength(fx)), f);
     uint8_t channels[128];
     engine().kitNoteChannels(channels);
     gJobProgress.store(0.0f);
     gJobCancel.store(false);
     return errOrNull(env, rerenderDrums(toString(env, dir), toString(env, outWav), toString(env, kitPath), t, f,
-                                        &gJobProgress, &gJobCancel, channels));
+                                        toString(env, impulsePath), &gJobProgress, &gJobCancel, channels));
 }
 
 JNIEXPORT jfloat JNICALL JNI_FN(takeJobProgress)(JNIEnv*, jclass)

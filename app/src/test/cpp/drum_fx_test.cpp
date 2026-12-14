@@ -124,6 +124,59 @@ static void testCompressorStatic()
     CHECK(std::fabs(g2 - 3.0f) < 0.05f, "below-threshold gain %.2f dB, want +3", g2);
 }
 
+// Parallel mix, sidechain high-pass, limiter and the bus peak tracker.
+static void testCompressorExtras()
+{
+    const float amp = std::pow(10.0f, -6.0f / 20.0f);
+    auto square = [&](int period) { return [=](int g, int i) { return g == DrumFx::Kick ? ((i / period) & 1 ? amp : -amp) : 0.0f; }; };
+    {
+        // Mix 50%: half dry (1.0) plus half wet (-6 dB = 0.501) -> 0.75 = -2.5 dB.
+        auto fx = std::make_unique<DrumFx>();
+        fx->setCompressor(true, -18.0f, 4.0f, 1.0f, 50.0f, 3.0f);
+        fx->setCompressorExtras(0.5f, 0.0f);
+        std::vector<float> l, r;
+        run(*fx, kRate, square(50), l, r);
+        const float gainDb = 20.0f * std::log10(std::fabs(l.back()) / amp);
+        CHECK(std::fabs(gainDb - 20.0f * std::log10(0.5f + 0.5f * 0.501f)) < 0.1f, "parallel gain %.2f dB", gainDb);
+    }
+    {
+        // A 40 Hz square (mostly low end): with a 150 Hz sidechain high-pass the
+        // detector sees much less, so the reduction drops.
+        float gr[2];
+        for (int k = 0; k < 2; ++k) {
+            auto fx = std::make_unique<DrumFx>();
+            fx->setCompressor(true, -18.0f, 4.0f, 5.0f, 100.0f, 0.0f);
+            fx->setCompressorExtras(1.0f, k ? 150.0f : 0.0f);
+            std::vector<float> l, r;
+            run(*fx, kRate, [&](int g, int i) {
+                return g == DrumFx::Kick ? amp * std::sin(2.0f * 3.14159265f * 40.0f * float(i) / kRate) : 0.0f;
+            }, l, r);
+            gr[k] = fx->takeGainReductionDb();
+        }
+        CHECK(gr[0] > 6.0f && gr[1] < gr[0] - 6.0f, "sidechain HPF: GR %.1f dB without, %.1f dB with", gr[0], gr[1]);
+    }
+    {
+        // Limiter: +6 dBFS peaks never leave above the -1 dB ceiling.
+        auto fx = std::make_unique<DrumFx>();
+        fx->setLimiter(true, -1.0f);
+        const float hot = 2.0f;
+        std::vector<float> l, r;
+        run(*fx, kRate, [&](int g, int i) { return g == DrumFx::Snare ? ((i % 4800) < 20 ? hot : 0.1f * std::sin(0.01f * i)) : 0.0f; }, l, r);
+        float peak = 0;
+        for (float v : l)
+            peak = std::max(peak, std::fabs(v));
+        CHECK(peak <= std::pow(10.0f, -1.0f / 20.0f) + 1e-4f, "limiter let %.3f through", peak);
+        CHECK(fx->takeLimiterReductionDb() > 6.0f, "limiter reduction not reported");
+        CHECK(std::fabs(fx->busPeakDb() - 20.0f * std::log10(hot)) < 1.0f, "bus peak %.1f dB", fx->busPeakDb());
+        // Off: untouched.
+        auto off = std::make_unique<DrumFx>();
+        l.clear();
+        r.clear();
+        run(*off, kRate / 4, [&](int g, int i) { return g == DrumFx::Snare && i == 100 ? hot : 0.0f; }, l, r);
+        CHECK(std::fabs(l[100] - hot) < 1e-6f, "limiter off changed the signal");
+    }
+}
+
 // Attack time: after a step up, the reduction reaches ~63% of its final value
 // after about one attack time constant.
 static void testCompressorAttack()
@@ -195,9 +248,10 @@ static void testReverb()
                 std::printf("  %-6s size %.1f decay %.1f s: RT60 %.2f s, energy %.2f\n", names[type], size, decay, s.rt60,
                             s.energyRatio);
                 CHECK(s.finite, "reverb output not finite");
-                // High-frequency damping shortens the decay a little; the
-                // RT60 setting is the low/mid decay. Allow 50%..115%.
-                CHECK(s.rt60 > decay * 0.5 && s.rt60 < decay * 1.15, "%s RT60 %.2f for decay %.1f", names[type], s.rt60,
+                // Cloud Seed (the built-in reverb at 48 kHz). Damping shortens the
+                // decay a little; at very short settings the diffusers' own
+                // smearing sets a floor (~0.6 s), so allow 50%..135%.
+                CHECK(s.rt60 > decay * 0.5 && s.rt60 < decay * 1.35, "%s RT60 %.2f for decay %.1f", names[type], s.rt60,
                       decay);
                 CHECK(s.energyRatio > 0.6 && s.energyRatio < 1.6, "%s energy ratio %.2f", names[type], s.energyRatio);
             }
@@ -304,6 +358,7 @@ int main()
     testBypass();
     testCompressorStatic();
     testCompressorAttack();
+    testCompressorExtras();
     testReverb();
     testSends();
     testReverbOff();

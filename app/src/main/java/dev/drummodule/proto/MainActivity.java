@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
     private PlayAlongPanel playAlong;
     private TakesPanel takesPanel;
     private ClickTab clickTab;
+    private LoopsTab loopsTab;
+    private long loopHitCount = -1;
     private FxTab fxTab;
     private MixTab mixTab;
     private int lastOutputChannels = -1;
@@ -121,6 +123,12 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         audioManager = getSystemService(AudioManager.class);
         midiManager = getSystemService(MidiManager.class);
+        // Phones stay portrait (manifest). Tablets and unfolded foldables may
+        // rotate; Play has a landscape layout for them. (Android 16+ ignores the
+        // portrait lock on these screens anyway for apps targeting API 36.)
+        if (getResources().getConfiguration().smallestScreenWidthDp >= 600) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        }
         buildUi();
 
         audioManager.registerAudioDeviceCallback(new AudioDeviceCallback() {
@@ -227,6 +235,7 @@ public class MainActivity extends Activity {
         usbPanel.shutdown();
         playAlong.shutdown();
         clickTab.shutdown();
+        if (loopsTab != null) loopsTab.shutdown();
         mixTab.shutdown();
         playAlongTransport.shutdown();
         if (takesPanel != null) takesPanel.shutdown();
@@ -265,6 +274,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             updateLastHit();
+            updateLoopFlashes();
             updateLoadElapsed();
             if (currentTab == TAB_SETUP && setupPage == SETUP_VELOCITY) velocityPanel.tick();
             if (currentTab == TAB_SETUP && setupPage == SETUP_HIHAT) hiHatPanel.tick();
@@ -509,6 +519,12 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ kits
 
+    private File irsDir() {
+        File dir = getExternalFilesDir("irs");
+        if (dir != null && !dir.isDirectory()) dir.mkdirs();
+        return dir;
+    }
+
     private File kitsDir() {
         File dir = getExternalFilesDir("kits");
         if (dir != null && !dir.isDirectory()) dir.mkdirs();
@@ -630,9 +646,13 @@ public class MainActivity extends Activity {
         ClickSettings clickSettings = new ClickSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         clickSettings.applyAll();
         clickTab = new ClickTab(this, clickSettings);
+        // Drum loops: through the kit, at the click's tempo; keep playing across tabs.
+        loopsTab = new LoopsTab(this, new LoopSettings(getSharedPreferences(PREFS, MODE_PRIVATE)), clickTab);
+        loopsTab.applyAll();
         songPlayer = new SongPlayer(this, clickTab);
         playAlongTransport = new PlayAlongTransport(this, clickTab, songPlayer);
         // Drum FX + master volume: defaults pushed now, each kit's own settings on load.
+        IrCatalog.dir = irsDir(); // reverb spaces (impulse responses), see IrStorePanel
         FxSettings fxSettings = new FxSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         fxSettings.apply();
         fxTab = new FxTab(this, fxSettings);
@@ -663,13 +683,14 @@ public class MainActivity extends Activity {
                 if (titleView != null) updateTopBar();
             }
         });
+        fxTab.setMixer(mixerSettings, () -> mixTab.refreshStrips());
         // Velocity scaling (Setup > Velocity), pushed before MIDI connects.
         velocitySettings = new VelocitySettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         velocitySettings.apply();
 
         // Panels other tabs need are created first, in the order the old screen made them.
         tabPages[TAB_SETUP] = page(buildSetupTab());
-        tabPages[TAB_PLAY] = page(buildPlayTab());
+        tabPages[TAB_PLAY] = buildPlayTab();
         // Kits' Installed / Store / Import bar stays put while the list scrolls.
         kitsScroll = page(buildKitsTab());
         LinearLayout kitsFrame = new LinearLayout(this);
@@ -693,6 +714,9 @@ public class MainActivity extends Activity {
         LinearLayout clickCol = pageColumn();
         clickTab.buildPage(clickCol);
         tabPages[TAB_CLICK] = page(clickCol);
+        LinearLayout loopsCol = pageColumn();
+        loopsTab.buildPage(loopsCol);
+        tabPages[TAB_LOOPS] = page(loopsCol);
         for (View p : tabPages) content.addView(p, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         showTab(TAB_PLAY);
@@ -710,12 +734,12 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ shell
 
-    private static final int TAB_PLAY = 0, TAB_KITS = 1, TAB_FX = 2, TAB_CLICK = 3, TAB_SETUP = 4;
-    private static final String[] TAB_NAMES = { "Play", "Kits", "Mix", "Click", "Setup" };
-    private static final String[] TAB_TITLES = { "", "Kits", "Effects", "Metronome", "Setup" };
-    private final View[] tabPages = new View[5];
-    private final View[] tabMarks = new View[5];
-    private final TextView[] tabLabels = new TextView[5], tabNums = new TextView[5];
+    private static final int TAB_PLAY = 0, TAB_KITS = 1, TAB_FX = 2, TAB_LOOPS = 3, TAB_CLICK = 4, TAB_SETUP = 5;
+    private static final String[] TAB_NAMES = { "Play", "Kits", "Mix", "Loops", "Click", "Setup" };
+    private static final String[] TAB_TITLES = { "", "Kits", "Effects", "Drum loops", "Metronome", "Setup" };
+    private final View[] tabPages = new View[6];
+    private final View[] tabMarks = new View[6];
+    private final TextView[] tabLabels = new TextView[6], tabNums = new TextView[6];
     private int currentTab = TAB_PLAY;
     private TextView titleView, subtitleView, chipText;
     private View chipDot;
@@ -782,7 +806,7 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setPadding(Skin.dp(8), 0, Skin.dp(8), Skin.dp(6));
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < TAB_NAMES.length; i++) {
             final int tab = i;
             FrameLayout cell = new FrameLayout(this);
             cell.setMinimumHeight(Skin.dp(58));
@@ -813,7 +837,7 @@ public class MainActivity extends Activity {
 
     private void showTab(int tab) {
         currentTab = tab;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < TAB_NAMES.length; i++) {
             boolean on = i == tab;
             tabPages[i].setVisibility(on ? View.VISIBLE : View.GONE);
             tabMarks[i].setVisibility(on ? View.VISIBLE : View.INVISIBLE);
@@ -823,6 +847,7 @@ public class MainActivity extends Activity {
             tabLabels[i].setSelected(on);
         }
         mixTab.setVisible(tab == TAB_FX);
+        loopsTab.setVisible(tab == TAB_LOOPS);
         updateTopBar();
     }
 
@@ -1056,11 +1081,60 @@ public class MainActivity extends Activity {
         // A loaded kit whose regions all span every key tells us nothing: show all pads.
         kitKeys = any || loadedKitPath == null ? keys : null;
         stage.setKitKeys(kitKeys, kitNoteMap);
+        if (loopsTab != null) loopsTab.onKit(kitKeys, kitNoteMap);
         if (mixTab != null) mixTab.refreshAvailability();
     }
 
+    // Play is laid out two ways: phone (and tablet portrait) stacks the kit over
+    // the cards and scrolls; a wide landscape screen puts the kit, sized to the
+    // height, on the left and the cards in a side panel on the right.
+    private FrameLayout playHost;
+    private View playStage;
+    private LinearLayout playCards;
+    private Boolean playWide;
+
+    /** Wide landscape: a tablet or unfolded foldable held sideways. */
+    private boolean playShouldBeWide(android.content.res.Configuration c) {
+        return c.screenWidthDp > c.screenHeightDp && c.screenWidthDp >= 720;
+    }
+
+    private void applyPlayLayout(boolean wide) {
+        if (playWide != null && playWide == wide) return;
+        playWide = wide;
+        playHost.removeAllViews();
+        for (View v : new View[] { playStage, playCards }) {
+            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
+        }
+        if (wide) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(Skin.dp(16), Skin.dp(12), Skin.dp(8), Skin.dp(12));
+            // The stage keeps its 358:332 shape and fits the height; it centres itself.
+            row.addView(playStage, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            playCards.setPadding(Skin.dp(8), 0, Skin.dp(8), Skin.dp(8));
+            ScrollView side = page(playCards);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(Skin.dp(340), ViewGroup.LayoutParams.MATCH_PARENT);
+            sp.leftMargin = Skin.dp(8);
+            row.addView(side, sp);
+            playHost.addView(row);
+        } else {
+            LinearLayout col = pageColumn();
+            col.addView(playStage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            playCards.setPadding(0, 0, 0, 0);
+            col.addView(playCards);
+            playHost.addView(page(col));
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (playHost != null) applyPlayLayout(playShouldBeWide(c));
+    }
+
     private View buildPlayTab() {
-        LinearLayout col = pageColumn();
+        LinearLayout col = Skin.column(this, 14);
         stage = new PadStageView(this);
         stage.setListener(p -> {
             if (!p.available) {
@@ -1074,12 +1148,11 @@ public class MainActivity extends Activity {
         });
         FrameLayout stageFrame = new FrameLayout(this);
         stageFrame.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         stageOverlay = buildStageOverlay();
         stageFrame.addView(stageOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        col.addView(stageFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        playStage = stageFrame;
 
         LinearLayout strip = Skin.row(this, 12);
         strip.setBackground(Skin.rounded(Skin.CARD, Skin.RULE, 1, 8));
@@ -1103,6 +1176,7 @@ public class MainActivity extends Activity {
         quick.addView(playAlongTransport.buildQuickCard(this::showPlayAlongOptions),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         col.addView(quick);
+        col.addView(loopsTab.buildQuickCard(() -> showTab(TAB_LOOPS)));
         // Record what you play (drums, click, play-along as separate parts) and play it back.
         takesPanel = new TakesPanel(this, getSharedPreferences(PREFS, MODE_PRIVATE), new TakesPanel.Host() {
             @Override public String kitPath() { return loadedKitPath; }
@@ -1114,7 +1188,10 @@ public class MainActivity extends Activity {
         // Capture controls and sources live in the play-along sheet, opened
         // from the quick card's options button.
         playAlong = new PlayAlongPanel(this, songPlayer);
-        return col;
+        playCards = col;
+        playHost = new FrameLayout(this);
+        applyPlayLayout(playShouldBeWide(getResources().getConfiguration()));
+        return playHost;
     }
 
     /** The quick strip's options button: the play-along sheet. */
@@ -1656,6 +1733,17 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ pad mapping
+
+    /** Pads flash for drum-loop notes too, so you can see the kit playing. */
+    private void updateLoopFlashes() {
+        if (currentTab != TAB_PLAY) {
+            loopHitCount = -1;
+            return;
+        }
+        long[] h = NativeEngine.loopHitsSince(loopHitCount < 0 ? Long.MAX_VALUE : loopHitCount);
+        if (loopHitCount >= 0) for (int i = 1; i < h.length; i++) stage.flashKitNote((int) h[i]);
+        loopHitCount = h[0];
+    }
 
     private void updateLastHit() {
         long[] hit = NativeEngine.lastHit();

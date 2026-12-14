@@ -13,7 +13,8 @@
 #include <vector>
 
 std::string rerenderDrums(const std::string& takeDir, const std::string& outWav, const std::string& kitPath,
-                          const unsigned char noteTable[128], const float fx[15], std::atomic<float>* progress,
+                          const unsigned char noteTable[128], const float fx[20], const std::string& impulsePath,
+                          std::atomic<float>* progress,
                           const std::atomic<bool>* cancel, const unsigned char* channelOfNote)
 {
     std::vector<takefiles::Event> events;
@@ -60,9 +61,17 @@ std::string rerenderDrums(const std::string& takeDir, const std::string& outWav,
 
     DrumFx drumFx;
     drumFx.setCompressor(fx[0] > 0.5f, fx[1], fx[2], fx[3], fx[4], fx[5]);
+    drumFx.setCompressorExtras(fx[16], fx[17]);
+    drumFx.setLimiter(fx[18] > 0.5f, fx[19]);
     drumFx.setReverb(fx[6] > 0.5f, int(fx[7]), fx[8], fx[9], fx[10]);
     for (int g = 1; g <= 4; ++g)
         drumFx.setSend(g, fx[10 + g]);
+    if (fx[15] > 0.5f && !impulsePath.empty()) {
+        // Same space as the live reverb. If the file can't be read, fall back to
+        // the algorithmic reverb rather than failing the whole render.
+        std::string err;
+        drumFx.setReverbImpulse(drumFx.loadImpulseNow(impulsePath, rate, err));
+    }
 
     WavWriter out;
     if (!out.open(outWav, rate, 2, 24))
@@ -124,7 +133,7 @@ std::string rerenderDrums(const std::string& takeDir, const std::string& outWav,
             gr[g] = gbr[g];
         }
         synth.renderBlock(ptrs, size_t(n), KitMixer::kNumChannels);
-        mixer.mixPads(pl, pr, n, gbl, gbr, separate.data(), 2);
+        mixer.mixPads(pl, pr, n, gbl, gbr, separate.data(), 2, rate);
         drumFx.process(gl, gr, L.data(), R.data(), n, rate);
         for (int i = 0; i < n; ++i) {
             inter[size_t(2 * i)] = L[size_t(i)];

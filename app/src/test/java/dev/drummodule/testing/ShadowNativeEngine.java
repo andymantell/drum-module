@@ -81,10 +81,29 @@ public class ShadowNativeEngine {
     @Implementation protected static void metronomeCountIn(int bars, boolean keep) {}
     @Implementation protected static float metronomeTap() { return 0f; }
     @Implementation protected static long[] metronomeState() { return new long[] { 1, 1, 6, 0, 0, 9600 }; }
+    @Implementation protected static void loopSetSequence(float[] b, byte[] n, byte[] v, float len, int bpb, boolean rep, int id, int sw) { loopSeqId = id; }
+    @Implementation protected static void loopStart() { loopRunning = true; }
+    @Implementation protected static void loopStop() { loopRunning = false; }
+    @Implementation protected static void loopSetNoteMap(byte[] m) {}
+    @Implementation protected static void loopSetDynamics(float s) {}
+    @Implementation protected static void loopSetClickAlong(boolean on) {}
+    @Implementation protected static double[] loopState() { return new double[] { loopRunning ? 1 : 0, loopRunning ? 5.5 : 0, loopSeqId, 0 }; }
+    @Implementation protected static long[] loopHitsSince(long since) { return new long[] { 0 }; }
+    public static boolean loopRunning;
+    public static int loopSeqId = -1;
     // Drum FX: a little gain reduction so the meter shows in screenshots.
     @Implementation protected static void fxSetCompressor(boolean on, float t, float r, float a, float rel, float m) {}
     @Implementation protected static void fxSetReverb(boolean on, int type, float size, float decay, float mix) {}
     @Implementation protected static void fxSetSend(int group, float level) {}
+    @Implementation protected static void fxSetReverbImpulse(boolean on) {}
+    @Implementation protected static void fxSetCompressorExtras(float mix, float hz) {}
+    @Implementation protected static void fxSetLimiter(boolean on, float ceilingDb) {}
+    @Implementation protected static float fxTakeLimiterReduction() { return 1.5f; }
+    @Implementation protected static float fxBusPeakDb() { return -6f; }
+    @Implementation protected static void mixSetComp(int c, boolean on, float t, float r, float a, float rel, float m) {}
+    @Implementation protected static float mixTakeCompReduction(int c) { return c == 2 ? 4f : 0f; }
+    @Implementation protected static void fxSetImpulseFile(String path) {}
+    @Implementation protected static String fxImpulseStatus() { return ""; }
     @Implementation protected static float fxTakeGainReduction() { return 4.5f; }
     @Implementation protected static void setMasterVolume(float gain) {}
     // Kit mixer and routing: some level on the drums so the meters show.
@@ -121,7 +140,7 @@ public class ShadowNativeEngine {
     @Implementation protected static long[] takeStatus() { return player.clone(); }
     @Implementation protected static String takeExport(String d, String o, int f, float[] g) { return null; }
     @Implementation protected static String takeWriteMidi(String d, String o, byte[] t, double b, int r) { return null; }
-    @Implementation protected static String takeRerender(String d, String o, String k, byte[] t, float[] fx) { return null; }
+    @Implementation protected static String takeRerender(String d, String o, String k, byte[] t, float[] fx, String ir) { return null; }
     @Implementation protected static float takeJobProgress() { return 0f; }
     @Implementation protected static void takeJobCancel() {}
 }

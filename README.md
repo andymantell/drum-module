@@ -12,7 +12,7 @@ pads -> your e-drum module --MIDI--> USB audio interface <--USB-C--> Android pho
 
 It started as a way to replace the sounds of one ATV EXS-5 kit with better,
 multi-sampled ones, and it is still a hobby project tested on that one kit. It is
-not on the Play Store. Version 1.5.0 is the current build on `main`.
+not on the Play Store. Version 1.8.0 is the current build on `main`.
 
 **Status, in one line:** direct USB audio and YouTube play-along have been confirmed
 on one real setup (below). Most other features are built and covered by automated
@@ -27,7 +27,7 @@ it worked or not.
 
 | Kit and module | MIDI connection | Audio interface | Phone | App build | Confirmed working | Not confirmed / didn't work | Date |
 |---|---|---|---|---|---|---|---|
-| ATV EXS-5 with ATV xD3 module | xD3 5-pin MIDI OUT into the interface's MIDI IN | Behringer UMC1820, straight into the phone's USB-C port | Oppo Find X9 Pro, Android 17 | 0.5.1 | Audio out through the app's direct USB driver; YouTube playing in the background and mixed into the drum output (play-along capture) | MIDI read by the direct USB driver (did not work in that test; a fix landed afterwards and has not been retested). Everything added since 0.5.1, including the 1.5.0 build on `main`. | 2026-12-14 |
+| ATV EXS-5 with ATV xD3 module | xD3 5-pin MIDI OUT into the interface's MIDI IN | Behringer UMC1820, straight into the phone's USB-C port | Oppo Find X9 Pro, Android 17 | 0.5.1 | Audio out through the app's direct USB driver; YouTube playing in the background and mixed into the drum output (play-along capture) | MIDI read by the direct USB driver (did not work in that test; a fix landed afterwards and has not been retested). Everything added since 0.5.1, including the 1.8.0 build on `main`. | 2026-12-14 |
 
 Notes on this row:
 
@@ -51,12 +51,16 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | Velocity check | Setup > Velocity: hit soft to hard, see how your module's velocities fit the kit's layers, and scale them | Tests |
 | Hi-hat pedal | Setup > Hi-hat pedal: live pedal graphic, calibration, closed point, curve, optional app-made foot splash ([details](docs/hihat-pedal.md)) | Tests |
 | Cymbal choke | Grabbing a cymbal (poly aftertouch) stops it ringing ([details](docs/cymbal-choke.md)) | Tests |
-| Mix | Per-pad volume, pan, tuning, mute and solo; drum-bus compressor and reverb with per-group sends; master volume; send individual pads, the click or the play-along to separate interface outputs | Tests |
+| Mix | Per-pad volume, pan, tuning, mute and solo, and a compressor on each pad; master volume; send individual pads, the click or the play-along to separate interface outputs | Tests |
+| Compression | FX tab: drum-bus compressor with Mix (parallel compression) and a low-cut on its detector, an output limiter, and presets (Natural, Punchy rock, Tight studio, Parallel smash, Live room) that set the bus and per-pad compressors from your kit's measured level | Tests |
+| Reverb | FX tab: built-in reverb based on [Cloud Seed](https://github.com/GhostNoteAudio/CloudSeedCore) (Room, Studio, Hall, Plate) with per-group sends (kick, snare, toms, cymbals), or **Real space**: convolution with impulse responses of real rooms, downloaded from an in-app store ([details](docs/reverb-spaces.md)) | Tests (CPU measured on a PC only) |
+| Drum loops | Loops tab: 27 grooves (rock, pop, funk, hip-hop, 12/8 blues, jazz, Latin, reggae, country) played through the loaded kit, mixer and effects, at the click's tempo and in step with it; keeps playing on other tabs and in the background. Song forms (verse 8 bars, chorus 4, ...) with fills and crashes ([details](docs/drum-loops.md)) | Tests |
 | Metronome | Click tab: tempo, time signatures, three synthesised click sounds, count-in | Tests |
 | Play-along: other apps | Captures audio from apps such as YouTube and mixes it into the output, so it reaches your headphones along with the drums | HW |
 | Play-along: files | Load a song or video file; slow down (0.5x to 1.25x), A-B loop, count-in | Tests |
 | Record takes | Records drums, click and track separately; play back, re-render through another kit, export as WAV, FLAC or MIDI, and share | Tests |
 | Latency readouts | Setup > Advanced > Debug shows the output path, buffer, underruns, CPU load and an estimated MIDI-in to sound-out time | Tests |
+| Tablet landscape | On screens at least 720 dp wide in landscape, the Play tab puts the kit on the left, sized to the screen height, with the other Play cards in a scrolling side panel. Tablets follow the device rotation; phones stay portrait. | Tests (screenshot renders at 1280x800 and 800x1280 dp) |
 
 ## What has been verified
 
@@ -71,12 +75,13 @@ Being exact matters here, because this is tested on one setup by one person.
 
 **Not yet on real hardware:** MIDI read by the direct USB driver, auto-start on
 plug-in, multi-channel outputs, the kit store downloads on a phone, velocity check,
-hi-hat pedal, cymbal choke, mixer, effects, metronome, file play-along, recording,
-any other interface, module or phone, and the real end-to-end latency.
+hi-hat pedal, cymbal choke, mixer, effects, metronome, drum loops, file play-along,
+recording, any other interface, module or phone, any tablet (the tablet layout), the
+reverb and compressor CPU cost on a phone, and the real end-to-end latency.
 
 **Automatically tested** (in CI on every pull request): the USB driver's descriptor
 parsing, sample formats, feedback handling and stream loop against a simulated
-device, and the native engine parts (effects, mixer, metronome, file player, takes,
+device, and the native engine parts (effects, mixer, metronome, drum loop player, file player, takes,
 FLAC encoder, kit routing) with host tests in `app/src/test/cpp/`. The Java side has
 Robolectric tests, including screenshot tests.
 
@@ -154,7 +159,7 @@ sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
 ## How it works
 
 - **Audio engine** (`app/src/main/cpp/DrumEngine.cpp`): owns the sfizz synth and
-  renders each audio block: drums -> kit mixer -> effects -> metronome -> play-along ->
+  renders each audio block: drums (pads and drum-loop notes) -> kit mixer -> effects -> metronome -> play-along ->
   master volume. MIDI is applied at the start of each block. Kit loading never blocks
   the audio thread (it outputs silence while a kit loads).
 - **USB driver** (`app/src/main/cpp/usb/`): a generic USB Audio Class driver written
@@ -168,7 +173,7 @@ sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
 - **Play-along capture**: a foreground service uses Android's AudioPlaybackCapture
   to take other apps' audio and mix it after the drum effects.
 - **UI** (`app/src/main/java/dev/drummodule/proto/`): plain Android views in Java,
-  no AndroidX. Tabs: Play, Kits, Mix, Click, Setup.
+  no AndroidX. Tabs: Play, Kits, Mix, Loops, Click, Setup.
 
 ## Limitations
 
@@ -179,6 +184,8 @@ sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
   trigger-to-MIDI time or 5-pin MIDI transmission. Nobody has measured the real
   end-to-end latency yet.
 - The USB driver only covers class-compliant interfaces with no special setup needs.
+- Tablets: only the Play tab has a landscape layout. Kits, Mix, Loops, Click and Setup
+  use the phone layout stretched to the full width.
 - One pad mapping is shared by all kits (store kits add their own note maps on top).
 - Play-along capture only works for apps that allow it (YouTube does on the tested
   phone; apps that block capture stay silent).
@@ -231,6 +238,14 @@ Third-party code:
 - [Oboe](https://github.com/google/oboe) (Apache 2.0).
 - [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/)
   (Apache 2.0), to unpack `.tar.bz2` kits.
+- [Cloud Seed](https://github.com/GhostNoteAudio/CloudSeedCore) by Ghost Note Audio
+  (MIT), the built-in reverb, vendored with small patches in
+  [app/src/main/cpp/cloudseed/](app/src/main/cpp/cloudseed/README.md).
+- [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) by HiFi-LoFi (MIT),
+  for the real-space reverb.
+- Drum-loop grooves and fills: written for this app as step patterns
+  ([Grooves.java](app/src/main/java/dev/drummodule/proto/Grooves.java)); no third-party
+  MIDI or loop libraries, so they are under this project's MIT licence.
 - Fonts: Archivo and IBM Plex Mono (SIL Open Font License, copies in
   [docs/licenses/](docs/licenses/)).
 
@@ -250,6 +265,16 @@ author, licence and a link to the source. The kits and their licences:
 | SM Drums | Scott McLean, Tod Stillwell, Suleiman Ali; SFZ by D. Smolken; via sfzinstruments | Free; the authors name no licence, sfzinstruments lists it as public domain |
 
 Full details, download sizes and what was checked: [docs/kit-store.md](docs/kit-store.md).
+
+Reverb impulse responses are not part of the repository either. FX > Real space
+downloads them on request:
+
+| Pack | Author / source | Licence |
+|---|---|---|
+| Chatham Historic Dockyard (17 real spaces) | Sonic Palimpsest project, [University of Kent](https://research.kent.ac.uk/sonic-palimpsest/impulse-responses/) | CC BY 4.0 |
+| Voxengo (16 computer-modelled spaces, not recordings) | Aleksey Vaneev, [voxengo.com](https://www.voxengo.com/impulses/) | Free, distributed unaltered |
+
+Details and attribution: [docs/reverb-spaces.md](docs/reverb-spaces.md).
 Kits > Paid only links to the seller (Drumdrops); the app does not download or
 redistribute paid kits.
 

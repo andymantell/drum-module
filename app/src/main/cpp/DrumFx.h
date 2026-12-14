@@ -20,10 +20,18 @@
 // Self-contained (no sfizz, Oboe or Android headers) so it can be unit tested
 // on the build machine: see app/src/test/cpp/drum_fx_test.cpp.
 
+#include "Compressor.h"
+#include "ConvReverb.h"
+
 #include <array>
+#include <memory>
 #include <atomic>
 #include <cstdint>
 #include <vector>
+
+namespace Cloudseed {
+class ReverbController;
+}
 
 class DrumFx {
 public:
@@ -39,16 +47,43 @@ public:
     static int groupForKitNote(int note);
 
     DrumFx();
+    ~DrumFx();
+    // Highest sample rate the Cloud Seed reverb runs at; above it the older
+    // built-in FDN reverb is used instead.
+    static constexpr int kCloudSeedMaxRate = 96000;
 
     // --- Settings (UI thread). ---
     void setCompressor(bool on, float thresholdDb, float ratio, float attackMs, float releaseMs, float makeupDb);
-    // size 0..1, decay = RT60 in seconds (0.2..6), mix = reverb return level 0..1
+    // The built-in reverb is Cloud Seed (Ghost Note Audio, MIT; cloudseed/) with
+    // one preset per type. size 0..1, decay = RT60 in seconds (0.2..6), mix = reverb return level 0..1
     // (0.5 = the reverb gives back about as much energy as is sent into it).
     void setReverb(bool on, int type, float size, float decaySeconds, float mix);
+    // Reverb source: false = the algorithmic reverb above (type/size/decay),
+    // true = the impulse response set with setImpulseFile (size and decay do
+    // not apply; mix, sends and on/off do). Switching crossfades over 30 ms.
+    void setReverbImpulse(bool useImpulse);
+    // Impulse response .wav to use when the reverb source is the IR ("" = none).
+    // Loads in the background; see ConvReverb.h.
+    void setImpulseFile(const std::string& path) { conv_.setImpulseFile(path); }
+    std::string impulseStatus() const { return conv_.status(); }
+    // Offline rendering only (no audio thread running): loads the IR at once.
+    bool loadImpulseNow(const std::string& path, int sampleRate, std::string& err)
+    {
+        return conv_.loadNow(path, sampleRate, err);
+    }
     // Reverb send of a group, 0..1. The Other group uses the average of the four
     // named groups' sends (set automatically).
     void setSend(int group, float level);
 
+    // Parallel mix (0..1, 1 = fully compressed) and sidechain high-pass (Hz, 0 = off).
+    void setCompressorExtras(float mix, float sidechainHpfHz);
+    // Output limiter on the drums (after compressor and reverb): instant attack,
+    // 80 ms release, ceiling in dBFS.
+    void setLimiter(bool on, float ceilingDb);
+    float takeLimiterReductionDb();
+    // The drum bus's recent loud peak (dBFS, before the compressor; holds and
+    // falls 0.5 dB/s; -120 = nothing played yet). Presets set thresholds from it.
+    float busPeakDb() const { return busPeakDb_.load(std::memory_order_relaxed); }
     // Largest gain reduction (dB, >= 0) since the last call. For the meter.
     float takeGainReductionDb();
 
@@ -98,25 +133,24 @@ private:
 
     void applySampleRate(int sampleRate);
     void clearState();
+    void clearFdn();
+    void applyCloudSeed(int type, float size, float decay);
+    bool useCloudSeed() const { return csRate_ > 0; }
     void updateReverbTargets();
 
     // Settings (atomics, written by the UI).
-    std::atomic<bool> compOn_ { false };
-    std::atomic<float> thresholdDb_ { -18.0f }, ratio_ { 4.0f }, attackMs_ { 10.0f }, releaseMs_ { 120.0f },
-        makeupDb_ { 0.0f };
+    Compressor bus_;
+    std::atomic<bool> limOn_ { false };
+    std::atomic<float> limCeilDb_ { -1.0f }, limGrDb_ { 0.0f }, busPeakDb_ { -120.0f };
+    float limGainDb_ = 0.0f; // audio thread
     std::atomic<bool> revOn_ { false };
     std::atomic<int> revType_ { Room };
     std::atomic<float> revSize_ { 0.4f }, revDecay_ { 1.2f }, revMix_ { 0.18f };
     std::array<std::atomic<float>, kNumGroups> send_ {};
-    std::atomic<float> grMaxDb_ { 0.0f };
     std::atomic<bool> resetRequested_ { false };
 
     // Audio-thread state.
     int sampleRate_ = 0;
-    // Compressor
-    float envDb_ = 0.0f;   // smoothed gain change, dB (<= 0)
-    float compOnMix_ = 0.0f; // 0 = bypassed, 1 = on (fades)
-    float makeupNow_ = 0.0f;
     // Reverb
     std::array<Delay, kLines> lines_;
     std::array<float, kLines> lineLen_ {};     // current length (samples), glides to target
@@ -129,6 +163,12 @@ private:
     float preLen_ = 1.0f, preTarget_ = 1.0f;
     float dampCoef_ = 0.3f, diffusion_ = 0.6f, modDepth_ = 0.0f;
     float outNorm_ = 1.0f;
+    // Cloud Seed (the built-in reverb at <= kCloudSeedMaxRate).
+    std::unique_ptr<Cloudseed::ReverbController> cs_;
+    int csRate_ = 0;          // rate Cloud Seed is set up for (0 = not usable at this rate)
+    float csNorm_ = 1.0f;     // output scaling, see updateReverbTargets
+    int csFlush_ = 0;         // frames of silence still to feed after switching to the IR
+    std::array<float, kMaxBlock> csL_ {}, csR_ {};
     float hpL_ = 0.0f, hpR_ = 0.0f, hpCoef_ = 0.0f;
     std::array<float, kNumGroups> sendNow_ {};
     float mixNow_ = 0.0f;
@@ -137,4 +177,10 @@ private:
     int lastType_ = -1;
     float lastSize_ = -1.0f, lastDecay_ = -1.0f;
     std::array<float, kMaxBlock> revBufL_ {}, revBufR_ {};
+    // Impulse-response reverb.
+    ConvReverb conv_;
+    std::atomic<bool> irOn_ { false };
+    float irMode_ = 0.0f;   // 0 = algorithmic, 1 = IR (fades between)
+    int convFlush_ = 0;     // frames of silence still to feed the IR after it fades out
+    std::array<float, kMaxBlock> convL_ {}, convR_ {}, zeros_ {};
 };
