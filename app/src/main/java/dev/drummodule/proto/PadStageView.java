@@ -42,6 +42,8 @@ final class PadStageView extends View {
         String soundName;
         /** Cymbal lettering (option E): size numeral like 17″ and type like CRASH, or null. */
         String letterSize, letterType;
+        /** On a lettered pad: the sound's name if it says more than the lettering, else null. */
+        String extraLabel;
 
         Pad(String id, String name, String shortName, float x, float y, float size, int image, boolean cymbal,
                 int... kitNotes) {
@@ -225,8 +227,11 @@ final class PadStageView extends View {
     void setSoundNames(java.util.Map<String, String> names) {
         for (Pad p : PADS) {
             p.soundName = names.get(p.id);
-            p.letterSize = p.cymbal && !p.pedal ? cymbalSize(p.soundName) : null;
-            p.letterType = p.cymbal && !p.pedal ? cymbalType(p.id, p.soundName) : null;
+            p.letterType = p.cymbal ? cymbalType(p.id, p.soundName) : drumType(p.soundName);
+            if (p.pedal && !"HI-HAT".equals(p.letterType)) p.letterType = null;
+            p.letterSize = p.letterType == null ? null : cymbalSize(p.soundName);
+            // The pedal's brand and model already show on the hi-hat above it.
+            p.extraLabel = p.letterType == null || p.pedal ? null : labelBeyondLettering(p.soundName);
         }
         invalidate();
     }
@@ -241,6 +246,37 @@ final class PadStageView extends View {
         if (name == null || name.toLowerCase(java.util.Locale.ROOT).contains("stack")) return null;
         java.util.regex.Matcher m = SIZE.matcher(name);
         return m.find() ? m.group(1) + "\u2033" : null;
+    }
+
+    /**
+     * The kind of drum a sound name says (KICK, SNARE, TOM, FLOOR TOM), or null.
+     * "22\" snare played as a tom" is a tom: the pad is what it's played as.
+     */
+    static String drumType(String name) {
+        if (name == null) return null;
+        String l = name.toLowerCase(java.util.Locale.ROOT);
+        int as = l.indexOf("played as a");
+        if (as >= 0) l = l.substring(as);
+        if (l.contains("floor")) return "FLOOR TOM";
+        if (l.matches(".*\\btoms?\\b.*")) return "TOM"; // not the "tom" in "Custom"
+        if (l.contains("snare") || l.contains("side stick") || l.contains("cross-stick")) return "SNARE";
+        if (l.contains("kick")) return "KICK";
+        return null;
+    }
+
+    private static final java.util.regex.Pattern LETTERED_WORDS = java.util.regex.Pattern.compile(
+            "\\d{1,2}(\"|\u2033|in\\b)|\\b(crash|ride|hi-hat|hat|china|splash|stack|floor|tom|kick|snare)\\b"
+                    + "|[^\\p{L}\\p{N}]+");
+
+    /**
+     * The sound's name when it says more than the engraved size and type do
+     * ("Hybrid snare 3", "16\" Sabian AA crash"), or null when the lettering
+     * already says it all ("16\" crash", "Kick").
+     */
+    static String labelBeyondLettering(String name) {
+        if (name == null) return null;
+        String rest = LETTERED_WORDS.matcher(name.toLowerCase(java.util.Locale.ROOT)).replaceAll("");
+        return rest.isEmpty() ? null : name;
     }
 
     /** The kind of cymbal a sound name says (CRASH, RIDE, CHINA, SPLASH, HI-HAT, STACK), or null. */
@@ -264,11 +300,16 @@ final class PadStageView extends View {
      */
     private void drawCymbalLettering(Canvas c, Pad p, float cx, float cy, float s) {
         if (p.letterSize == null && p.letterType == null) return;
+        if (p.pedal) {
+            drawPedalLettering(c, p, cx, cy, s);
+            return;
+        }
         float u = s / 100f;
         for (int pass = 0; pass < 2; pass++) {
             boolean light = pass == 0;
-            letterPaint.setColor(light ? 0xFFFFF3CF : 0xFF3A2606);
-            letterPaint.setAlpha(Math.round((light ? 0.41f : 0.46f) * 255));
+            // Engraved into the cymbal's bronze; printed in near-black on a drum head.
+            letterPaint.setColor(light ? 0xFFFFF3CF : p.cymbal ? 0xFF3A2606 : 0xFF1A1A1A);
+            letterPaint.setAlpha(Math.round((light ? (p.cymbal ? 0.5f : 0f) : (p.cymbal ? 0.85f : 0.8f)) * 255));
             letterPaint.setBlendMode(light ? null : BlendMode.MULTIPLY);
             c.save();
             if (light) c.translate(0.25f * u, 0.35f * u);
@@ -284,6 +325,37 @@ final class PadStageView extends View {
                 letterPaint.setLetterSpacing(3.2f / 6.2f);
                 drawOnArc(c, p.letterType, cx, cy, 34 * u, Path.Direction.CCW);
             }
+            c.restore();
+        }
+        letterPaint.setBlendMode(null);
+    }
+
+    /**
+     * The hi-hat pedal: size and type running up the footboard (read bottom to
+     * top), stamped into the chrome like a pedal maker's name. The footboard in
+     * pad_pedal.webp spans x 155..265 and y 30..300 of 400.
+     */
+    private void drawPedalLettering(Canvas c, Pad p, float cx, float cy, float s) {
+        String text = p.letterSize == null ? p.letterType : p.letterSize + " " + p.letterType;
+        float bx = cx + s * 10f / 400f, by = cy - s * 35f / 400f, len = s * 250f / 400f;
+        letterPaint.setTypeface(Skin.condensedHeavy);
+        letterPaint.setLetterSpacing(0.08f);
+        letterPaint.setTextSize(s * 0.15f);
+        float w = letterPaint.measureText(text);
+        if (w > len) letterPaint.setTextSize(s * 0.15f * len / w);
+        float mid = -(letterPaint.ascent() + letterPaint.descent()) / 2f;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean light = pass == 0;
+            letterPaint.setColor(light ? 0xFFFFFFFF : 0xFF111111);
+            letterPaint.setAlpha(Math.round((light ? 0.6f : 0.78f) * 255));
+            letterPaint.setBlendMode(light ? null : BlendMode.MULTIPLY);
+            c.save();
+            c.translate(bx, by);
+            c.rotate(-90);
+            if (light) c.translate(-0.004f * s, 0.004f * s);
+            letterPaint.setTextAlign(Paint.Align.CENTER);
+            c.drawText(text, 0, mid, letterPaint);
+            letterPaint.setTextAlign(Paint.Align.LEFT);
             c.restore();
         }
         letterPaint.setBlendMode(null);
@@ -427,7 +499,11 @@ final class PadStageView extends View {
             float noteBase = cy + s / 2f - pb - notePaint.descent();
             // Lettered cymbals: lift the labels clear of the type round the bottom edge.
             boolean lettered = p.available && p.letterType != null;
-            if (lettered) noteBase = Math.min(noteBase, cy + s * 0.22f);
+            if (lettered) noteBase = Math.min(noteBase, cy + s * 0.18f);
+            if (lettered && p.extraLabel == null) {
+                c.restore();
+                continue; // the lettering says it all
+            }
             int ink = p.available ? Skin.INK : Skin.MUTED;
             namePaint.setColor(ink);
             notePaint.setColor(ink);
@@ -438,7 +514,8 @@ final class PadStageView extends View {
             float lh = notePaint.getTextSize() * 1.05f;
             for (int i = 0; i < lines.length; i++)
                 c.drawText(lines[i], cx, noteBase - (lines.length - 1 - i) * lh, notePaint);
-            c.drawText(p.shortName, cx, noteBase - Math.max(1, lines.length) * lh, namePaint);
+            // On a lettered pad the lettering already names the pad.
+            if (!lettered) c.drawText(p.shortName, cx, noteBase - Math.max(1, lines.length) * lh, namePaint);
             c.restore();
         }
         if (pressPad != null) {

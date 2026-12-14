@@ -129,4 +129,22 @@ public class KitSwapsTest {
         assertNull(PadStageView.cymbalType("crash1", "Cymbal 3"));
         assertNull(PadStageView.cymbalType("crash1", null));
     }
+
+    @Test
+    public void drumHeadLetteringAndLabels() {
+        assertEquals("SNARE", PadStageView.drumType("14\" Ludwig snare"));
+        assertEquals("14\u2033", PadStageView.cymbalSize("14\" Ludwig snare"));
+        assertEquals("FLOOR TOM", PadStageView.drumType("16\" Pearl floor tom"));
+        assertEquals("TOM", PadStageView.drumType("Tom 1 (highest)"));
+        assertEquals("TOM", PadStageView.drumType("22\" snare played as a tom"));
+        assertEquals("KICK", PadStageView.drumType("22\" Yamaha Recording Custom kick"));
+        assertNull(PadStageView.drumType("Hand clap"));
+        // Labels stay only where the name says more than the lettering.
+        assertNull(PadStageView.labelBeyondLettering("16\" crash"));
+        assertNull(PadStageView.labelBeyondLettering("Kick"));
+        assertNull(PadStageView.labelBeyondLettering("Hi-hat"));
+        assertEquals("Hybrid snare 3", PadStageView.labelBeyondLettering("Hybrid snare 3"));
+        assertEquals("16\" Sabian AA crash", PadStageView.labelBeyondLettering("16\" Sabian AA crash"));
+        assertEquals("Hi-hat tight", PadStageView.labelBeyondLettering("Hi-hat tight"));
+    }
 }
