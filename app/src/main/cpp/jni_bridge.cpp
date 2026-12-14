@@ -621,10 +621,12 @@ JNIEXPORT jstring JNICALL JNI_FN(takeRerender)(JNIEnv* env, jclass, jstring dir,
     env->GetByteArrayRegion(table, 0, 128, reinterpret_cast<jbyte*>(t));
     float f[15] = {};
     env->GetFloatArrayRegion(fx, 0, std::min<jsize>(15, env->GetArrayLength(fx)), f);
+    uint8_t channels[128];
+    engine().kitNoteChannels(channels);
     gJobProgress.store(0.0f);
     gJobCancel.store(false);
     return errOrNull(env, rerenderDrums(toString(env, dir), toString(env, outWav), toString(env, kitPath), t, f,
-                                        &gJobProgress, &gJobCancel));
+                                        &gJobProgress, &gJobCancel, channels));
 }
 
 JNIEXPORT jfloat JNICALL JNI_FN(takeJobProgress)(JNIEnv*, jclass)

@@ -175,6 +175,12 @@ public:
     // them back through the output. Both are thread-safe from the UI side.
     TakeRecorder& recorder() { return recorder_; }
     TakePlayer& takePlayer() { return takePlayer_; }
+    // The kit mixer channel of each kit note (for re-rendering takes).
+    void kitNoteChannels(uint8_t out[128]) const
+    {
+        for (int n = 0; n < 128; ++n)
+            out[n] = noteChannel_[size_t(n)].load(std::memory_order_relaxed);
+    }
     // A song file played by the app (play-along from files), mixed in like
     // the capture. Setters are thread-safe; see FilePlayer.h.
     FilePlayer& filePlayer() { return filePlayer_; }

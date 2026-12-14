@@ -2,7 +2,7 @@
 // built for the host). Build it with a small CMake project that does
 // add_subdirectory(.deps/sfizz-f9336e5), compiles this file plus take/TakeRender.cpp,
 // take/TakeFiles.cpp, take/FlacEncoder.cpp, take/TakeRecorder.cpp, SfzGroupRouting.cpp
-// and DrumFx.cpp with app/src/main/cpp on the include path, and links
+// KitMixer.cpp and DrumFx.cpp with app/src/main/cpp on the include path, and links
 // sfizz::internal sfizz::compile_options sfizz::static (Release, as in the app).
 #include "take/TakeRender.h"
 #include "take/TakeRecorder.h"
