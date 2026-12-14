@@ -34,6 +34,9 @@ final class SwapSheet {
         void swapsChanged();
 
         String kitName();
+
+        /** What to call a kit note's sound: the store kit's name for it, else from its sample file, else "". */
+        String soundName(int key, String samplePath);
     }
 
     private final Activity activity;
@@ -55,7 +58,7 @@ final class SwapSheet {
         this.keys = keys;
         this.names = new String[128];
         for (int k = 0; k < 128; k++) {
-            String n = samples != null ? KitSwaps.soundName(samples[k]) : "";
+            String n = host.soundName(k, samples != null ? samples[k] : null);
             names[k] = n.isEmpty() ? "Note " + k : n;
         }
     }

@@ -7,6 +7,7 @@ import android.graphics.BlendMode;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -37,8 +38,11 @@ final class PadStageView extends View {
         long hitAt = -1;
         /** False when the loaded kit has no sample on any of this pad's notes. */
         boolean available = true;
-        /** True when the player picked a different kit sound for this pad (KitSwaps). */
-        boolean swapped;
+        /** What the pad plays in the loaded kit, from its sample names (null when unknown). */
+        String soundName;
+        /** Cymbal lettering (option E): size numeral like 17″ and type like CRASH, or null. */
+        /** Engraved (cymbal) or printed (drum head) size and words; never null. */
+        PadLettering lettering = new PadLettering(null, null, null);
 
         Pad(String id, String name, String shortName, float x, float y, float size, int image, boolean cymbal,
                 int... kitNotes) {
@@ -52,15 +56,6 @@ final class PadStageView extends View {
             this.cymbal = cymbal;
             this.pedal = id.equals("pedal");
             this.kitNotes = kitNotes;
-        }
-
-        String notesLabel() {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < Math.min(2, kitNotes.length); i++) {
-                if (i > 0) sb.append(" / ");
-                sb.append(kitNotes[i]);
-            }
-            return sb.toString();
         }
     }
 
@@ -114,11 +109,20 @@ final class PadStageView extends View {
     private final RectF dst = new RectF();
     private Listener listener;
     private LongPressListener longPressListener;
+    /** How long to hold a pad to open its sound picker. Fixed, not the system long-press delay, which a phone setting can stretch to 1.5 s. */
+    static final long HOLD_MS = 500;
+    /** The hold ring starts drawing after this, so a quick hit shows nothing. */
+    private static final long HOLD_RING_DELAY_MS = 120;
     private Pad pressPad;
     private float pressX, pressY;
+    private long pressAt;
+    private final Paint holdPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Rect inkBounds = new android.graphics.Rect();
+    private final Paint letterPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final Path arcPath = new Path();
     private final Runnable longPress = () -> {
         Pad p = pressPad;
-        pressPad = null;
+        cancelHold();
         if (p != null && longPressListener != null) {
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             longPressListener.onPadLongPressed(p);
@@ -159,6 +163,9 @@ final class PadStageView extends View {
         greyPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
         greyPaint.setAlpha(80);
         greyShadowPaint.setAlpha(60);
+        holdPaint.setStyle(Paint.Style.STROKE);
+        holdPaint.setStrokeCap(Paint.Cap.ROUND);
+        holdPaint.setColor(Skin.SIGNAL);
     }
 
     /**
@@ -216,10 +223,190 @@ final class PadStageView extends View {
         longPressListener = l;
     }
 
-    /** Marks the pads whose sound the player swapped (their note label reads SWAPPED). */
-    void setSwapped(java.util.Set<String> padIds) {
-        for (Pad p : PADS) p.swapped = padIds.contains(p.id);
+    /** Names the sound each pad plays (pad id -> name), shown under the pad's name. */
+    void setSoundNames(java.util.Map<String, String> names) {
+        for (Pad p : PADS) {
+            p.soundName = names.get(p.id);
+            p.lettering = PadLettering.of(p.cymbal, p.soundName);
+        }
         invalidate();
+    }
+
+    /**
+     * Option E lettering on a cymbal (spec: project files drum-module/cymbal-lettering/spec.md),
+     * in a 100 x 100 box over the pad image: the size round the top of a radius-22
+     * circle, the type round the bottom of a radius-34 circle, engraved (a faint
+     * light copy offset down-right, then a dark copy multiplied over the metal).
+     */
+    private void drawCymbalLettering(Canvas c, Pad p, float cx, float cy, float s) {
+        PadLettering l = p.lettering;
+        if (l.isEmpty()) return;
+        if (p.pedal) {
+            drawPedalLettering(c, p, cx, cy, s);
+            return;
+        }
+        float u = s / 100f;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean light = pass == 0;
+            // Engraved into the cymbal's bronze; printed in near-black on a drum head.
+            letterPaint.setColor(light ? 0xFFFFF3CF : p.cymbal ? 0xFF3A2606 : 0xFF1A1A1A);
+            letterPaint.setAlpha(Math.round((light ? (p.cymbal ? 0.5f : 0f) : (p.cymbal ? 0.85f : 0.8f)) * 255));
+            letterPaint.setBlendMode(light ? null : BlendMode.MULTIPLY);
+            c.save();
+            if (light) c.translate(0.25f * u, 0.35f * u);
+            if (l.size != null) {
+                letterPaint.setTypeface(Skin.condensedHeavy);
+                letterPaint.setTextSize(15 * u);
+                letterPaint.setLetterSpacing(0.2f / 15f);
+                // Lower when a maker's name runs round the top edge above it.
+                drawOnArc(c, l.size, cx, cy, (l.top == null ? 22 : p.cymbal ? 18 : 14) * u, Path.Direction.CW);
+            }
+            letterPaint.setTypeface(Skin.bold);
+            if (l.top != null) {
+                // A drum head's hoop starts about 40 out of 50, so its top line sits
+                // inside the circle the bottom line's letters reach (radius 34), the
+                // same distance in from the hoop. Cymbals have room to the edge.
+                float rt = (p.cymbal ? 37 : 29.5f) * u;
+                String t = fitArc(l.top, rt, u);
+                drawOnArc(c, t, cx, cy, rt, Path.Direction.CW);
+            }
+            if (l.bottom != null) {
+                String t = fitArc(l.bottom, 34 * u, u);
+                drawOnArc(c, t, cx, cy, 34 * u, Path.Direction.CCW);
+            }
+            c.restore();
+        }
+        letterPaint.setBlendMode(null);
+    }
+
+    /**
+     * Sets letterPaint so text fits half the circle of radius r: the spec's 6.2
+     * with 3.2 spacing, then tighter spacing, then smaller (down to 4.4), then
+     * dropping words from the end. Returns the text to draw.
+     */
+    private String fitArc(String text, float r, float u) {
+        float max = (float) (Math.PI * r) * 0.92f;
+        float size = 6.2f * u;
+        for (float spacing : new float[] { 3.2f, 2.2f, 1.4f, 0.9f }) {
+            letterPaint.setTextSize(size);
+            letterPaint.setLetterSpacing(spacing / 6.2f);
+            if (arcWidth(text) <= max) return text;
+        }
+        while (true) {
+            float fit = size * max / arcWidth(text);
+            letterPaint.setTextSize(Math.max(4.4f * u, fit));
+            if (arcWidth(text) <= max || text.indexOf(' ') < 0) return text;
+            text = text.substring(0, text.lastIndexOf(' '));
+        }
+    }
+
+    private float arcWidth(String text) {
+        return letterPaint.measureText(text) - letterPaint.getLetterSpacing() * letterPaint.getTextSize();
+    }
+
+    /**
+     * The hi-hat pedal: size and type running up the footboard (read bottom to
+     * top), stamped into the chrome like a pedal maker's name. The footboard in
+     * pad_pedal.webp spans x 155..265 and y 30..300 of 400.
+     */
+    private void drawPedalLettering(Canvas c, Pad p, float cx, float cy, float s) {
+        PadLettering l = p.lettering;
+        String text = l.bottom == null ? l.top : l.bottom;
+        if (text == null) text = "";
+        if (l.size != null) text = l.size + " " + text;
+        if (text.trim().isEmpty()) return;
+        float bx = cx + s * 10f / 400f, by = cy - s * 35f / 400f, len = s * 250f / 400f;
+        float across = s * 100f / 400f; // the footboard's width, a little in from its edges
+        letterPaint.setTypeface(Skin.condensedHeavy);
+        letterPaint.setLetterSpacing(0.08f);
+        // Wrap onto up to three lines side by side, whichever split lets the
+        // letters be biggest (13" / HI-HAT / PEDAL rather than one thin line).
+        String[] words = text.trim().split(" ");
+        letterPaint.setTextSize(100f);
+        float lineH = 1.0f; // line pitch, in text sizes
+        float bestSize = 0;
+        java.util.List<String> best = null;
+        int n = words.length;
+        for (int mask = 0; mask < (1 << Math.max(0, n - 1)); mask++) {
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            StringBuilder cur = new StringBuilder(words[0]);
+            for (int w = 1; w < n; w++) {
+                if ((mask & (1 << (w - 1))) != 0) { lines.add(cur.toString()); cur = new StringBuilder(words[w]); }
+                else cur.append(' ').append(words[w]);
+            }
+            lines.add(cur.toString());
+            if (lines.size() > 3) continue;
+            float widest = 0;
+            for (String l2 : lines) widest = Math.max(widest, letterPaint.measureText(l2) / 100f);
+            float size = Math.min(len / widest, across / (lines.size() * lineH));
+            size = Math.min(size, s * 0.2f);
+            if (size > bestSize + 0.01f) { bestSize = size; best = lines; }
+        }
+        if (best == null) return;
+        letterPaint.setTextSize(bestSize);
+        float mid = -(letterPaint.ascent() + letterPaint.descent()) / 2f;
+        float pitch = bestSize * lineH;
+        // A light halo round dark letters, so they read over the footboard's ribs.
+        c.save();
+        c.translate(bx, by);
+        c.rotate(-90);
+        letterPaint.setTextAlign(Paint.Align.CENTER);
+        letterPaint.setStrokeJoin(Paint.Join.ROUND);
+        letterPaint.setStrokeWidth(bestSize * 0.22f);
+        for (int pass = 0; pass < 2; pass++) {
+            letterPaint.setStyle(pass == 0 ? Paint.Style.STROKE : Paint.Style.FILL);
+            letterPaint.setColor(pass == 0 ? 0xF2F4F4F2 : 0xFF111111);
+            for (int k = 0; k < best.size(); k++) {
+                float y = mid + (k - (best.size() - 1) / 2f) * pitch;
+                c.drawText(best.get(k), 0, y, letterPaint);
+            }
+        }
+        letterPaint.setStyle(Paint.Style.FILL);
+        letterPaint.setTextAlign(Paint.Align.LEFT);
+        c.restore();
+        letterPaint.setBlendMode(null);
+    }
+
+    /**
+     * Text centred on a circle: clockwise puts it on top, glyphs outside, upright;
+     * anticlockwise puts it at the bottom, glyphs inside, upright. Both paths start
+     * at 3 o'clock, so the centre point is three quarters of the way round.
+     */
+    private void drawOnArc(Canvas c, String text, float cx, float cy, float r, Path.Direction dir) {
+        arcPath.reset();
+        arcPath.addCircle(cx, cy, r, dir);
+        float len = (float) (2 * Math.PI * r);
+        // Centre the ink, not the advance: letter spacing pads the advance unevenly.
+        letterPaint.getTextBounds(text, 0, text.length(), inkBounds);
+        float mid = (inkBounds.left + inkBounds.right) / 2f;
+        c.drawTextOnPath(text, arcPath, len * 0.75f - mid, 0, letterPaint);
+    }
+
+    /** Splits text into at most two lines that fit maxWidth (empty text gives no lines). */
+    static String[] wrap(String text, Paint paint, float maxWidth) {
+        if (text.isEmpty()) return new String[0];
+        if (paint.measureText(text) <= maxWidth) return new String[] { text };
+        String[] words = text.split(" ");
+        StringBuilder first = new StringBuilder();
+        int i = 0;
+        while (i < words.length) {
+            String next = first.length() == 0 ? words[i] : first + " " + words[i];
+            if (paint.measureText(next) > maxWidth && first.length() > 0) break;
+            first.setLength(0);
+            first.append(next);
+            i++;
+        }
+        if (i >= words.length) return new String[] { fit(first.toString(), paint, maxWidth) };
+        String rest = String.join(" ", java.util.Arrays.copyOfRange(words, i, words.length));
+        return new String[] { fit(first.toString(), paint, maxWidth), fit(rest, paint, maxWidth) };
+    }
+
+    /** Cuts text to fit maxWidth, ending in an ellipsis. */
+    private static String fit(String text, Paint paint, float maxWidth) {
+        if (paint.measureText(text) <= maxWidth) return text;
+        float ell = paint.measureText("\u2026");
+        int n = paint.breakText(text, true, Math.max(0, maxWidth - ell), null);
+        return text.substring(0, n).trim() + "\u2026";
     }
 
     /** A soft drop shadow like the mockup's drop-shadow(0 4px 5px rgba(0,0,0,.3)). */
@@ -313,16 +500,45 @@ final class PadStageView extends View {
                 dst.set(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f);
                 c.drawBitmap(p.bitmap, src, dst, p.available ? bmpPaint : greyPaint);
             }
+            // Engraved size and type on the cymbals; the hit flash stays on top.
+            if (p.available) drawCymbalLettering(c, p, cx, cy, s);
             if (glow > 0f) drawFlash(c, p, cx, cy, s, glow);
             float pb = s * (p.pedal ? 0.42f : 0.17f);
             float noteBase = cy + s / 2f - pb - notePaint.descent();
-            float nameBase = noteBase - notePaint.getTextSize() * 1.05f;
+            // Lettered cymbals: lift the labels clear of the type round the bottom edge.
+            // A lettered pad carries its name in the lettering: no flat labels.
+            if (p.available && !p.lettering.isEmpty()) {
+                c.restore();
+                continue; // the lettering says it all
+            }
             int ink = p.available ? Skin.INK : Skin.MUTED;
             namePaint.setColor(ink);
             notePaint.setColor(ink);
-            c.drawText(p.shortName, cx, nameBase, namePaint);
-            c.drawText(!p.available ? "NO SAMPLE" : p.swapped ? "SWAPPED" : p.notesLabel(), cx, noteBase, notePaint);
+            String sub = !p.available ? "NO SAMPLE"
+                    : p.soundName == null ? "" : p.soundName.toUpperCase(java.util.Locale.ROOT);
+            // The sound's name under the pad's: up to two lines, the second cut with an ellipsis.
+            String[] lines = wrap(sub, notePaint, s * (p.pedal ? 1.3f : 0.95f));
+            float lh = notePaint.getTextSize() * 1.05f;
+            for (int i = 0; i < lines.length; i++)
+                c.drawText(lines[i], cx, noteBase - (lines.length - 1 - i) * lh, notePaint);
+            c.drawText(p.shortName, cx, noteBase - Math.max(1, lines.length) * lh, namePaint);
             c.restore();
+        }
+        if (pressPad != null) {
+            // Hold ring: fills clockwise while a pad is held; full = the picker opens.
+            long held = now - pressAt;
+            if (held >= HOLD_RING_DELAY_MS) {
+                Pad p = pressPad;
+                float s = p.size * scale;
+                float cx = originX + (p.x + p.size / 2f) * scale;
+                float cy = originY + (p.y + p.size / 2f) * scale;
+                float r = p.pedal ? s * 0.32f : s / 2f + 4 * scale;
+                holdPaint.setStrokeWidth(5 * scale);
+                float sweep = 360f * Math.min(1f, (held - HOLD_RING_DELAY_MS) / (float) (HOLD_MS - HOLD_RING_DELAY_MS));
+                dst.set(cx - r, cy - r, cx + r, cy + r);
+                c.drawArc(dst, -90f, sweep, false, holdPaint);
+            }
+            animating = true;
         }
         if (animating) postInvalidateOnAnimation();
     }
@@ -365,29 +581,43 @@ final class PadStageView extends View {
                 if (listener != null) listener.onPadTapped(p);
             }
             // Holding one pad (and nothing else) opens its sound picker.
-            removeCallbacks(longPress);
-            pressPad = action == MotionEvent.ACTION_DOWN ? p : null;
-            if (pressPad != null) {
+            cancelHold();
+            if (action == MotionEvent.ACTION_DOWN && p != null) {
+                pressPad = p;
                 pressX = e.getX();
                 pressY = e.getY();
-                postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout());
+                pressAt = SystemClock.uptimeMillis();
+                postDelayed(longPress, HOLD_MS);
+                // Keep the page's ScrollView from taking the touch (and cancelling
+                // the hold) when a finger pressing a pad rolls a little.
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                postInvalidateOnAnimation();
             }
             return true;
         }
         if (action == MotionEvent.ACTION_MOVE && pressPad != null) {
-            float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
-            if (Math.abs(e.getX() - pressX) > slop || Math.abs(e.getY() - pressY) > slop) cancelLongPress();
+            // Generous: a finger pressed on glass drifts. A real drag still scrolls the page.
+            float slop = 3 * android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            if (Math.abs(e.getX() - pressX) > slop || Math.abs(e.getY() - pressY) > slop) cancelHold();
         }
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) cancelLongPress();
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) cancelHold();
         if (action == MotionEvent.ACTION_UP) performClick();
         return true;
     }
 
-    @Override
-    public void cancelLongPress() {
-        super.cancelLongPress();
-        pressPad = null;
+    /** Stops a pad hold (lifted, dragged, second finger, or the picker opened). */
+    private void cancelHold() {
         removeCallbacks(longPress);
+        if (pressPad == null) return;
+        pressPad = null;
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+        invalidate();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelHold();
+        super.onDetachedFromWindow();
     }
 
     @Override

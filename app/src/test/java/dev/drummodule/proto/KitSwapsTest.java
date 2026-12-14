@@ -87,4 +87,56 @@ public class KitSwapsTest {
         assertFalse(SwapSheet.looksLike("crash", "Ride Bell 17in"));
         assertFalse(SwapSheet.looksLike("kick", "Snare65 Reg"));
     }
+
+    @Test
+    public void everyStoreKitHasSoundNames() {
+        for (KitCatalog.Kit k : KitCatalog.KITS) {
+            assertTrue(k.id, KitSoundNames.has(k.id));
+            java.util.Map<Integer, String> m = KitSoundNames.forKit(k.id);
+            assertTrue(k.id, m.size() >= 10);
+            for (java.util.Map.Entry<Integer, String> e : m.entrySet()) {
+                assertTrue(k.id + " " + e.getKey(), e.getKey() >= 0 && e.getKey() < 128);
+                assertFalse(k.id + " " + e.getKey(), e.getValue().trim().isEmpty());
+            }
+        }
+        assertEquals("16\" Sabian AA crash", KitSoundNames.forKit("avl-black-pearl").get(49));
+        assertTrue(KitSoundNames.forKit("not-a-kit").isEmpty());
+    }
+
+    @Test
+    public void storeNamesStillLookLikeTheirPad() {
+        // The sound list puts a pad's likely sounds first by these words.
+        assertTrue(SwapSheet.looksLike("crash", KitSoundNames.forKit("sm-drums").get(54)));
+        assertTrue(SwapSheet.looksLike("ride", KitSoundNames.forKit("big-rusty").get(51)));
+        assertTrue(SwapSheet.looksLike("tom1", KitSoundNames.forKit("naked").get(48)));
+        assertTrue(SwapSheet.looksLike("hh", KitSoundNames.forKit("virtuosity").get(42)));
+    }
+
+    private static String letters(boolean cymbal, String name) {
+        return PadLettering.of(cymbal, name).toString();
+    }
+
+    @Test
+    public void padLetteringSplitsTheName() {
+        // [size | round the top | round the bottom]; only words the name has.
+        assertEquals("[16\u2033 | SABIAN AA | CRASH]", letters(true, "16\" Sabian AA crash"));
+        assertEquals("[null | TIGHT | HI-HAT]", letters(true, "Hi-hat tight"));
+        assertEquals("[null | SPLASH | HI-HAT]", letters(true, "Hi-hat splash"));
+        assertEquals("[null | CRASH | RIDE 2]", letters(true, "Ride 2 crash"));
+        assertEquals("[null | null | CRASH]", letters(true, "Crash"));
+        assertEquals("[null | HYBRID | SNARE 3]", letters(false, "Hybrid snare 3"));
+        assertEquals("[null | HIGHEST | TOM 1]", letters(false, "Tom 1 (highest)"));
+        assertEquals("[22\u2033 | YAMAHA RECORDING CUSTOM | KICK]", letters(false, "22\" Yamaha Recording Custom kick"));
+        assertEquals("[22\u2033 | SNARE | TOM]", letters(false, "22\" snare played as a tom"));
+        assertEquals("[20\u2033 | MARCHING WITH SNARE WIRES | KICK]", letters(false, "20\" marching kick with snare wires"));
+        assertEquals("[14\u2033 | SABIAN HHX EVOLUTION | HI-HAT]",
+                letters(true, "14\" Sabian HHX Evolution hi-hat (pedal sets openness)"));
+        // Neither a drum nor a cymbal: the whole name round the bottom.
+        assertEquals("[null | null | HAND CLAP]", letters(false, "Hand clap"));
+        // Hand-picked wording, and a stack names several sizes so shows none.
+        assertEquals("[17\u2033 | SABIAN AAX | V-CRASH]", letters(true, "17\" Sabian AAX V-Crash {SABIAN AAX/V-CRASH}"));
+        assertEquals("17\" Sabian AAX V-Crash", PadLettering.plainName("17\" Sabian AAX V-Crash {SABIAN AAX/V-CRASH}"));
+        assertNull(PadLettering.of(true, KitSoundNames.forKit("big-rusty").get(71)).size);
+        assertTrue(PadLettering.of(true, null).isEmpty());
+    }
 }
