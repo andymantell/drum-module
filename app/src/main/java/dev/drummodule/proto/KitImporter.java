@@ -98,15 +98,71 @@ final class KitImporter {
         return name.replace('/', '_').replace('\0', '_');
     }
 
-    /** Finds every .sfz file under root (any depth), sorted by path. */
+    /**
+     * Finds every loadable .sfz file under root (any depth). Store kits list
+     * their kit files in manifest order; everything else is sorted by path.
+     */
     static List<File> findSfzFiles(File root) {
         List<File> out = new ArrayList<>();
-        walk(root, out, 0);
-        out.sort((a, b) -> a.getPath().compareToIgnoreCase(b.getPath()));
+        File[] top = root.listFiles();
+        if (top == null) return out;
+        java.util.Arrays.sort(top, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        for (File f : top) {
+            List<File> part = new ArrayList<>();
+            if (f.isDirectory()) walk(f, part, 1);
+            else if (f.getName().toLowerCase().endsWith(".sfz")) part.add(f);
+            if (f.isDirectory() && KitInstaller.readManifest(f) == null) {
+                part.sort((a, b) -> a.getPath().compareToIgnoreCase(b.getPath()));
+            }
+            out.addAll(part);
+        }
         return out;
     }
 
+    /** The name to show for an .sfz: the store's label for store kits, else the file name. */
+    static String displayName(File sfz) {
+        for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+            java.util.Properties m = KitInstaller.readManifest(dir);
+            if (m == null) continue;
+            String rel = dir.toURI().relativize(sfz.toURI()).getPath();
+            int count = parseInt(m.getProperty("count"));
+            for (int i = 0; i < count; i++) {
+                if (rel.equals(m.getProperty("entry." + i))) {
+                    String label = m.getProperty("label." + i);
+                    if (label != null) return label;
+                }
+            }
+            break;
+        }
+        String name = sfz.getName();
+        if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".sfz")) name = name.substring(0, name.length() - 4);
+        return name;
+    }
+
+    private static int parseInt(String s) {
+        try {
+            return s == null ? 0 : Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     private static void walk(File dir, List<File> out, int depth) {
+        // A kit installed by the store lists its playable .sfz files in a
+        // manifest; big kits also ship hundreds of helper .sfz files that
+        // aren't meant to be loaded on their own, so don't list those.
+        java.util.Properties manifest = KitInstaller.readManifest(dir);
+        if (manifest != null) {
+            int count = parseInt(manifest.getProperty("count"));
+            for (int i = 0; i < count; i++) {
+                String path = manifest.getProperty("entry." + i);
+                if (path == null) continue;
+                File f = new File(dir, path);
+                if (f.isFile()) out.add(f);
+            }
+            return;
+        }
+        if (dir.getName().equals(".store")) return; // kit store downloads in progress
         File[] files = dir.listFiles();
         if (files == null || depth > 8) return;
         for (File f : files) {
