@@ -414,7 +414,8 @@ void DrumEngine::handleMidi(const MidiMessage& m)
                 synth_.noteOn(0, mapNote(m.data1), played);
             {
                 const int64_t c = hitLogCount_.load(std::memory_order_relaxed);
-                hitLog_[size_t(c % kHitLogSize)].store(uint32_t(pad << 16 | raw << 8 | played),
+                const uint32_t pedal = uint32_t(hhPedal_.load(std::memory_order_relaxed) & 0x7F);
+                hitLog_[size_t(c % kHitLogSize)].store(pedal << 24 | uint32_t(pad << 16 | raw << 8 | played),
                                                       std::memory_order_relaxed);
                 hitLogCount_.store(c + 1, std::memory_order_release);
             }
@@ -429,12 +430,26 @@ void DrumEngine::handleMidi(const MidiMessage& m)
         synth_.noteOff(0, mapNote(m.data1), m.data2);
         break;
     case 0xB0: { // e.g. CC4 hi-hat pedal position
-        const uint8_t mapped = ccMap_[m.data1 & 0x7F].load(std::memory_order_relaxed);
-        const int cc = mapped & 0x7F;
-        const int value = (mapped & 0x80) ? 127 - m.data2 : m.data2;
-        if (cc == 4)
+        int cc, value;
+        if ((m.data1 & 0x7F) == pedalCc_.load(std::memory_order_relaxed)) {
+            pedalRaw_.store(m.data2 & 0x7F, std::memory_order_relaxed);
+            cc = 4;
+            value = pedalLut_[m.data2 & 0x7F].load(std::memory_order_relaxed);
+        } else {
+            const uint8_t mapped = ccMap_[m.data1 & 0x7F].load(std::memory_order_relaxed);
+            cc = mapped & 0x7F;
+            value = (mapped & 0x80) ? 127 - m.data2 : m.data2;
+            if (cc == 4 && pedalCc_.load(std::memory_order_relaxed) >= 0)
+                cc = -1; // the calibrated pedal owns CC4; drop any other CC mapped to it
+            else if (cc == 4)
+                pedalRaw_.store(m.data2 & 0x7F, std::memory_order_relaxed);
+        }
+        if (cc == 4) {
             hhPedal_.store(value, std::memory_order_relaxed);
-        synth_.cc(0, cc, value);
+            footSplashCheck(value);
+        }
+        if (cc >= 0)
+            synth_.cc(0, cc, value);
         ccIn_[m.data1 & 0x7F].store(m.data2, std::memory_order_relaxed);
         lastCc_ = m.data1;
         lastCcValue_ = m.data2;
@@ -497,6 +512,8 @@ std::string DrumEngine::loadSfz(const std::string& path)
             std::lock_guard<std::mutex> l(layersMutex_);
             for (auto& v : kitLayers_)
                 v.clear();
+            for (auto& v : kitZones_)
+                v.clear();
         }
         kitPath_.clear();
         kitInfo_.clear();
@@ -516,8 +533,10 @@ std::string DrumEngine::loadSfz(const std::string& path)
     }
     {
         auto layers = velocityLayersByKey(synth_);
+        auto zones = pedalZonesByKey(synth_);
         std::lock_guard<std::mutex> l(layersMutex_);
         kitLayers_ = std::move(layers);
+        kitZones_ = std::move(zones);
     }
     fx_.reset();
     char info[320];
@@ -601,6 +620,61 @@ void DrumEngine::resetCcMap()
         ccMap_[i].store(uint8_t(i), std::memory_order_relaxed);
         hhOpen_[i].store(255, std::memory_order_relaxed);
     }
+}
+
+void DrumEngine::setHiHatPedal(int pedalCc, const uint8_t* lut, int closedFrom)
+{
+    if (lut)
+        for (int i = 0; i < 128; ++i)
+            pedalLut_[size_t(i)].store(uint8_t(lut[i] & 0x7F), std::memory_order_relaxed);
+    hhClosedFrom_.store(std::clamp(closedFrom, 1, 127), std::memory_order_relaxed);
+    pedalCc_.store(pedalCc >= 0 && pedalCc < 128 && lut ? pedalCc : -1, std::memory_order_relaxed);
+}
+
+void DrumEngine::setFootSplash(int kitNote, int windowMs)
+{
+    splashWindowMs_.store(std::clamp(windowMs, 20, 2000), std::memory_order_relaxed);
+    splashNote_.store(kitNote >= 0 && kitNote < 128 ? kitNote : -1, std::memory_order_relaxed);
+}
+
+// Audio thread, on every CC4 value. A splash is the pedal snapping shut and
+// straight back open: closed (>= closedFrom), then below closedFrom - kSplashDrop
+// within the window. Faster = louder.
+void DrumEngine::footSplashCheck(int cc4)
+{
+    const int note = splashNote_.load(std::memory_order_relaxed);
+    const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
+    const int64_t now = monotonicNs();
+    if (cc4 >= closedFrom) {
+        closedAtNs_ = now;
+        splashArmed_ = true;
+        return;
+    }
+    if (note < 0 || !splashArmed_ || cc4 >= closedFrom - kSplashDrop)
+        return;
+    splashArmed_ = false;
+    const int64_t windowNs = int64_t(splashWindowMs_.load(std::memory_order_relaxed)) * 1000000;
+    const int64_t dt = now - closedAtNs_;
+    if (closedAtNs_ < 0 || dt > windowNs)
+        return;
+    const int vel = std::clamp(int(127 - (96 * dt) / std::max<int64_t>(windowNs, 1)), 31, 127);
+    if (!clickMode_.load(std::memory_order_relaxed))
+        synth_.noteOn(0, note, vel);
+    splashes_.fetch_add(1, std::memory_order_relaxed);
+}
+
+void DrumEngine::hiHatState(int out[4]) const
+{
+    out[0] = pedalRaw_.load(std::memory_order_relaxed);
+    out[1] = hhPedal_.load(std::memory_order_relaxed);
+    out[2] = hhClosedFrom_.load(std::memory_order_relaxed);
+    out[3] = int(splashes_.load(std::memory_order_relaxed));
+}
+
+std::vector<uint16_t> DrumEngine::kitPedalZones(int kitNote)
+{
+    std::lock_guard<std::mutex> l(layersMutex_);
+    return kitZones_[size_t(kitNote & 0x7F)];
 }
 
 void DrumEngine::lastCc(int64_t& count, int& cc, int& value) const

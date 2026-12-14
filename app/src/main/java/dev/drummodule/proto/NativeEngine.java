@@ -69,6 +69,23 @@ final class NativeEngine {
     /** Resets CC mapping to identity and removes all hi-hat splits. */
     static native void resetCcMap();
 
+    // ---- Hi-hat pedal (Setup > Hi-hat pedal) ----
+
+    /**
+     * Incoming CC pedalCc becomes CC4 through lut (128 bytes: raw value -> CC4, 127 = closed);
+     * pedalCc -1 or a null lut turns that off. Hi-hat splits play closed from CC4 >= closedFrom.
+     */
+    static native void setHiHatPedal(int pedalCc, byte[] lut, int closedFrom);
+
+    /** Splash made in the app when the pedal closes and snaps open within windowMs; kitNote -1 = off. */
+    static native void setFootSplash(int kitNote, int windowMs);
+
+    /** {last raw pedal CC value or -1, last CC4, closedFrom, app splashes played}. */
+    static native int[] hiHatState();
+
+    /** The loaded kit's CC4 zones on this kit note, packed lo << 8 | hi; empty if none. */
+    static native int[] kitPedalZones(int kitNote);
+
     /** Last raw value received for this CC, or -1 if none yet. */
     static native int ccValue(int cc);
 
@@ -89,7 +106,8 @@ final class NativeEngine {
 
     /**
      * {total hit count, then each pad hit since {@code since} (last 256 at most), oldest first,
-     * packed as padNote << 16 | raw velocity << 8 | played velocity}. Pass the count back next time.
+     * packed as CC4 at the hit << 24 | padNote << 16 | raw velocity << 8 | played velocity}.
+     * Pass the count back next time.
      */
     static native long[] hitsSince(long since);
 

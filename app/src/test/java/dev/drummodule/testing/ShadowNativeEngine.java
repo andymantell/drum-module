@@ -34,7 +34,18 @@ public class ShadowNativeEngine {
     @Implementation protected static void setHiHatSplit(int a, int b, int c) {}
     @Implementation protected static void setCcMap(int a, int b, boolean c) {}
     @Implementation protected static void resetCcMap() {}
-    @Implementation protected static int ccValue(int cc) { return 0; }
+    public static final int[] ccValues = new int[128];
+    @Implementation protected static int ccValue(int cc) { return ccValues[cc & 0x7F]; }
+    // Hi-hat pedal page.
+    public static int[] hiHat = { -1, 0, 64, 0 };
+    public static final java.util.Map<Integer, int[]> pedalZones = new java.util.HashMap<>();
+    @Implementation protected static void setHiHatPedal(int cc, byte[] lut, int closedFrom) { hiHat[2] = closedFrom; }
+    @Implementation protected static void setFootSplash(int kitNote, int windowMs) {}
+    @Implementation protected static int[] hiHatState() { return hiHat.clone(); }
+    @Implementation protected static int[] kitPedalZones(int kitNote) {
+        int[] z = pedalZones.get(kitNote);
+        return z == null ? new int[0] : z.clone();
+    }
     @Implementation protected static long[] lastCc() { return new long[] { 0, -1, 0 }; }
     @Implementation protected static void setClickMode(boolean on) {}
     @Implementation protected static long[] lastHit() { return new long[] { hits, note, vel }; }

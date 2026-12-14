@@ -168,6 +168,42 @@ JNIEXPORT void JNICALL JNI_FN(resetCcMap)(JNIEnv*, jclass)
     engine().resetCcMap();
 }
 
+JNIEXPORT void JNICALL JNI_FN(setHiHatPedal)(JNIEnv* env, jclass, jint pedalCc, jbyteArray lut, jint closedFrom)
+{
+    if (lut && env->GetArrayLength(lut) >= 128) {
+        uint8_t buf[128];
+        env->GetByteArrayRegion(lut, 0, 128, reinterpret_cast<jbyte*>(buf));
+        engine().setHiHatPedal(pedalCc, buf, closedFrom);
+    } else {
+        engine().setHiHatPedal(-1, nullptr, closedFrom);
+    }
+}
+
+JNIEXPORT void JNICALL JNI_FN(setFootSplash)(JNIEnv*, jclass, jint kitNote, jint windowMs)
+{
+    engine().setFootSplash(kitNote, windowMs);
+}
+
+JNIEXPORT jintArray JNICALL JNI_FN(hiHatState)(JNIEnv* env, jclass)
+{
+    int v[4];
+    engine().hiHatState(v);
+    jint vals[4] = { v[0], v[1], v[2], v[3] };
+    jintArray arr = env->NewIntArray(4);
+    env->SetIntArrayRegion(arr, 0, 4, vals);
+    return arr;
+}
+
+JNIEXPORT jintArray JNICALL JNI_FN(kitPedalZones)(JNIEnv* env, jclass, jint kitNote)
+{
+    const std::vector<uint16_t> zones = engine().kitPedalZones(kitNote);
+    std::vector<jint> vals(zones.begin(), zones.end());
+    jintArray arr = env->NewIntArray(jsize(vals.size()));
+    if (!vals.empty())
+        env->SetIntArrayRegion(arr, 0, jsize(vals.size()), vals.data());
+    return arr;
+}
+
 JNIEXPORT jint JNICALL JNI_FN(ccValue)(JNIEnv*, jclass, jint cc)
 {
     return engine().ccValue(cc);

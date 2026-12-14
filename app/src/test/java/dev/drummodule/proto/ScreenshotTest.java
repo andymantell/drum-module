@@ -96,6 +96,36 @@ public class ScreenshotTest {
         setup.scrollTo(0, 100000);
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
         shot(a, "17-setup-velocity-scaling");
+
+        // Hi-hat pedal: a kit whose open hi-hat (46) has three CC4 zones, the
+        // pedal three-quarters down, a few bow hits and a foot chick.
+        ShadowNativeEngine.pedalZones.put(46, new int[] { 0 << 8 | 31, 32 << 8 | 63, 64 << 8 | 127 });
+        ShadowNativeEngine.ccValues[4] = 96;
+        ShadowNativeEngine.hiHat = new int[] { 96, 96, 64, 0 };
+        call(a, "showSetupPage", 5);
+        int[][] hh = { { 46, 10 }, { 46, 22 }, { 46, 50 }, { 46, 70 }, { 46, 120 }, { 46, 124 }, { 44, 127 } };
+        for (int[] h : hh)
+            ShadowNativeEngine.velocityHits.add((long) h[1] << 24 | (long) (h[0] << 16 | 90 << 8 | 90));
+        ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS);
+        shot(a, "18-setup-hihat");
+
+        // Calibrated: a pedal on CC4 that runs 118 (open) down to 12 (closed), closed from 100.
+        Field hs = MainActivity.class.getDeclaredField("hiHatSettings");
+        hs.setAccessible(true);
+        HiHatSettings s = (HiHatSettings) hs.get(a);
+        s.cc = 4;
+        s.openRaw = 118;
+        s.closedRaw = 12;
+        s.closedFrom = 100;
+        s.curve = HiHatSettings.CURVE_LATE;
+        ShadowNativeEngine.ccValues[4] = 30;
+        ShadowNativeEngine.hiHat = new int[] { 30, s.map(30), 100, 0 };
+        call(a, "showSetupPage", 5);
+        ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS);
+        shot(a, "19-setup-hihat-calibrated");
+        setup.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "20-setup-hihat-foot");
         c.pause().stop().destroy();
     }
 
