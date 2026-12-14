@@ -1088,10 +1088,17 @@ public class MainActivity extends Activity {
         // A loaded kit whose regions all span every key tells us nothing: show all pads.
         kitKeys = any || loadedKitPath == null ? keys : null;
         stage.setKitKeys(kitKeys, kitNoteMap);
-        java.util.Set<String> swapped = new java.util.HashSet<>();
-        if (loadedKitPath != null)
-            for (PadStageView.Pad p : PadStageView.PADS) if (KitSwaps.padSwapped(kitSwaps, p.id)) swapped.add(p.id);
-        stage.setSwapped(swapped);
+        // Under each pad's name: the kit sound it plays (from the sample file names).
+        java.util.Map<String, String> sounds = new java.util.HashMap<>();
+        String[] samples = loadedKitPath != null ? NativeEngine.kitKeySamples() : null;
+        if (samples != null) {
+            for (PadStageView.Pad p : PadStageView.PADS) {
+                int key = kitNote(PadStageView.playableNote(p, kitKeys, kitNoteMap));
+                String name = key >= 0 && key < samples.length ? KitSwaps.soundName(samples[key]) : "";
+                if (!name.isEmpty()) sounds.put(p.id, name);
+            }
+        }
+        stage.setSoundNames(sounds);
         if (loopsTab != null) loopsTab.onKit(kitKeys, kitNoteMap);
         if (mixTab != null) mixTab.refreshAvailability();
     }

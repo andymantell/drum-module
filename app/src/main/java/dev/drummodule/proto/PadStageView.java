@@ -37,8 +37,8 @@ final class PadStageView extends View {
         long hitAt = -1;
         /** False when the loaded kit has no sample on any of this pad's notes. */
         boolean available = true;
-        /** True when the player picked a different kit sound for this pad (KitSwaps). */
-        boolean swapped;
+        /** What the pad plays in the loaded kit, from its sample names (null when unknown). */
+        String soundName;
 
         Pad(String id, String name, String shortName, float x, float y, float size, int image, boolean cymbal,
                 int... kitNotes) {
@@ -52,15 +52,6 @@ final class PadStageView extends View {
             this.cymbal = cymbal;
             this.pedal = id.equals("pedal");
             this.kitNotes = kitNotes;
-        }
-
-        String notesLabel() {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < Math.min(2, kitNotes.length); i++) {
-                if (i > 0) sb.append(" / ");
-                sb.append(kitNotes[i]);
-            }
-            return sb.toString();
         }
     }
 
@@ -225,10 +216,18 @@ final class PadStageView extends View {
         longPressListener = l;
     }
 
-    /** Marks the pads whose sound the player swapped (their note label reads SWAPPED). */
-    void setSwapped(java.util.Set<String> padIds) {
-        for (Pad p : PADS) p.swapped = padIds.contains(p.id);
+    /** Names the sound each pad plays (pad id -> name), shown under the pad's name. */
+    void setSoundNames(java.util.Map<String, String> names) {
+        for (Pad p : PADS) p.soundName = names.get(p.id);
         invalidate();
+    }
+
+    /** Cuts text to fit maxWidth, ending in an ellipsis. */
+    private static String fit(String text, Paint paint, float maxWidth) {
+        if (paint.measureText(text) <= maxWidth) return text;
+        float ell = paint.measureText("\u2026");
+        int n = paint.breakText(text, true, Math.max(0, maxWidth - ell), null);
+        return text.substring(0, n).trim() + "\u2026";
     }
 
     /** A soft drop shadow like the mockup's drop-shadow(0 4px 5px rgba(0,0,0,.3)). */
@@ -330,7 +329,9 @@ final class PadStageView extends View {
             namePaint.setColor(ink);
             notePaint.setColor(ink);
             c.drawText(p.shortName, cx, nameBase, namePaint);
-            c.drawText(!p.available ? "NO SAMPLE" : p.swapped ? "SWAPPED" : p.notesLabel(), cx, noteBase, notePaint);
+            String sub = !p.available ? "NO SAMPLE"
+                    : p.soundName == null ? "" : p.soundName.toUpperCase(java.util.Locale.ROOT);
+            if (!sub.isEmpty()) c.drawText(fit(sub, notePaint, s * (p.pedal ? 1.3f : 0.95f)), cx, noteBase, notePaint);
             c.restore();
         }
         if (pressPad != null) {
