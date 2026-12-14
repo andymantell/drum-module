@@ -14,7 +14,8 @@ screen is `KitStorePanel.java`.
 3. Unpack into `kits/.store/<id>.unpack/`: zip with Android's built-in `ZipFile`,
    `.tar.bz2` with Apache Commons Compress. Optionally strip one top-level folder.
    Paths that would escape the folder are refused.
-4. Run the source's extra steps (for Karoryfer: copy the e-kit programs, see below).
+4. Run the source's extra steps: copy files (Karoryfer e-kit programs) and text edits
+   (Swirly's hi-hat pedal direction). An edit whose text isn't found fails the install.
 5. Check every listed kit `.sfz` exists, write a `.kitstore` manifest, rename the folder
    to `kits/store-<id>/`, delete the download.
 
@@ -29,13 +30,12 @@ before downloading more than 50 MB on a metered connection.
 
 | Kit | Source and recipe | Licence | Download | Checked |
 |---|---|---|---|---|
-| AVL Black Pearl, Red Zeppelin, Blonde Bop, Blonde Bop HR, Buskman's Holiday | bandshed.net `AVLDrumkits_SFZ/*.zip`, one folder inside | CC BY-SA 3.0 (bandshed.net/avldrumkits) | 14 to 22 MB each | SHA-256, install test, sfizz load |
+| AVL Black Pearl, Red Zeppelin, Blonde Bop, Blonde Bop HR | bandshed.net `AVLDrumkits_SFZ/*.zip`, one folder inside | CC BY-SA 3.0 (bandshed.net/avldrumkits) | 14 to 22 MB each | SHA-256, install test, sfizz load |
 | Salamander Drumkit | archive.org `SalamanderDrumkit/salamanderDrumkit.tar.bz2`, files at the root | CC BY-SA 3.0 (archive.org metadata) | 370 MB, 479 MB unpacked | SHA-256, install test, sfizz load |
 | Big Rusty Drums | GitHub release zip, sfzinstruments/karoryfer.big-rusty-drums v1.100 | CC0 1.0 (LICENSE in the zip) | 591 MB, 697 MB unpacked | SHA-256, install test, sfizz load |
 | Swirly Drums | GitHub release zip, karoryfer.swirly-drums v1.104 | CC0 1.0 | 828 MB, 1.7 GB unpacked | SHA-256, install test, sfizz load |
 | Unruly Drums | GitHub release zip, karoryfer.unruly-drums v1.100 | CC0 1.0 | 645 MB, 777 MB unpacked | SHA-256, install test, sfizz load |
 | DrumGizmo MuldjordKit | snapshot zip of sfzinstruments/DrumGizmo.MuldjordKit at fc16571 | CC BY 4.0 | about 340 MB | sfizz load (from a git clone) |
-| DrumGizmo DRSKit | snapshot zip of sfzinstruments/DrumGizmo.DRSKit at b014489 | CC BY 4.0 | about 733 MB | sfizz load (from a git clone) |
 | Naked Drums | snapshot zip of sfzinstruments/WilkinsonAudio.NakedDrums at 407732a | CC BY 4.0 | about 1.2 GB | sfizz load (from a git clone) |
 | Sam's Sonor | snapshot zip of sfzinstruments/SamsSonor at ef3e320 | CC BY-SA 4.0 | about 36 MB | sfizz load (from a git clone) |
 
@@ -45,22 +45,52 @@ regions, and produced sound when notes 35 to 59 were played. "Install test" mean
 `KitInstallerTest.realArchivesIfAvailable` installed the real archive through the app's
 installer code (served from a local web server).
 
-Per-source quirks found while checking:
+## One program per kit, and note maps
+
+The store lists one program per download (two for Unruly: sticks and brushes), the one
+that fits a drum module best. Dropped: AVL Buskman's Holiday (a percussion set, not a
+kit), DrumGizmo DRSKit (its stereo programs only play hi-hats on 46 and 26 with CC4, so
+the closed note 42 the app sends is silent), Naked Drums' TD-12 map and every per-mic or
+per-instrument program.
+
+Every MIDI preset (Roland, Alesis, ATV, ...) translates its module's notes into one
+internal layout: kick 36, snare 38, rim 40, cross-stick 37, toms 48/45/43/41, hi-hat
+42 closed / 46 open / 44 pedal, crash 49 and 57, ride 51, bell 53. A store kit whose own
+layout differs has a note map in the catalogue (`Kit.withNotes`, internal note -> kit
+note). `MainActivity.pushMappingsToEngine` applies it after the preset, so it works for
+every module, and pad taps and the mapping preview use it too. Imported kits have no map.
+
+Checked by reading the sample file names each note plays in sfizz f9336e5 (2026-12-14):
+
+| Kit | Map | Why |
+|---|---|---|
+| AVL (all four) | 48->45, 50->45, 43->41 | Two toms only: 45 rack, 41 floor (47 and 43 are their edges). 48 is a hi-hat swish. |
+| Salamander | 37->41, 41->43, 47->45, 48->45, 50->45, 49->55, 51->52 | Own layout: 41 snare cross-stick, 45 hi tom, 43 lo tom, 47 cowbell, 55 crash 1, 52 ride 1, 49 is a ride bell. |
+| Big Rusty | 48->47, 50->47, 47->45 | Four toms on 47/45/43/41 (14/15/18/22"); 48 is empty. 57 plays the china (only one crash). |
+| Unruly | 48->47, 50->47, 47->45, 43->41 | Three toms: 47 (13"), 45 (14"), 41 (22"; 43 is its edge). |
+| Swirly | 37->40, 53->51 | No cross-stick sample; 53 is a china and there is no ride bell. |
+| Muldjord | 45->47, 43->45, 40->37 | Toms on 48/47/45/41; no rim on 40 (37 is the rimshot). 44 is a hi-hat choke with no sound. |
+| Naked Drums (GM) | none | Already matches. |
+| Sam's Sonor | 48->45, 50->45, 47->45, 41->43, 57->52 | Two toms (45, 43; 47 is stick clicks, 48 a snare). No second crash (52 is the crash tip). 37 is a snare hit; no cross-stick sample. |
+
+Hi-hat pedal (CC4): the app follows the e-kit convention, 127 = closed. Big Rusty and
+Unruly e-kit programs and Naked Drums already do. Swirly's keymap ships with the
+keyboard direction (127 = open), so the installer switches it to the e-kit block that
+the file has commented out. Checked in sfizz: Swirly 46 rings about 2 s at CC4 0 and
+0.3 s at 127. Salamander and AVL hats don't use CC4 (fixed closed and open samples).
+
+Per-source quirks:
 
 - **Karoryfer** ships e-kit versions of its programs in `Programs/ekit/`, but their
   `#include` paths only resolve from `Programs/` (loaded where they are, sfizz reports
   every include as missing and the kit is silent). The recipe copies them up as
-  `Programs/*-ekit.sfz`. The e-kit versions read hi-hat openness from CC4 with the e-kit
-  polarity; the plain versions use the keyboard polarity.
-- **Multi-mic sfzinstruments kits** (Muldjord, DRSKit, Naked Drums) have one `.sfz` per mic
-  in `Multi*` folders for ARIA's multi-output mode. The store lists only the stereo
-  programs (and Naked Drums' GM and Roland TD-12 maps).
-- **DRSKit** N and W: the repo's `.ariax` files pair `Multi-N` with "no whiskers" and
-  `Multi-W` with "whiskers only".
+  `Programs/*-ekit.sfz`.
+- Kits installed by an older build are brought up to date on the next app start
+  (`KitInstaller.upgradeInstalled`, keyed on `RECIPE_VERSION`), without downloading again.
 
 Not verified:
 
-- The four GitHub snapshot downloads (`codeload.github.com`) could not be fetched from the
+- The three GitHub snapshot downloads (`codeload.github.com`) could not be fetched from the
   build machine (its network proxy refuses that host), so their zip layout is inferred
   from the repos' file lists. If GitHub changes its snapshot layout, the install fails
   with a "doesn't contain the expected kit file(s)" message rather than installing a
@@ -70,8 +100,8 @@ Not verified:
   big kits need in sfizz on the Oppo.
 - Downloads run inside the app. If Android kills the app mid-download, resume picks up
   where it stopped (except GitHub snapshots).
-- Note maps: AVL kits use the GM layout (35 to 62). The others are not checked against
-  the xD3; use Setup > Pad mapping.
+- Note maps were checked from sample names and sfizz output, not by ear on a phone
+  with a module plugged in.
 
 ## Adding a source
 

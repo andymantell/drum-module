@@ -103,7 +103,9 @@ public class ScreenshotTest {
         call(a, "showTab", 0);
 
         // Loaded: the notes the real Big Rusty basic e-kit has regions on
-        // (listed with host-built sfizz f9336e5). No 48: tom 1 greys out.
+        // (listed with host-built sfizz f9336e5), as an imported kit with no
+        // note map: no 48, so tom 1 greys out. (Installed from the store, its
+        // note map sends tom 1 to 47 and it stays lit.)
         boolean[] keys = new boolean[128];
         for (int n : new int[] { 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 54, 55, 56, 58 })
             keys[n] = true;
