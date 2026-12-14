@@ -908,7 +908,7 @@ public class MainActivity extends Activity {
         kitList = Skin.column(this, 8);
         LinearLayout installed = Skin.column(this, 8);
         installed.addView(kitList);
-        installed.addView(Skin.hint(this, "Tap a kit to load it. Audio is muted while a kit loads."));
+        installed.addView(Skin.hint(this, "Tap a kit to load it (audio is muted while it loads). Long-press a kit to remove it."));
         kitsPages[KITS_INSTALLED] = installed;
 
         kitStore = new KitStorePanel(this, new KitStorePanel.Host() {
@@ -947,6 +947,46 @@ public class MainActivity extends Activity {
         if (tabPages[TAB_KITS] != null) tabPages[TAB_KITS].scrollTo(0, 0);
     }
 
+    /** The top-level folder under the kits folder that holds this .sfz (what an import or store install created). */
+    private File kitFolderOf(File sfz) {
+        File root = kitsDir();
+        if (root == null) return null;
+        File f = sfz;
+        while (f.getParentFile() != null && !f.getParentFile().equals(root)) f = f.getParentFile();
+        return f.getParentFile() == null ? null : f;
+    }
+
+    private void confirmRemoveKit(File sfz) {
+        File folder = kitFolderOf(sfz);
+        if (folder == null) return;
+        String prefix = folder.getAbsolutePath() + File.separator;
+        if (loadedKitPath != null && (loadedKitPath.equals(folder.getAbsolutePath()) || loadedKitPath.startsWith(prefix))) {
+            status("That kit is loaded. Load another kit first, then remove it.");
+            return;
+        }
+        int count = 0;
+        for (File k : kits) if (k.equals(folder) || k.getAbsolutePath().startsWith(prefix)) count++;
+        String what = folder.isDirectory()
+                ? "Deletes the folder \"" + folder.getName() + "\" and its samples from the phone"
+                        + (count > 1 ? ", which removes all " + count + " kits listed from it." : ".")
+                : "Deletes " + folder.getName() + " from the phone.";
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Remove " + KitImporter.displayName(sfz) + "?")
+                .setMessage(what + " Kits from the Store can be downloaded again there.")
+                .setPositiveButton("Remove", (d, w) -> {
+                    status("Removing " + folder.getName() + "...");
+                    worker.execute(() -> {
+                        KitInstaller.deleteTree(folder);
+                        ui.post(() -> {
+                            status(folder.exists() ? "Couldn't fully remove " + folder.getName() : "Removed " + folder.getName());
+                            refreshKits();
+                        });
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private View kitRow(File sfz, String relPath) {
         boolean loaded = sfz.getAbsolutePath().equals(loadedKitPath);
         boolean loading = sfz.getAbsolutePath().equals(loadingKitPath);
@@ -959,6 +999,10 @@ public class MainActivity extends Activity {
         r.setBackground(bg);
         r.setClickable(true);
         r.setOnClickListener(v -> loadKit(sfz));
+        r.setOnLongClickListener(v -> {
+            confirmRemoveKit(sfz);
+            return true;
+        });
         LinearLayout texts = Skin.column(this, 2);
         String name = KitImporter.displayName(sfz);
         TextView n = Skin.text(this, name, 14, Skin.semi, Skin.INK);

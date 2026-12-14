@@ -52,8 +52,7 @@ final class KitStorePanel {
 
     View view() {
         root = Skin.column(ctx, 10);
-        root.addView(Skin.hint(ctx, "Free kits the app knows how to fetch and install. Each source has its own "
-                + "installer recipe. Big kits are hundreds of MB: use Wi-Fi."));
+        root.addView(Skin.hint(ctx, "Free kits you can download and install in one tap. Big kits are hundreds of MB: use Wi-Fi."));
         for (KitCatalog.Kit k : KitCatalog.KITS) {
             Card c = new Card(k);
             cards.put(k.id, c);
@@ -225,7 +224,6 @@ final class KitStorePanel {
             desc.setLineSpacing(0, 1.2f);
             view.addView(desc);
             view.addView(Skin.hint(ctx, k.source + " · " + k.author + " · " + k.licence));
-            view.addView(Skin.hint(ctx, "Installer: " + k.recipe));
 
             progressRow = Skin.row(ctx, 10);
             meter = new Skin.Meter(ctx);
