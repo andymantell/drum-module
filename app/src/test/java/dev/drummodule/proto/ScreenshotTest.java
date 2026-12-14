@@ -357,6 +357,108 @@ public class ScreenshotTest {
         ShadowNativeEngine.loopRunning = false;
     }
 
+    /** Long-press a pad: the sound picker, on SM Drums (its real keys and sample paths). */
+    @Test
+    public void renderPadSwap() throws Exception {
+        outDir.mkdirs();
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = c.get();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        File root = new File(a.getExternalFilesDir("kits"), "SM Drums");
+        File dir = new File(root, "Programs");
+        dir.mkdirs();
+        try (FileOutputStream o = new FileOutputStream(new File(root, KitInstaller.MANIFEST))) {
+            o.write("id=sm-drums\n".getBytes());
+        }
+        File kit = new File(dir, "SM_Drums_kit.sfz");
+        try (FileOutputStream o = new FileOutputStream(kit)) {
+            o.write("<region> key=36 sample=k.wav\n".getBytes());
+        }
+        String cym = "..\\Samples\\SMD Cymbals Stereo (Samples)\\";
+        String drm = "..\\Samples\\SMDrum Stereo (Samples)\\";
+        Object[][] sm = {
+                { 36, drm + "Kik_Stereo\\RR1\\01_Kik_Stereo_RR1.wav" },
+                { 37, drm + "SideStick_Stereo\\RR1\\01_SideStick_Stereo_RR1.wav" },
+                { 38, drm + "SMD_Snr_Str_HyB3 (Samples)\\RR1\\01_Snr_HyB3_RR1.wav" },
+                { 39, drm + "SMD RimShot_Str_HyB1 (Samples)\\RR1\\01_RimShot_Str_HyB1_RR1.wav" },
+                { 40, drm + "SMD_Snr_Str_HyB2 (Samples)\\RR1\\01_Snr_HyB2_RR1.wav" },
+                { 41, drm + "SMD_Snr_Str_HyB1 (Samples)\\RR1\\01_Snr65NR_Ster_HB_RR1.wav" },
+                { 42, cym + "Hi-Hat (Samples)\\01 Hat Tight 1\\RR1\\01_Hat_Tight_Cnt_RR1.wav" },
+                { 43, drm + "Toms_Stereo\\Tom4\\RR1\\01_Tom4_Stereo_RR1.wav" },
+                { 44, cym + "Hi-Hat (Samples)\\02 Hat, Loose\\RR1\\01_Hat_Loose_Cnt_RR1.wav" },
+                { 45, drm + "Toms_Stereo\\Tom3\\RR1\\01_Tom3_Stereo_RR1.wav" },
+                { 46, cym + "Hi-Hat (Samples)\\03 Hat, Open\\RR1\\01_Hat_Open_RR1.wav" },
+                { 47, drm + "Toms_Stereo\\Tom2\\RR1\\01_Tom2_Stereo_RR1.wav" },
+                { 48, drm + "Toms_Stereo\\Tom1\\RR1\\01_Tom1_Stereo_RR1.wav" },
+                { 49, cym + "Hi-Hat (Samples)\\04 Hat, Foot, Open\\RR1\\01_Hat_Foot_Open_RR1.wav" },
+                { 50, cym + "Hi-Hat (Samples)\\05 Hat, Foot\\RR1\\01_Hat_Foot_RR1.wav" },
+                { 51, cym + "Hi-Hat (Samples)\\06 Hat,Closed-Open\\RR1\\01_Hat_Clsd_Opn_RR1.wav" },
+                { 52, drm + "Snare65_NR_Stereo\\RR1\\01_Snare65_NR_Stereo_RR1.wav" },
+                { 53, drm + "Snare67_NR_Stereo\\RR1\\01_Snare67_NR_Stereo_RR1.wav" },
+                { 54, cym + "Crash (Samples)\\Crash 13 (Samples)\\RR1\\01_Crash_13in_R_edge_RR1.wav" },
+                { 55, cym + "Crash (Samples)\\Crash 15 (Samples)\\RR1\\01_Crash_15in_L_edge_RR1.wav" },
+                { 56, cym + "Crash (Samples)\\Crash 16 (Samples)\\RR1\\01_Crash_16in_R_edge_RR1.wav" },
+                { 57, cym + "Crash (Samples)\\Crash 17 (Samples)\\RR1\\01_Crash_17in_L_edge_RR1.wav" },
+                { 58, cym + "Crash (Samples)\\China Cymbal (Samples)\\RR1\\01_China_RR1.wav" },
+                { 60, cym + "Ride (Samples)\\Ride 17 (Samples)\\RR1\\01_Ride_17in_L_Cnt_Tip_RR1.wav" },
+                { 61, cym + "Ride (Samples)\\Ride 17 Bell (Samples)\\RR1\\01_Ride_Bell_17in_L_Tip_RR1.wav" },
+                { 62, cym + "Ride (Samples)\\Ride 20 (Samples)\\RR1\\01_Ride_20in_R_Cnt_Tip_RR1.wav" },
+                { 63, cym + "Ride (Samples)\\Ride 20 Bell (Samples)\\RR1\\01_Ride_Bell_20in_R_Tip_RR1.wav" },
+                { 64, drm + "Snare65_Reg_Stereo\\RR1\\01_Snare65_Reg_Stereo_RR1.wav" },
+                { 65, drm + "RimShot_Stereo\\RR1\\01_RimShot_Stereo_RR1.wav" },
+        };
+        boolean[] keys = new boolean[128];
+        String[] samples = new String[128];
+        for (Object[] e : sm) {
+            keys[(Integer) e[0]] = true;
+            samples[(Integer) e[0]] = (String) e[1];
+        }
+        ShadowNativeEngine.keys = keys;
+        ShadowNativeEngine.samples = samples;
+        invoke(a, "refreshKits");
+        invoke(a, "loadKit", kit);
+        for (int i = 0; i < 50; i++) {
+            Thread.sleep(20);
+            ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        }
+        Field sf = MainActivity.class.getDeclaredField("stage");
+        sf.setAccessible(true);
+        PadStageView stage = (PadStageView) sf.get(a);
+        PadStageView.Pad crash = null;
+        for (PadStageView.Pad p : PadStageView.PADS) if (p.id.equals("crash")) crash = p;
+        invoke(a, "showSwapSheet", crash);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        shotView(d.getWindow().getDecorView(), "29-swap-crash-sheet");
+        // Pick Crash 17 (crash 2's cymbal): the two crashes trade.
+        Field hf = MainActivity.class.getDeclaredField("kitSwaps");
+        hf.setAccessible(true);
+        Field df = MainActivity.class.getDeclaredField("kitDefaultNoteMap");
+        df.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        java.util.TreeMap<Integer, Integer> swaps = (java.util.TreeMap<Integer, Integer>) hf.get(a);
+        KitSwaps.choose(swaps, (int[]) df.get(a), 49, 57);
+        invoke(a, "applyKitSwaps");
+        d.dismiss();
+        invoke(a, "showSwapSheet", crash);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        shotView(d.getWindow().getDecorView(), "30-swap-crash-traded");
+        d.dismiss();
+        PadStageView.Pad snare = null;
+        for (PadStageView.Pad p : PadStageView.PADS) if (p.id.equals("snare")) snare = p;
+        invoke(a, "showSwapSheet", snare);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        shotView(d.getWindow().getDecorView(), "31-swap-snare-sheet");
+        d.dismiss();
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "32-play-swapped");
+        ShadowNativeEngine.keys = new boolean[128];
+        ShadowNativeEngine.samples = new String[128];
+        c.pause().stop().destroy();
+    }
+
     private static void invoke(MainActivity a, String name, Object... args) throws Exception {
         for (Method m : MainActivity.class.getDeclaredMethods()) {
             if (m.getName().equals(name) && m.getParameterCount() == args.length) {

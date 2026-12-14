@@ -91,6 +91,8 @@ public:
     std::string loadSfz(const std::string& path);
     // Which MIDI notes the loaded kit has note-on regions for (all false if no kit).
     void kitKeys(bool out[128]);
+    // The sample file behind each of those notes ("" where none), for naming them.
+    void kitKeySamples(std::string out[128]);
 
     // MIDI. The AMidiDevice is created by the JNI layer from a Java MidiDevice.
     bool openMidi(AMidiDevice* device, int portNumber);
@@ -229,6 +231,7 @@ private:
     std::string kitPath_;
     std::mutex kitKeysMutex_;
     std::array<bool, 128> kitKeys_ {};
+    std::array<std::string, 128> kitKeySamples_ {};
     std::string kitInfo_;
 
     // Audio stream. streamMutex_ guards open/close and stats reads.

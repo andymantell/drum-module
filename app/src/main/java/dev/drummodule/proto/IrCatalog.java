@@ -86,8 +86,7 @@ final class IrCatalog {
             "Free, any use (not for resale)",
             "https://www.voxengo.com/impulses/",
             "https://www.voxengo.com/impulses/",
-            "Computer-modelled rooms and halls (made with Voxengo Impulse Modeler, not recordings). "
-                    + "Includes two drum rooms.",
+            "Computer-modelled rooms and halls, including two drum rooms.",
             "https://www.voxengo.com/files/impulses/IMreverbs.zip",
             KitCatalog.Format.ZIP, false, 7070884L, 14L * MB,
             "712e6baeca7a0ed04934d84a1a2cdbb6501c63bd851c33588ad0d3de22390588",

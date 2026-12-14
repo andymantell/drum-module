@@ -231,7 +231,7 @@ final class KitCatalog {
         // ---- Salamander Drumkit (Alexander Holm), Internet Archive copy.
         new Kit("salamander", "Salamander Drumkit", "Internet Archive", "Alexander Holm", "CC BY-SA 3.0", CC_BY_SA_3,
                 "https://archive.org/details/SalamanderDrumkit",
-                "Up to 20 alternate samples per velocity layer, so repeated hits never sound the same.",
+                "18\" kick, two 14\" snares, 12\" and 14\" toms, Paiste and Stagg cymbals. Up to 20 samples per velocity.",
                 "https://archive.org/download/SalamanderDrumkit/salamanderDrumkit.tar.bz2", Format.TAR_BZ2, false,
                 387611727L, 479 * MB, "34e746ec1721bb530b1caf5b17443ae3cde45a2cce1a80e2637e4c11d6f1e3f5",
                 "Download the .tar.bz2 from archive.org, check its SHA-256, unpack (bzip2 + tar), load ALL.sfz. The per-instrument .sfz files are listed too.",
@@ -241,7 +241,7 @@ final class KitCatalog {
         // ---- Karoryfer Samples (CC0), GitHub release zips via sfzinstruments.
         new Kit("big-rusty", "Big Rusty Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
                 "https://karoryfer-samples.myshopify.com/pages/free-big-rusty-drums",
-                "Deeply sampled kit with close and overhead mics. Has e-kit programs.",
+                "Handmade Polish drums: 24\" kick, 14\" wooden snare, four toms, Sabian cymbals. Sticks, brushes and mallets.",
                 "https://github.com/sfzinstruments/karoryfer.big-rusty-drums/releases/download/v1.100/Big_Rusty_Drums_1100.zip",
                 Format.ZIP, false, 619600370L, 697 * MB,
                 "d4a9990acd19376d91ce446dae415c81428728b5adebb6a88eddbb3a6aac8744", KARO_RECIPE,
@@ -250,7 +250,7 @@ final class KitCatalog {
                     { "Programs/ekit/01-full.sfz", "Programs/01-full-ekit.sfz" } }),
         new Kit("swirly", "Swirly Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
                 "https://karoryfer-samples.myshopify.com/pages/free-swirly-drums",
-                "Multi-mic kit plus hand percussion (cajon, djembe, bongos). Biggest download here.",
+                "Played with brushes: 20\" marching kick, five toms, six cymbals, plus cajon, djembe, bongos and darbouka.",
                 "https://github.com/sfzinstruments/karoryfer.swirly-drums/releases/download/v1.104/Swirly.Drums_1104.zip",
                 Format.ZIP, false, 868594745L, 1742 * MB,
                 "dbeb1ad04052da1bada490ced8cc7d9fdd3b21ea90f7c6020269968b70f836c3",
@@ -259,7 +259,8 @@ final class KitCatalog {
                     { 37, 40 }, { 53, 51 } }).withEdits(SWIRLY_EKIT_HATS),
         new Kit("unruly", "Unruly Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
                 "https://karoryfer-samples.myshopify.com/pages/free-unruly-drums",
-                "Kit sampled with sticks and with brushes. Has e-kit programs.",
+                "Every drum is a snare: 20\" marching kick with snare wires, 14\" snare, 13\" and 22\" snares as toms. "
+                        + "Sticks and brushes.",
                 "https://github.com/sfzinstruments/karoryfer.unruly-drums/releases/download/v1.100/Unruly_Drums_1100.zip",
                 Format.ZIP, false, 676343466L, 777 * MB,
                 "8d8d8075570088658cfce5de6cc6df1fa1340cac9ec808da130e19b1463b1f90", KARO_RECIPE,
@@ -272,7 +273,7 @@ final class KitCatalog {
         // ---- SFZ conversions kept as plain GitHub repos (no release files).
         new Kit("muldjord", "DrumGizmo MuldjordKit", "sfzinstruments (GitHub)", "Lars Muldjord / DrumGizmo team, SFZ by kinwie",
                 "CC BY 4.0", CC_BY_4, "https://sfzinstruments.github.io/drums/muldjord_kit",
-                "Tama Superstar metal/rock kit: 2 kicks, 4 toms, china. SFZ port of DrumGizmo's MuldjordKit v1.0.",
+                "Tama Superstar metal/rock kit: 2 kicks, 4 toms, china.",
                 snapshot("DrumGizmo.MuldjordKit", MULDJORD_COMMIT), Format.ZIP, true, 0, 340 * MB, null, SNAPSHOT_RECIPE,
                 new Entry("DrumGizmo/MuldjordKit/Stereo/DrumGizmo MuldjordKit.sfz", "DrumGizmo MuldjordKit")).withNotes(new int[][] {
                     { 45, 47 }, { 43, 45 }, { 40, 37 } }),
@@ -283,7 +284,7 @@ final class KitCatalog {
                 new Entry("Wilkinson Audio/Naked Drums/User/Naked Drums GM.sfz", "Naked Drums")),
         new Kit("sams-sonor", "Sam's Sonor", "sfzinstruments (GitHub)", "Sam Greene, SFZ by kinwie",
                 "CC BY-SA 4.0", CC_BY_SA_4, "https://sfzinstruments.github.io/drums/sams_sonor",
-                "Sonor Force 3001, at least 4 velocity levels per sound. About 35 MB.",
+                "Sonor Force 3001, at least 4 velocity layers per sound.",
                 snapshot("SamsSonor", SONOR_COMMIT), Format.ZIP, true, 0, 36 * MB, null, SNAPSHOT_RECIPE,
                 new Entry("SamsSonor.sfz", "Sam's Sonor")).withNotes(new int[][] {
                     { 48, 45 }, { 50, 45 }, { 47, 45 }, { 41, 43 }, { 57, 52 } }),
@@ -296,7 +297,7 @@ final class KitCatalog {
                 "Scott McLean, Tod Stillwell, Suleiman Ali; SFZ by D. Smolken",
                 "Free (authors' terms)", "https://smmdrums.wordpress.com/about/",
                 "https://smmdrums.wordpress.com/for-sfz-sforzando/",
-                "Deeply sampled collector's kit: up to 49 velocity layers, 4 toms, 4 crashes, china, 2 rides. Very big download.",
+                "Up to 49 velocity layers: 4 toms, 4 crashes, china, 2 rides.",
                 "https://codeload.github.com/sfzinstruments/SMDrums/zip/" + SM_COMMIT, Format.ZIP, true, 0, 3500 * MB, null,
                 SNAPSHOT_RECIPE, new Entry("Programs/SM_Drums_kit.sfz", "SM Drums")).withNotes(new int[][] {
                     { 40, 39 }, { 45, 47 }, { 43, 45 }, { 41, 43 }, { 50, 48 }, { 44, 50 },
@@ -305,7 +306,7 @@ final class KitCatalog {
         // ---- Versilian Studios and Karoryfer (CC0), GitHub release zip.
         new Kit("virtuosity", "Virtuosity Drums", "Versilian Studios", "Versilian Studios and Karoryfer Samples",
                 "CC0 1.0", CC0, "https://versilian-studios.com/virtuosity-drums/",
-                "Jazz kit, 3 mics, up to 36 velocity layers, half-open hi-hat on the pedal. 2 toms.",
+                "Jazz kit: 2 toms, 3 mics, up to 36 velocity layers, half-open hi-hat.",
                 "https://github.com/sfzinstruments/virtuosity_drums/releases/download/v0.925/Virtuosity_Drums_v0.925.zip",
                 Format.ZIP, false, 1227151376L, 1420 * MB,
                 "c6c5d0fe11a394e94be3146a950c3377ec102cb57d189d5a23cec26183d1963a",

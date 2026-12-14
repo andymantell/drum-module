@@ -37,6 +37,8 @@ final class PadStageView extends View {
         long hitAt = -1;
         /** False when the loaded kit has no sample on any of this pad's notes. */
         boolean available = true;
+        /** True when the player picked a different kit sound for this pad (KitSwaps). */
+        boolean swapped;
 
         Pad(String id, String name, String shortName, float x, float y, float size, int image, boolean cymbal,
                 int... kitNotes) {
@@ -92,6 +94,10 @@ final class PadStageView extends View {
         void onPadTapped(Pad pad);
     }
 
+    interface LongPressListener {
+        void onPadLongPressed(Pad pad);
+    }
+
     private static final long GLOW_HOLD_MS = 70, GLOW_FADE_MS = 140, PRESS_MS = 90;
 
     private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -107,6 +113,17 @@ final class PadStageView extends View {
     private final Rect src = new Rect();
     private final RectF dst = new RectF();
     private Listener listener;
+    private LongPressListener longPressListener;
+    private Pad pressPad;
+    private float pressX, pressY;
+    private final Runnable longPress = () -> {
+        Pad p = pressPad;
+        pressPad = null;
+        if (p != null && longPressListener != null) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            longPressListener.onPadLongPressed(p);
+        }
+    };
     private float scale = 1f, originX, originY;
 
     PadStageView(Context c) {
@@ -136,7 +153,7 @@ final class PadStageView extends View {
         notePaint.setTypeface(Skin.monoMedium);
         notePaint.setColor(Skin.INK);
         notePaint.setTextAlign(Paint.Align.CENTER);
-        setContentDescription("Drum kit. Tap a pad to play it.");
+        setContentDescription("Drum kit. Tap a pad to play it; long-press a pad to pick its sound.");
         android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
         cm.setSaturation(0f);
         greyPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
@@ -193,6 +210,16 @@ final class PadStageView extends View {
 
     void setListener(Listener l) {
         listener = l;
+    }
+
+    void setLongPressListener(LongPressListener l) {
+        longPressListener = l;
+    }
+
+    /** Marks the pads whose sound the player swapped (their note label reads SWAPPED). */
+    void setSwapped(java.util.Set<String> padIds) {
+        for (Pad p : PADS) p.swapped = padIds.contains(p.id);
+        invalidate();
     }
 
     /** A soft drop shadow like the mockup's drop-shadow(0 4px 5px rgba(0,0,0,.3)). */
@@ -294,7 +321,7 @@ final class PadStageView extends View {
             namePaint.setColor(ink);
             notePaint.setColor(ink);
             c.drawText(p.shortName, cx, nameBase, namePaint);
-            c.drawText(p.available ? p.notesLabel() : "NO SAMPLE", cx, noteBase, notePaint);
+            c.drawText(!p.available ? "NO SAMPLE" : p.swapped ? "SWAPPED" : p.notesLabel(), cx, noteBase, notePaint);
             c.restore();
         }
         if (animating) postInvalidateOnAnimation();
@@ -337,10 +364,30 @@ final class PadStageView extends View {
                 flash(p);
                 if (listener != null) listener.onPadTapped(p);
             }
+            // Holding one pad (and nothing else) opens its sound picker.
+            removeCallbacks(longPress);
+            pressPad = action == MotionEvent.ACTION_DOWN ? p : null;
+            if (pressPad != null) {
+                pressX = e.getX();
+                pressY = e.getY();
+                postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout());
+            }
             return true;
         }
+        if (action == MotionEvent.ACTION_MOVE && pressPad != null) {
+            float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            if (Math.abs(e.getX() - pressX) > slop || Math.abs(e.getY() - pressY) > slop) cancelLongPress();
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) cancelLongPress();
         if (action == MotionEvent.ACTION_UP) performClick();
         return true;
+    }
+
+    @Override
+    public void cancelLongPress() {
+        super.cancelLongPress();
+        pressPad = null;
+        removeCallbacks(longPress);
     }
 
     @Override
