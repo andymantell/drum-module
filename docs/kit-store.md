@@ -131,3 +131,19 @@ install test against the real file:
 ```sh
 KITSTORE_REAL_DIR=/path/to/downloads gradle :app:testDebugUnitTest --tests '*KitInstallerTest*'
 ```
+
+## Paid kits (Kits > Paid)
+
+`PaidKitsPanel.java` lists paid kits that ship with an official SFZ file. The app only
+opens the shop page: the licences allow personal use but forbid sharing the files, so
+nothing is downloaded or hosted. After buying, unzip and add the folder from Kits > Import.
+
+Checked 2026-12-14 on drum-drops.com: about 100 Drumdrops products, and only five mention
+an SFZ patch, always in the **All Samples Pack** (£30), built on the separate-mic samples
+and tested in Sforzando. Listed: Tony Allen Afrobeat, Vintage Funk, Memphis Soul, Vintage
+Disco. Left out: 60s Motown (one rack tom, deliberate distortion). The product pages show
+"sold out" images, but the Shopify product JSON shows every pack available.
+
+None has been audited yet (note map, CC4 hi-hat direction, which program to use). Once a
+kit is bought, run the "Adding a kit to the store" audit on the files and give it a note
+map like a store kit.
