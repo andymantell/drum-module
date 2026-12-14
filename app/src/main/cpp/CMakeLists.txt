@@ -36,6 +36,7 @@ FetchContent_MakeAvailable(sfizz)
 find_package(oboe REQUIRED CONFIG)
 
 add_library(drumengine SHARED
+    CymbalChoke.cpp
     DrumEngine.cpp
     DrumFx.cpp
     KitVelocityLayers.cpp

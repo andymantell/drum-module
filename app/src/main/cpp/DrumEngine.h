@@ -95,6 +95,11 @@ public:
     // Pad mapping: incoming note padNote plays kit note kitNote.
     void setNoteMap(int padNote, int kitNote);
     void resetNoteMap();
+    // Cymbal choke group of an incoming pad note (0 = none: aftertouch on it
+    // chokes only its own kit note). Poly aftertouch on a pad chokes every
+    // kit note played by pads in the same group (bow, edge and bell of one
+    // cymbal), whatever the kit maps them to.
+    void setChokeGroup(int padNote, int group);
     // Hi-hat split: incoming padNote plays openNote or closedNote depending on
     // the current hi-hat pedal position (CC4 after CC mapping, 0 = open,
     // 127 = closed). Pass -1 for both notes to remove the split.
@@ -147,6 +152,8 @@ private:
     void renderAudio(float* out, int numFrames, int channels, int sampleRate);
     void pollMidi(int64_t nowNs);
     void handleMidi(const MidiMessage& m);
+    void chokeCymbal(int padNote, int value);
+    static constexpr float kChokeSeconds = 0.1f;
     int mapNote(int note) const
     {
         const int n = note & 0x7F;
@@ -198,6 +205,7 @@ private:
     std::array<std::atomic<uint8_t>, 128> noteMap_ {};
     std::array<std::atomic<uint8_t>, 128> hhOpen_ {};   // 255 = no split
     std::array<std::atomic<uint8_t>, 128> hhClosed_ {};
+    std::array<std::atomic<uint8_t>, 128> chokeGroup_ {};
     std::array<std::atomic<uint8_t>, 128> ccMap_ {};    // target CC, bit 7 = invert
     std::array<std::atomic<int>, 128> ccIn_ {};         // last raw value per incoming CC (-1 = never)
     std::array<std::array<std::atomic<uint8_t>, 128>, 128> velMap_ {}; // [pad note][raw] -> played
@@ -226,6 +234,11 @@ private:
     std::atomic<int> lastChannel_ { 0 };
     std::atomic<int> lastCc_ { -1 };
     std::atomic<int> lastCcValue_ { 0 };
+    // Poly aftertouch (cymbal choke) received, and what it did.
+    std::atomic<int64_t> chokeMessages_ { 0 };
+    std::atomic<int> lastChokeNote_ { -1 };
+    std::atomic<int> lastChokeValue_ { 0 };
+    std::atomic<int> lastChokeVoices_ { 0 };
     std::atomic<int> activeVoices_ { 0 };
     // MIDI wait = time from Android timestamping the incoming MIDI bytes to
     // the audio callback handing the note to sfizz (microseconds).

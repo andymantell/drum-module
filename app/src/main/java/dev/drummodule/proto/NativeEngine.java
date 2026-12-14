@@ -58,6 +58,13 @@ final class NativeEngine {
     /** Incoming pad note padNote will play kit note kitNote. */
     static native void setNoteMap(int padNote, int kitNote);
 
+    /**
+     * Cymbal choke group of an incoming pad note (0 = none). Poly aftertouch on
+     * a pad fades out every kit note played by pads in the same group. Cleared
+     * by {@link #resetNoteMap()}.
+     */
+    static native void setChokeGroup(int padNote, int group);
+
     static native void resetNoteMap();
 
     /** Incoming padNote plays openNote or closedNote by hi-hat pedal (CC4) position; -1s remove it. */

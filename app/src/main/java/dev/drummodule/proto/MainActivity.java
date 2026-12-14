@@ -1582,12 +1582,26 @@ public class MainActivity extends Activity {
         return appNote >= 0 && appNote < 128 ? kitNoteMap[appNote] : appNote;
     }
 
+    /**
+     * Cymbal choke group of one of the app's pad notes (0 = the pad chokes only
+     * its own kit note). Every module preset maps into one layout where a
+     * cymbal's bow and edge share a note (crash 49, crash 2 57, ride 51), so
+     * only the ride needs a group: grabbing it also stops a ringing bell (53).
+     */
+    static int chokeGroup(int appNote) {
+        return appNote == 51 || appNote == 53 ? 1 : 0;
+    }
+
     private void pushMappingsToEngine() {
         NativeEngine.resetNoteMap();
         NativeEngine.resetCcMap();
         for (int i = 0; i < 128; i++) {
             int kit = kitNote(noteMap[i]);
             if (kit != i) NativeEngine.setNoteMap(i, kit);
+            if (!hhSplits.containsKey(i)) {
+                int group = chokeGroup(noteMap[i]);
+                if (group != 0) NativeEngine.setChokeGroup(i, group);
+            }
         }
         for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet())
             NativeEngine.setHiHatSplit(e.getKey(), kitNote(e.getValue()[0]), kitNote(e.getValue()[1]));

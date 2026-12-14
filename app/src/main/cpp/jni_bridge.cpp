@@ -148,6 +148,11 @@ JNIEXPORT void JNICALL JNI_FN(setClickMode)(JNIEnv*, jclass, jboolean on)
     engine().setClickMode(on);
 }
 
+JNIEXPORT void JNICALL JNI_FN(setChokeGroup)(JNIEnv*, jclass, jint padNote, jint group)
+{
+    engine().setChokeGroup(padNote, group);
+}
+
 JNIEXPORT void JNICALL JNI_FN(resetNoteMap)(JNIEnv*, jclass)
 {
     engine().resetNoteMap();

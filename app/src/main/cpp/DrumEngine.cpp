@@ -1,4 +1,6 @@
 #include "DrumEngine.h"
+
+#include "CymbalChoke.h"
 #include "KitVelocityLayers.h"
 #include "SfzGroupRouting.h"
 
@@ -442,7 +444,9 @@ void DrumEngine::handleMidi(const MidiMessage& m)
         break;
     }
     case 0xA0: // cymbal choke on many modules
+        // Still passed on, for kits whose SFZ reacts to polyaft itself.
         synth_.polyAftertouch(0, mapNote(m.data1), m.data2);
+        chokeCymbal(m.data1 & 0x7F, m.data2 & 0x7F);
         break;
     case 0xC0:
         synth_.programChange(0, m.data1);
@@ -571,10 +575,39 @@ void DrumEngine::setNoteMap(int padNote, int kitNote)
         noteMap_[padNote].store(uint8_t(kitNote & 0x7F), std::memory_order_relaxed);
 }
 
+void DrumEngine::chokeCymbal(int padNote, int value)
+{
+    chokeMessages_++;
+    lastChokeNote_.store(padNote, std::memory_order_relaxed);
+    lastChokeValue_.store(value, std::memory_order_relaxed);
+    // Roland modules send 0 when the cymbal is let go: nothing to do then.
+    // The ATV xD3 sends a single 48 per grab.
+    if (value == 0)
+        return;
+    std::array<bool, 128> kitNotes {};
+    kitNotes[size_t(mapNote(padNote))] = true;
+    const int group = chokeGroup_[size_t(padNote)].load(std::memory_order_relaxed);
+    if (group != 0) {
+        for (int p = 0; p < 128; ++p) {
+            if (chokeGroup_[size_t(p)].load(std::memory_order_relaxed) == group)
+                kitNotes[size_t(mapNote(p))] = true;
+        }
+    }
+    lastChokeVoices_.store(chokeKitNotes(synth_, kitNotes, kChokeSeconds), std::memory_order_relaxed);
+}
+
+void DrumEngine::setChokeGroup(int padNote, int group)
+{
+    if (padNote >= 0 && padNote < 128)
+        chokeGroup_[size_t(padNote)].store(uint8_t(group & 0xFF), std::memory_order_relaxed);
+}
+
 void DrumEngine::resetNoteMap()
 {
-    for (int i = 0; i < 128; ++i)
+    for (int i = 0; i < 128; ++i) {
         noteMap_[i].store(uint8_t(i), std::memory_order_relaxed);
+        chokeGroup_[size_t(i)].store(0, std::memory_order_relaxed);
+    }
 }
 
 void DrumEngine::setHiHatSplit(int padNote, int openNote, int closedNote)
@@ -738,6 +771,17 @@ std::string DrumEngine::statsText()
         s += line;
     }
     s += "\n";
+    if (chokeMessages_.load() > 0) {
+        const int cn = lastChokeNote_.load();
+        snprintf(line, sizeof(line),
+                 "Cymbal choke (poly aftertouch): %lld received, last pad note %d -> kit %d, value %d, "
+                 "faded %d voice(s)\n",
+                 static_cast<long long>(chokeMessages_.load()), cn, mapNote(cn), lastChokeValue_.load(),
+                 lastChokeVoices_.load());
+        s += line;
+    } else {
+        s += "Cymbal choke (poly aftertouch): none received yet. Hit a cymbal, then grab its edge.\n";
+    }
     if (droppedWhileLoading_.load() > 0) {
         snprintf(line, sizeof(line), "MIDI dropped while loading: %lld\n",
                  static_cast<long long>(droppedWhileLoading_.load()));
