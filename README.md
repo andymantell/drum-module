@@ -187,32 +187,38 @@ the onset easy to find in the waveform (no kit needs to be loaded).
   less feels immediate to a drummer.
 - For comparison, do the same with the xD3's own sounds.
 
-## Direct USB audio (experimental)
+## USB audio interface (the main output)
 
-The "Direct USB audio" section drives a USB audio interface from inside the app instead of
-through Android's audio stack. It exists for two reasons: some interfaces are never offered
-by Android as an audio device at all (the Behringer UMC1820 on an Oppo Find X9 Pro is one),
+A USB audio interface is the app's main audio path. The app drives it from its own driver
+instead of through Android's audio stack, because some interfaces are never offered by
+Android as an audio device at all (the Behringer UMC1820 on an Oppo Find X9 Pro is one),
 and Android's own USB path can add tens of milliseconds.
 
-How to use it: plug the interface in, pick it in the list, press **Start**, and allow the
-USB permission prompt. **Probe** only reads the device's descriptors and reports which
-kernel driver holds each interface, without changing anything. **Stop** hands the interface
-back and returns to normal Android audio. The text under the buttons is the driver's setup
-log; it says exactly which step failed if it doesn't start.
+- Plug the interface in and the app starts using it, including its MIDI input. Android
+  offers to open Drum Module for the device; accepting (tick "always") also gives the app
+  permission to use it. If the app is launched with the interface already attached and no
+  permission yet, the app asks for it.
+- While an interface is plugged in, the phone's own speaker is never used, even if the
+  interface fails to start. The Audio output card on the Setup page says what is happening
+  and offers a Start or Allow button when it needs you.
+- Unplug it and the app goes back to phone audio (speaker, headphones or Bluetooth), which
+  is there for testing.
 
-Settings:
+Setup > Advanced has the rest:
 
-- **Rate**: 48000 unless the device can't do it.
-- **Outputs**: which pair of the interface's outputs gets the stereo mix.
-- **Packet block / queued**: the audio thread wakes once per block and keeps that many
-  blocks queued. Block x queued is the output buffer (default 1 ms x 4 = 4 ms). Lower it
-  until "Underruns" in the debug panel starts counting, then go back up a step.
-- **Read this interface's MIDI in the driver too**: on by default. The driver claims the
-  interface's MIDI port as well and feeds notes straight to the synth on the audio thread.
-  The app closes its Android MIDI connection to that interface while this is on and
-  reconnects it when direct USB stops. Untick it to keep using the MIDI input section
-  instead (for example when the pads come in through a different USB MIDI device, which
-  keeps working either way).
+- **Use a USB audio interface automatically**: untick to choose by hand.
+- **Latency**: how much audio is queued ahead of the interface (2, 4, 8 or 16 ms; 4 by
+  default). Lower feels tighter. If you hear crackles and "Underruns" in Debug counts up,
+  pick the next one up.
+- **Rate** and **Outputs**: sample rate, and which pair of the interface's outputs gets
+  the stereo mix.
+- **Read the interface's MIDI input in the driver**: on by default; notes go straight to
+  the synth on the audio thread. The app closes its Android MIDI connection to that
+  interface while this is on. Untick to use the MIDI input chosen on the Setup page.
+- **Start / Stop / Probe** and the driver's setup log. Probe only reads the descriptors
+  and reports which kernel driver holds each interface. Stop pauses automatic use until
+  the interface is replugged.
+- **Phone audio (Android)**: output and buffer for when no interface is attached.
 
 What it is: a generic USB Audio Class driver (`app/src/main/cpp/usb/`), written against
 Linux usbfs, not a UMC1820-specific one. It supports:
@@ -230,10 +236,9 @@ before it will stream won't work).
 
 Verification status: the descriptor parser, sample conversion, feedback decoding and the
 stream loop are tested against a simulated device (`sh app/src/test/cpp/run.sh`, also run
-in CI). **None of it has run on real hardware yet.** In particular these are unverified:
-whether the phone's kernel lets the app detach `snd-usb-audio` and claim the interfaces,
-whether isochronous transfers through usbfs work on it, and whether a normal-priority app
-thread wakes up reliably enough at 1 ms blocks.
+in CI). On hardware, playback to a Behringer UMC1820 from an Oppo Find X9 Pro has been
+confirmed working (2026-12-14). Not yet confirmed on hardware: MIDI read by the driver,
+the automatic start on plug-in, and any other interface.
 
 ## How it works
 

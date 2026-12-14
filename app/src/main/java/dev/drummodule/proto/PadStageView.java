@@ -35,6 +35,8 @@ final class PadStageView extends View {
         final boolean cymbal, pedal;
         Bitmap bitmap, shadow;
         long hitAt = -1;
+        /** False when the loaded kit has no sample on any of this pad's notes. */
+        boolean available = true;
 
         Pad(String id, String name, String shortName, float x, float y, float size, int image, boolean cymbal,
                 int... kitNotes) {
@@ -99,6 +101,9 @@ final class PadStageView extends View {
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint namePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint notePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint greyPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint greyShadowPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private boolean dimmed;
     private final Rect src = new Rect();
     private final RectF dst = new RectF();
     private Listener listener;
@@ -132,6 +137,58 @@ final class PadStageView extends View {
         notePaint.setColor(Skin.INK);
         notePaint.setTextAlign(Paint.Align.CENTER);
         setContentDescription("Drum kit. Tap a pad to play it.");
+        android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
+        cm.setSaturation(0f);
+        greyPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+        greyPaint.setAlpha(80);
+        greyShadowPaint.setAlpha(60);
+    }
+
+    /**
+     * Notes listed on a pad that are a different instrument in General MIDI
+     * (50 high tom, 47 low-mid tom, 55 splash, 52 china). They still flash the
+     * pad but don't count as "this kit has the drum": Big Rusty, for one, has
+     * no tom on 48 but puts a crash choke on 50.
+     */
+    private static boolean countsForPad(int note) {
+        return note != 50 && note != 47 && note != 55 && note != 52;
+    }
+
+    /**
+     * Greys out pads the loaded kit has no sample for. keys[n] is true where the
+     * kit has a note-on region for MIDI note n; null means unknown (all pads shown).
+     * noteMap turns the pad's app (GM) note into the loaded kit's own note (store
+     * kits carry one; null or identity for imported kits).
+     */
+    void setKitKeys(boolean[] keys, int[] noteMap) {
+        for (Pad p : PADS) {
+            p.available = keys == null || hasSample(p, keys, noteMap);
+        }
+        invalidate();
+    }
+
+    /** True if the kit has a sample on any of the pad's same-drum notes (after its note map). */
+    static boolean hasSample(Pad p, boolean[] keys, int[] noteMap) {
+        for (int n : p.kitNotes) if (countsForPad(n) && has(keys, noteMap, n)) return true;
+        return false;
+    }
+
+    private static boolean has(boolean[] keys, int[] noteMap, int appNote) {
+        int k = noteMap != null && appNote < noteMap.length ? noteMap[appNote] : appNote;
+        return k >= 0 && k < keys.length && keys[k];
+    }
+
+    /** The first of the pad's app notes the kit has a sample for (else its main note). Map it with the kit's note map to play it. */
+    static int playableNote(Pad p, boolean[] keys, int[] noteMap) {
+        if (keys != null) for (int n : p.kitNotes) if (countsForPad(n) && has(keys, noteMap, n)) return n;
+        return p.kitNotes[0];
+    }
+
+    /** Fades the whole stage while a kit is loading. */
+    void setDimmed(boolean on) {
+        if (dimmed == on) return;
+        dimmed = on;
+        setAlpha(on ? 0.3f : 1f);
     }
 
     void setListener(Listener l) {
@@ -221,17 +278,20 @@ final class PadStageView extends View {
                 int padPx = (p.shadow.getWidth() - p.bitmap.getWidth()) / 2;
                 dst.set(cx - s / 2f - padPx * k, cy - s / 2f - padPx * k + 4 * scale,
                         cx + s / 2f + padPx * k, cy + s / 2f + padPx * k + 4 * scale);
-                c.drawBitmap(p.shadow, null, dst, shadowPaint);
+                c.drawBitmap(p.shadow, null, dst, p.available ? shadowPaint : greyShadowPaint);
                 src.set(0, 0, p.bitmap.getWidth(), p.bitmap.getHeight());
                 dst.set(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f);
-                c.drawBitmap(p.bitmap, src, dst, bmpPaint);
+                c.drawBitmap(p.bitmap, src, dst, p.available ? bmpPaint : greyPaint);
             }
             if (glow > 0f) drawFlash(c, p, cx, cy, s, glow);
             float pb = s * (p.pedal ? 0.42f : 0.17f);
             float noteBase = cy + s / 2f - pb - notePaint.descent();
             float nameBase = noteBase - notePaint.getTextSize() * 1.05f;
+            int ink = p.available ? Skin.INK : Skin.MUTED;
+            namePaint.setColor(ink);
+            notePaint.setColor(ink);
             c.drawText(p.shortName, cx, nameBase, namePaint);
-            c.drawText(p.notesLabel(), cx, noteBase, notePaint);
+            c.drawText(p.available ? p.notesLabel() : "NO SAMPLE", cx, noteBase, notePaint);
             c.restore();
         }
         if (animating) postInvalidateOnAnimation();

@@ -139,6 +139,21 @@ final class KitImporter {
         return name;
     }
 
+    /**
+     * Which kit an .sfz comes from, for the line under its name: the store
+     * kit's name, else the top folder it was imported into. Null if the file
+     * sits straight in the kits folder (nothing more to say).
+     */
+    static String sourceName(File sfz, File kitsDir) {
+        for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+            java.util.Properties m = KitInstaller.readManifest(dir);
+            if (m != null && m.getProperty("name") != null) return m.getProperty("name");
+            if (kitsDir != null && kitsDir.equals(dir.getParentFile())) return dir.getName();
+            if (kitsDir != null && kitsDir.equals(dir)) break;
+        }
+        return null;
+    }
+
     private static int parseInt(String s) {
         try {
             return s == null ? 0 : Integer.parseInt(s.trim());

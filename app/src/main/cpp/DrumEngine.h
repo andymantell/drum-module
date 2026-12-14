@@ -83,6 +83,8 @@ public:
     // Loads an .sfz file. Blocks until sfizz has parsed it and preloaded the
     // sample heads; audio outputs silence meanwhile. Returns "" on success.
     std::string loadSfz(const std::string& path);
+    // Which MIDI notes the loaded kit has note-on regions for (all false if no kit).
+    void kitKeys(bool out[128]);
 
     // MIDI. The AMidiDevice is created by the JNI layer from a Java MidiDevice.
     bool openMidi(AMidiDevice* device, int portNumber);
@@ -103,6 +105,17 @@ public:
     void resetCcMap(); // also removes all hi-hat splits
     int ccValue(int cc) const { return ccIn_[cc & 0x7F].load(std::memory_order_relaxed); }
     void lastHit(int64_t& count, int& note, int& velocity) const;
+
+    // Velocity scaling: the incoming pad note's velocity v (1..127) plays as
+    // maps[padNote * 128 + v]. maps must hold 128 * 128 bytes; 0 entries mean 1.
+    void setVelocityMaps(const uint8_t* maps);
+    // Every pad hit since `since` (at most the last kHitLogSize), oldest first,
+    // packed as padNote << 16 | raw velocity << 8 | played velocity. Returns
+    // the total hit count, to pass as `since` next time.
+    int64_t hitsSince(int64_t since, std::vector<uint32_t>& out) const;
+    static constexpr int kHitLogSize = 256;
+    // Sorted lovel values (1..127) of the loaded kit's layers on kitNote.
+    std::vector<uint8_t> kitVelocityLayers(int kitNote);
     void lastCc(int64_t& count, int& cc, int& value) const;
 
     // Metronome (click track), mixed after the drums. Its setters are
@@ -152,6 +165,8 @@ private:
     sfz::Sfizz synth_;
     std::mutex synthMutex_;
     std::string kitPath_;
+    std::mutex kitKeysMutex_;
+    std::array<bool, 128> kitKeys_ {};
     std::string kitInfo_;
 
     // Audio stream. streamMutex_ guards open/close and stats reads.
@@ -185,6 +200,11 @@ private:
     std::array<std::atomic<uint8_t>, 128> hhClosed_ {};
     std::array<std::atomic<uint8_t>, 128> ccMap_ {};    // target CC, bit 7 = invert
     std::array<std::atomic<int>, 128> ccIn_ {};         // last raw value per incoming CC (-1 = never)
+    std::array<std::array<std::atomic<uint8_t>, 128>, 128> velMap_ {}; // [pad note][raw] -> played
+    std::array<std::atomic<uint32_t>, kHitLogSize> hitLog_ {};
+    std::atomic<int64_t> hitLogCount_ { 0 };
+    std::mutex layersMutex_;
+    std::array<std::vector<uint8_t>, 128> kitLayers_;
     std::atomic<int> hhPedal_ { 0 };                    // last CC4 value sent to sfizz
     std::atomic<int64_t> ccMessages_ { 0 };
     std::atomic<bool> clickMode_ { false };

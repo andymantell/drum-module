@@ -64,11 +64,17 @@ public class MainActivity extends Activity {
 
     private Spinner audioSpinner, burstSpinner, midiSpinner;
     private EditText noteField;
-    private TextView statusView, statsView, diagView, lastHitView, mappingsView;
+    private TextView statsView, diagView, lastHitView, mappingsView;
     private Spinner kitNoteSpinner;
     private long lastHitCount = -1;
     private int lastPadNote = -1;
     private final int[] noteMap = new int[128];
+    /**
+     * The loaded kit's translation from the app's pad notes to its own notes
+     * (store kits whose layout differs, e.g. AVL tom 1 = 45). Applied after the
+     * module preset, so it works whichever module is plugged in.
+     */
+    private int[] kitNoteMap = KitInstaller.noteMapFor(null);
     // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
     private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
     // CC maps: incoming CC -> {target CC, invert 0/1}.
@@ -167,9 +173,12 @@ public class MainActivity extends Activity {
         if (!getSharedPreferences(PREFS, MODE_PRIVATE).contains(PREF_PRESET)) applyPreset(MidiPresets.DEFAULT);
         presetSpinner.setSelection(MidiPresets.ALL.indexOf(currentPresetOrDefault()));
 
-        startAudio();
-        if (!midiChoices.isEmpty()) connectMidi();
+        // A plugged-in USB audio interface is the main output; phone audio is
+        // the fallback when there is none.
+        if (!usbPanel.autoStartIfPresent()) startAudio();
+        if (!midiChoices.isEmpty() && usbPanel.midiOwnerDevice() == null) connectMidi();
 
+        refreshPadAvailability();
         String lastKit = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_KIT, null);
         if (lastKit != null && new File(lastKit).isFile()) loadKit(new File(lastKit));
 
@@ -183,6 +192,16 @@ public class MainActivity extends Activity {
         }
 
         ui.post(statsTick);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // Android opened us for a USB interface that was just plugged in (and
+        // has thereby given permission to use it).
+        if (android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction()))
+            usbPanel.onUsbChanged(false);
     }
 
     @Override
@@ -222,7 +241,7 @@ public class MainActivity extends Activity {
             String midi = openMidiDevice == null ? "none"
                     : openMidiDevice.getInfo().getProperties().getString(MidiDeviceInfo.PROPERTY_NAME, "?");
             String stats = NativeEngine.stats();
-            statsView.setText("Background: " + DrumService.serviceStatus + "\nOutput: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + stats);
+            statsView.setText("Last message: " + lastStatus + "\nBackground: " + DrumService.serviceStatus + "\nOutput: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + stats);
             updateChip(stats);
             updateTopBar();
             ui.postDelayed(this, 250);
@@ -235,6 +254,8 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             updateLastHit();
+            updateLoadElapsed();
+            if (currentTab == TAB_SETUP && setupPage == SETUP_VELOCITY) velocityPanel.tick();
             boolean lit = android.os.SystemClock.uptimeMillis() < midiDotUntil;
             if (lit != chipDotLit) {
                 chipDotLit = lit;
@@ -309,7 +330,23 @@ public class MainActivity extends Activity {
         audioStartedOnce = true;
         currentOutput = dev;
         currentOutputLabel = dev == null ? "System default" : dev.getProductName() + " (" + audioTypeName(dev.getType()) + ")";
+        if (ok && usbPanel != null && usbPanel.speakerBlocked() && isPhoneSpeaker(NativeEngine.currentDeviceId())) {
+            // A USB interface is plugged in: never fall back to the phone's own speaker.
+            NativeEngine.stopAudio();
+            status("USB interface plugged in: phone speaker kept silent");
+            return;
+        }
         status(ok ? "Audio started on " + currentOutputLabel : "Audio failed to start (see logcat tag DrumEngine)");
+    }
+
+    private boolean isPhoneSpeaker(int deviceId) {
+        for (AudioDeviceInfo d : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            if (d.getId() != deviceId) continue;
+            int t = d.getType();
+            return t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || t == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    || t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE;
+        }
+        return false;
     }
 
     /** Names the device the stream is really on (it falls back to default if unplugged). */
@@ -483,20 +520,26 @@ public class MainActivity extends Activity {
 
     private void loadKit(File sfz) {
         status("Loading " + sfz.getName() + "... (audio is muted while loading)");
-        loadingKitPath = sfz.getAbsolutePath();
-        refreshKits();
+        final int seq = ++loadSeq;
+        showKitLoading(sfz);
         worker.execute(() -> {
             String err = NativeEngine.loadSfz(sfz.getAbsolutePath());
             ui.post(() -> {
-                loadingKitPath = null;
+                // A newer load queued behind this one keeps the loading display up.
                 if (err == null) {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_KIT, sfz.getAbsolutePath()).apply();
                     loadedKitPath = sfz.getAbsolutePath();
+                    kitNoteMap = KitInstaller.noteMapFor(sfz);
+                    pushMappingsToEngine();
                     fxTab.onKitLoaded(loadedKitPath);
                     status("Loaded " + sfz.getName());
                 } else {
+                    // The engine has no kit after a failed load.
+                    loadedKitPath = null;
                     status("Load failed: " + err);
                 }
+                // A newer load queued behind this one keeps the loading display up.
+                if (seq == loadSeq) showKitLoaded(sfz, err);
                 refreshKits();
                 updateTopBar();
             });
@@ -534,8 +577,16 @@ public class MainActivity extends Activity {
             ui.post(() -> status(s));
             return;
         }
-        statusView.setText(s);
+        // No status strip any more (Andy): the last message is in Setup >
+        // Advanced > Debug, and failures pop up briefly so they aren't missed.
+        lastStatus = s;
+        String l = s.toLowerCase(java.util.Locale.ROOT);
+        if (l.contains("fail") || l.contains("could not") || l.contains("error")) {
+            android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show();
+        }
     }
+
+    private String lastStatus = "";
 
     private ArrayAdapter<String> adapter(List<String> items) {
         ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items);
@@ -551,17 +602,11 @@ public class MainActivity extends Activity {
 
         root.addView(buildTopBar());
         root.addView(Skin.rule(this, 1.5f, Skin.INK));
+        root.addView(buildLoadBanner());
 
         FrameLayout content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        statusView = Skin.text(this, "", 11, Skin.mono, Skin.BODY2);
-        statusView.setMaxLines(2);
-        statusView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        statusView.setBackgroundColor(Skin.WELL);
-        statusView.setPadding(Skin.dp(16), Skin.dp(6), Skin.dp(16), Skin.dp(6));
-        root.addView(statusView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(Skin.rule(this, 1.5f, Skin.INK));
         root.addView(buildTabBar());
 
@@ -574,11 +619,21 @@ public class MainActivity extends Activity {
         FxSettings fxSettings = new FxSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         fxSettings.apply();
         fxTab = new FxTab(this, fxSettings);
+        // Velocity scaling (Setup > Velocity), pushed before MIDI connects.
+        velocitySettings = new VelocitySettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        velocitySettings.apply();
 
         // Panels other tabs need are created first, in the order the old screen made them.
         tabPages[TAB_SETUP] = page(buildSetupTab());
         tabPages[TAB_PLAY] = page(buildPlayTab());
-        tabPages[TAB_KITS] = page(buildKitsTab());
+        // Kits' Installed / Store / Import bar stays put while the list scrolls.
+        kitsScroll = page(buildKitsTab());
+        LinearLayout kitsFrame = new LinearLayout(this);
+        kitsFrame.setOrientation(LinearLayout.VERTICAL);
+        kitsSegBar.setPadding(Skin.dp(16), Skin.dp(12), Skin.dp(16), Skin.dp(2));
+        kitsFrame.addView(kitsSegBar);
+        kitsFrame.addView(kitsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        tabPages[TAB_KITS] = kitsFrame;
         LinearLayout fxCol = pageColumn();
         fxTab.buildPage(fxCol);
         tabPages[TAB_FX] = page(fxCol);
@@ -626,16 +681,22 @@ public class MainActivity extends Activity {
         Skin.ellipsize(titleView);
         titles.addView(subtitleView);
         titles.addView(titleView);
+        // Play: which kit (download or imported folder) the program comes from.
+        kitTagline = Skin.text(this, "", 12, Skin.regular, Skin.MUTED);
+        Skin.ellipsize(kitTagline);
+        kitTagline.setVisibility(View.GONE);
+        titles.addView(kitTagline);
         bar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         LinearLayout chip = Skin.row(this, 7);
-        chip.setPadding(Skin.dp(10), 0, Skin.dp(10), 0);
+        // Plain status text with a chevron (Andy: shouldn't look like a button),
+        // still tappable; a light well shows while pressed.
+        chip.setPadding(Skin.dp(6), 0, Skin.dp(2), 0);
         chip.setMinimumHeight(Skin.dp(36));
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-        bg.addState(new int[] { android.R.attr.state_pressed }, Skin.steel(true));
-        bg.addState(new int[] {}, Skin.steel(false));
+        bg.addState(new int[] { android.R.attr.state_pressed }, Skin.rounded(Skin.WELL, 0, 0, 6));
+        bg.addState(new int[] {}, Skin.rounded(0, 0, 0, 6));
         chip.setBackground(bg);
-        chip.setElevation(Skin.dpf(1.5f));
         chip.setClickable(true);
         chip.setContentDescription("Audio and MIDI status. Opens Setup.");
         chip.setOnClickListener(v -> {
@@ -649,6 +710,9 @@ public class MainActivity extends Activity {
         chipText.setTextColor(Skin.INK);
         chipText.setLetterSpacing(0.04f);
         chip.addView(chipText);
+        TextView chevron = Skin.text(this, "\u203A", 20, Skin.regular, Skin.MUTED);
+        chevron.setIncludeFontPadding(false);
+        chip.addView(chevron);
         bar.addView(chip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Skin.dp(36)));
         return bar;
     }
@@ -709,13 +773,21 @@ public class MainActivity extends Activity {
         updateTopBar();
     }
 
+    private TextView kitTagline;
+
     private void updateTopBar() {
+        String kitPath = loadingKitPath != null ? loadingKitPath : loadedKitPath;
+        String tag = currentTab == TAB_PLAY && kitPath != null ? KitImporter.sourceName(new File(kitPath), kitsDir()) : null;
+        kitTagline.setText(tag == null ? "" : tag);
+        kitTagline.setVisibility(tag == null ? View.GONE : View.VISIBLE);
         String title;
-        if (currentTab == TAB_PLAY) title = loadedKitName();
+        if (currentTab == TAB_PLAY) title = loadingKitPath != null ? KitImporter.displayName(new File(loadingKitPath)) : loadedKitName();
         else if (currentTab == TAB_SETUP) title = SETUP_TITLES[setupPage];
         else title = TAB_TITLES[currentTab];
         titleView.setText(title);
-        if (currentTab == TAB_PLAY) {
+        if (currentTab == TAB_PLAY && loadingKitPath != null) {
+            subtitleView.setText("LOADING KIT\u2026 AUDIO MUTED");
+        } else if (currentTab == TAB_PLAY) {
             subtitleView.setText(("MIDI in · " + midiInName()).toUpperCase(java.util.Locale.ROOT));
         } else {
             subtitleView.setText(actualOutputLabel().toUpperCase(java.util.Locale.ROOT));
@@ -731,8 +803,7 @@ public class MainActivity extends Activity {
 
     private String loadedKitName() {
         if (loadedKitPath == null) return "No kit loaded";
-        String n = new File(loadedKitPath).getName();
-        return n.toLowerCase(java.util.Locale.ROOT).endsWith(".sfz") ? n.substring(0, n.length() - 4) : n;
+        return KitImporter.displayName(new File(loadedKitPath));
     }
 
     /** Status chip: where audio goes and the one latency number we can actually measure there. */
@@ -746,7 +817,7 @@ public class MainActivity extends Activity {
             int id = NativeEngine.currentDeviceId();
             AudioDeviceInfo dev = null;
             for (AudioDeviceInfo d : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) if (d.getId() == id) dev = d;
-            if (id < 0) where = "Stopped";
+            if (id < 0) where = usbPanel != null && usbPanel.speakerBlocked() ? "USB not running" : "Stopped";
             else if (dev == null) where = "Android";
             else if (isUsb(dev)) where = "Android USB";
             else if (dev.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) where = "Speaker";
@@ -818,14 +889,141 @@ public class MainActivity extends Activity {
     private TextView lastHitText;
     private Skin.Meter velMeter;
 
+    // ------------------------------------------------------------------ kit loading display
+
+    private int loadSeq;
+    private long loadStartMs;
+    private int lastElapsedTenths = -1;
+    private boolean[] kitKeys;
+    private LinearLayout loadBanner, stageOverlay;
+    private TextView bannerLabel, bannerName, bannerTime, overlayName;
+    private Skin.SweepBar bannerBar;
+    private final Runnable hideBanner = () -> loadBanner.setVisibility(View.GONE);
+
+    /** Band under the top bar, on every tab, while a kit loads (and briefly after). */
+    private View buildLoadBanner() {
+        loadBanner = Skin.column(this, 0);
+        loadBanner.setBackgroundColor(Skin.INK);
+        LinearLayout row = Skin.row(this, 10);
+        row.setPadding(Skin.dp(16), Skin.dp(10), Skin.dp(16), Skin.dp(9));
+        bannerLabel = Skin.label(this, "Loading kit");
+        bannerLabel.setTextColor(0xFFB9B8B2);
+        bannerName = Skin.text(this, "", 14, Skin.semi, Skin.PAPER);
+        Skin.ellipsize(bannerName);
+        bannerTime = Skin.text(this, "", 11, Skin.mono, Skin.PAPER);
+        row.addView(bannerLabel);
+        row.addView(bannerName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(bannerTime);
+        loadBanner.addView(row);
+        bannerBar = new Skin.SweepBar(this, 0xFF3A3A36);
+        loadBanner.addView(bannerBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Skin.dp(4)));
+        loadBanner.setVisibility(View.GONE);
+        loadBanner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        loadBanner.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        return loadBanner;
+    }
+
+    /** Card over the dimmed pad stage while a kit loads. */
+    private LinearLayout buildStageOverlay() {
+        LinearLayout card = Skin.column(this, 8);
+        card.setBackground(Skin.rounded(Skin.CARD, Skin.INK, 1.5f, 8));
+        card.setPadding(Skin.dp(18), Skin.dp(14), Skin.dp(18), Skin.dp(16));
+        card.setElevation(Skin.dpf(4));
+        card.addView(Skin.label(this, "Loading kit"));
+        overlayName = Skin.heading(this, "", 20);
+        overlayName.setMaxWidth(Skin.dp(260));
+        Skin.ellipsize(overlayName);
+        card.addView(overlayName);
+        card.addView(new Skin.SweepBar(this, Skin.TRACK),
+                new LinearLayout.LayoutParams(Skin.dp(220), Skin.dp(6)));
+        card.addView(Skin.hint(this, "Pads are silent until it's ready."));
+        card.setVisibility(View.GONE);
+        return card;
+    }
+
+    private void showKitLoading(File sfz) {
+        loadingKitPath = sfz.getAbsolutePath();
+        loadStartMs = android.os.SystemClock.uptimeMillis();
+        lastElapsedTenths = -1;
+        String name = KitImporter.displayName(sfz);
+        ui.removeCallbacks(hideBanner);
+        loadBanner.setBackgroundColor(Skin.INK);
+        bannerLabel.setText("LOADING KIT");
+        bannerLabel.setTextColor(0xFFB9B8B2);
+        bannerName.setText(name);
+        bannerTime.setText("0.0 s");
+        bannerBar.setVisibility(View.VISIBLE);
+        loadBanner.setVisibility(View.VISIBLE);
+        loadBanner.setContentDescription("Loading kit " + name);
+        overlayName.setText(name);
+        stageOverlay.setVisibility(View.VISIBLE);
+        stage.setDimmed(true);
+        refreshKits();
+        updateTopBar();
+    }
+
+    private void showKitLoaded(File sfz, String err) {
+        loadingKitPath = null;
+        float secs = (android.os.SystemClock.uptimeMillis() - loadStartMs) / 1000f;
+        stageOverlay.setVisibility(View.GONE);
+        stage.setDimmed(false);
+        refreshPadAvailability();
+        updateTopBar();
+        bannerBar.setVisibility(View.GONE);
+        bannerTime.setText(String.format(java.util.Locale.ROOT, "%.1f s", secs));
+        if (err == null) {
+            bannerLabel.setText("KIT LOADED");
+            bannerName.setText(KitImporter.displayName(sfz));
+            loadBanner.setContentDescription("Kit loaded: " + KitImporter.displayName(sfz));
+            ui.postDelayed(hideBanner, 2500);
+        } else {
+            loadBanner.setBackgroundColor(Skin.SIGNAL);
+            bannerLabel.setText("LOAD FAILED");
+            bannerLabel.setTextColor(Skin.PAPER);
+            bannerName.setText(err);
+            loadBanner.setContentDescription("Kit failed to load: " + err);
+            ui.postDelayed(hideBanner, 8000);
+        }
+    }
+
+    private void updateLoadElapsed() {
+        if (loadingKitPath == null) return;
+        int tenths = (int) ((android.os.SystemClock.uptimeMillis() - loadStartMs) / 100);
+        if (tenths == lastElapsedTenths) return;
+        lastElapsedTenths = tenths;
+        bannerTime.setText(String.format(java.util.Locale.ROOT, "%.1f s", tenths / 10f));
+    }
+
+    /** Greys out the drums the loaded kit has no samples for. */
+    private void refreshPadAvailability() {
+        boolean[] keys = NativeEngine.kitKeys();
+        boolean any = false;
+        for (boolean k : keys) any |= k;
+        // A loaded kit whose regions all span every key tells us nothing: show all pads.
+        kitKeys = any || loadedKitPath == null ? keys : null;
+        stage.setKitKeys(kitKeys, kitNoteMap);
+    }
+
     private View buildPlayTab() {
         LinearLayout col = pageColumn();
         stage = new PadStageView(this);
         stage.setListener(p -> {
-            NativeEngine.testHit(p.kitNotes[0], 100);
-            showLastHit(p.name + " · tapped · kit note " + p.kitNotes[0], 100);
+            if (!p.available) {
+                showLastHit(p.name + " \u00B7 no sample in this kit", 0);
+                return;
+            }
+            // App (GM) note for this pad, then the loaded kit's own note for it.
+            int note = PadStageView.playableNote(p, kitKeys, kitNoteMap);
+            NativeEngine.testHit(kitNote(note), 100);
+            showLastHit(p.name + " \u00B7 tapped \u00B7 kit note " + kitNote(note), 100);
         });
-        col.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        FrameLayout stageFrame = new FrameLayout(this);
+        stageFrame.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        stageOverlay = buildStageOverlay();
+        stageFrame.addView(stageOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        col.addView(stageFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout strip = Skin.row(this, 12);
@@ -874,20 +1072,23 @@ public class MainActivity extends Activity {
     private String loadedKitPath, loadingKitPath;
 
     private KitStorePanel kitStore;
-    private final View[] kitsPages = new View[3];
-    private final Button[] kitsChips = new Button[3];
-    private static final int KITS_INSTALLED = 0, KITS_STORE = 1, KITS_IMPORT = 2;
+    private final View[] kitsPages = new View[4];
+    private final Button[] kitsChips = new Button[4];
+    private static final int KITS_INSTALLED = 0, KITS_STORE = 1, KITS_PAID = 2, KITS_IMPORT = 3;
+
+    private FrameLayout kitsSegBar;
+    private ScrollView kitsScroll;
 
     private View buildKitsTab() {
         LinearLayout col = pageColumn();
 
-        // Installed / Store / Import, as on the mockup.
+        // Installed / Store / Paid / Import.
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setBackground(Skin.rounded(Skin.CARD, Skin.CARD, 0, 6));
         seg.setPadding(Skin.dp(4), Skin.dp(4), Skin.dp(4), Skin.dp(4));
-        String[] names = { "Installed", "Store", "Import" };
-        for (int i = 0; i < 3; i++) {
+        String[] names = { "Installed", "Store", "Paid", "Import" };
+        for (int i = 0; i < names.length; i++) {
             final int page = i;
             Button b = new Button(this);
             b.setText(names[i]);
@@ -903,15 +1104,17 @@ public class MainActivity extends Activity {
             if (i > 0) lp.leftMargin = Skin.dp(4);
             seg.addView(b, lp);
         }
-        col.addView(seg);
+        kitsSegBar = new FrameLayout(this);
+        kitsSegBar.setBackgroundColor(Skin.PAPER);
+        kitsSegBar.addView(seg);
 
         kitList = Skin.column(this, 8);
         LinearLayout installed = Skin.column(this, 8);
         installed.addView(kitList);
-        installed.addView(Skin.hint(this, "Tap a kit to load it. Audio is muted while a kit loads."));
+        installed.addView(Skin.hint(this, "Tap a kit to load it (audio is muted while it loads). Long-press a kit to remove it."));
         kitsPages[KITS_INSTALLED] = installed;
 
-        kitStore = new KitStorePanel(this, new KitStorePanel.Host() {
+        KitStorePanel.Host storeHost = new KitStorePanel.Host() {
             @Override public File kitsDir() { return MainActivity.this.kitsDir(); }
             @Override public String loadedKitPath() { return loadedKitPath; }
             @Override public void kitsChanged() { refreshKits(); }
@@ -920,8 +1123,11 @@ public class MainActivity extends Activity {
                 showTab(TAB_PLAY);
             }
             @Override public void status(String message) { MainActivity.this.status(message); }
-        });
+        };
+        kitStore = new KitStorePanel(this, storeHost);
         kitsPages[KITS_STORE] = kitStore.view();
+        kitsPages[KITS_PAID] = new PaidKitsPanel(this, storeHost).view();
+        kitStore.upgradeInstalled();
 
         LinearLayout imp = Skin.column(this, 8);
         imp.addView(Skin.navRow(this, "Import from phone storage",
@@ -937,14 +1143,123 @@ public class MainActivity extends Activity {
     }
 
     private void showKitsPage(int p) {
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < kitsPages.length; i++) {
             boolean on = i == p;
             kitsPages[i].setVisibility(on ? View.VISIBLE : View.GONE);
             kitsChips[i].setBackground(Skin.rounded(on ? Skin.INK : 0, 0, 0, 5));
             kitsChips[i].setTextColor(on ? Skin.PAPER : Skin.INK);
         }
         if (p == KITS_STORE && kitStore != null) kitStore.refresh();
-        if (tabPages[TAB_KITS] != null) tabPages[TAB_KITS].scrollTo(0, 0);
+        if (kitsScroll != null) kitsScroll.scrollTo(0, 0);
+    }
+
+    /** Listed kits whose .sfz is f or lies under folder f. */
+    private List<File> kitsUnder(File f) {
+        List<File> out = new ArrayList<>();
+        String prefix = f.getAbsolutePath() + File.separator;
+        for (File k : kits) if (k.equals(f) || k.getAbsolutePath().startsWith(prefix)) out.add(k);
+        return out;
+    }
+
+    /**
+     * What to delete to remove one kit: the biggest folder that holds this kit
+     * and no other listed kit, below the kits folder. An import of a parent
+     * folder with several kits in it then loses only the chosen kit's folder.
+     * Kits that share one folder (e.g. Salamander's per-drum .sfz) go together.
+     * A loose .sfz in the kits folder itself is deleted on its own.
+     */
+    private File removalUnitOf(File sfz) {
+        File root = kitsDir();
+        if (root == null) return null;
+        File d = sfz.getParentFile();
+        if (d == null) return null;
+        if (d.equals(root)) return sfz;
+        while (d.getParentFile() != null && !d.getParentFile().equals(root)
+                && kitsUnder(d.getParentFile()).size() == kitsUnder(d).size()) {
+            d = d.getParentFile();
+        }
+        File p = d;
+        while (p != null && !p.equals(root)) p = p.getParentFile();
+        return p == null ? null : d; // never outside the kits folder
+    }
+
+    private void confirmRemoveKit(File sfz) {
+        File unit = removalUnitOf(sfz);
+        if (unit == null) return;
+        List<File> all = unit.isDirectory() ? kitsUnder(unit) : java.util.Collections.singletonList(sfz);
+        boolean fromStore = KitInstaller.readManifest(unit) != null;
+        String name = KitImporter.displayName(sfz);
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle("Remove " + name + "?")
+                .setNegativeButton("Cancel", null);
+        if (all.size() > 1) {
+            // Several kits share these samples (e.g. Salamander's full kit and its
+            // per-drum kits): offer just this one, or the whole download/folder.
+            StringBuilder msg = new StringBuilder();
+            msg.append(fromStore ? "This download has " : "This folder has ").append(all.size()).append(" kits:");
+            for (File k : all) msg.append("\n• ").append(KitImporter.displayName(k));
+            msg.append("\n\nRemove this one: takes ").append(name).append(" off the list. The samples stay because the other kits use them.");
+            msg.append("\nRemove all: deletes the ").append(fromStore ? "download" : "folder \"" + unit.getName() + "\"")
+                    .append(" and its samples.");
+            msg.append(fromStore ? "\n\nKits > Store can bring it back without downloading again."
+                    : "\n\nThis is the app's own copy, made when you imported it. The folder you imported from is not touched.");
+            appendUnloadNote(msg, all);
+            b.setMessage(msg)
+                    .setNeutralButton("Remove this one", (d, w) -> removeKits(java.util.Collections.singletonList(sfz), () -> {
+                        if (fromStore) KitInstaller.hideEntry(unit, sfz);
+                        else KitInstaller.deleteTree(sfz);
+                    }, name))
+                    .setPositiveButton("Remove all " + all.size(), (d, w) ->
+                            removeKits(all, () -> KitInstaller.deleteTree(unit), unit.getName()));
+        } else {
+            StringBuilder msg = new StringBuilder();
+            if (unit.isDirectory()) msg.append("Deletes the folder \"").append(unit.getName()).append("\" and its samples from the app.");
+            else msg.append("Deletes ").append(unit.getName()).append(" from the app. Samples next to it in the kits folder stay.");
+            msg.append(fromStore ? "\n\nYou can download it again from the Store."
+                    : "\n\nThis is the app's own copy, made when you imported it. The folder you imported from is not touched.");
+            appendUnloadNote(msg, all);
+            b.setMessage(msg).setPositiveButton("Remove", (d, w) ->
+                    removeKits(all, () -> KitInstaller.deleteTree(unit), unit.getName()));
+        }
+        b.show();
+    }
+
+    private void appendUnloadNote(StringBuilder msg, List<File> kitsThatMayGo) {
+        if (loadedKitPath != null && kitsThatMayGo.contains(new File(loadedKitPath))) {
+            msg.append("\n\nIf the loaded kit is removed, it is unloaded first (pads go silent until you load another kit).");
+        }
+    }
+
+    /** Unloads the loaded kit if it is among `going`, then runs `delete` on the worker and refreshes. */
+    private void removeKits(List<File> going, Runnable delete, String what) {
+        boolean unloads = loadedKitPath != null && going.contains(new File(loadedKitPath));
+        status("Removing " + what + "...");
+        if (unloads) {
+            loadedKitPath = null;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_KIT).apply();
+        }
+        worker.execute(() -> {
+            if (unloads) unloadKit();
+            delete.run();
+            ui.post(() -> {
+                status("Removed " + what);
+                if (unloads) refreshPadAvailability();
+                refreshKits();
+                updateTopBar();
+            });
+        });
+    }
+
+    /** Swaps in an empty kit so the engine lets go of the files we're about to delete. Worker thread. */
+    private void unloadKit() {
+        try {
+            File empty = new File(getCacheDir(), "empty.sfz");
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(empty)) {
+                o.write("// no kit loaded\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+            NativeEngine.loadSfz(empty.getAbsolutePath());
+        } catch (Exception ignored) {
+        }
     }
 
     private View kitRow(File sfz, String relPath) {
@@ -955,10 +1270,15 @@ public class MainActivity extends Activity {
         r.setMinimumHeight(Skin.dp(64));
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
         bg.addState(new int[] { android.R.attr.state_pressed }, Skin.rounded(Skin.WELL, Skin.RULE, 1.5f, 8));
-        bg.addState(new int[] {}, Skin.rounded(Skin.CARD, loaded ? Skin.INK : Skin.RULE, 1.5f, 8));
+        bg.addState(new int[] {}, Skin.rounded(Skin.CARD, loading ? Skin.SIGNAL : loaded ? Skin.INK : Skin.RULE,
+                loading ? 2.5f : 1.5f, 8));
         r.setBackground(bg);
         r.setClickable(true);
         r.setOnClickListener(v -> loadKit(sfz));
+        r.setOnLongClickListener(v -> {
+            confirmRemoveKit(sfz);
+            return true;
+        });
         LinearLayout texts = Skin.column(this, 2);
         String name = KitImporter.displayName(sfz);
         TextView n = Skin.text(this, name, 14, Skin.semi, Skin.INK);
@@ -967,6 +1287,10 @@ public class MainActivity extends Activity {
         Skin.ellipsize(m);
         texts.addView(n);
         texts.addView(m);
+        if (loading) {
+            Skin.SweepBar bar = new Skin.SweepBar(this, Skin.TRACK);
+            texts.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Skin.dp(4)));
+        }
         r.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         r.addView(Skin.text(this, loading ? "Loading…" : loaded ? "Loaded" : "Load", 12, Skin.semi,
                 loaded || loading ? Skin.SIGNAL : Skin.MUTED));
@@ -975,16 +1299,19 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ Setup tab
 
-    private static final int SETUP_MAIN = 0, SETUP_MAPPING = 1, SETUP_LEARN = 2, SETUP_ADVANCED = 3;
-    private static final String[] SETUP_TITLES = { "Setup", "Pad mapping", "Learn my module", "Advanced" };
-    private final View[] setupPages = new View[4];
+    private static final int SETUP_MAIN = 0, SETUP_MAPPING = 1, SETUP_LEARN = 2, SETUP_ADVANCED = 3, SETUP_VELOCITY = 4;
+    private static final String[] SETUP_TITLES = { "Setup", "Pad mapping", "Learn my module", "Advanced", "Velocity" };
+    private final View[] setupPages = new View[5];
     private int setupPage = SETUP_MAIN;
     private TextView presetNavSub;
+    private VelocitySettings velocitySettings;
+    private VelocityPanel velocityPanel;
 
     private void showSetupPage(int p) {
         setupPage = p;
         for (int i = 0; i < setupPages.length; i++) setupPages[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
         if (tabPages[TAB_SETUP] != null) tabPages[TAB_SETUP].scrollTo(0, 0);
+        if (p == SETUP_VELOCITY) velocityPanel.onShown();
         updateTopBar();
     }
 
@@ -994,6 +1321,7 @@ public class MainActivity extends Activity {
         setupPages[SETUP_MAPPING] = buildSetupMapping();
         setupPages[SETUP_LEARN] = buildSetupLearn();
         setupPages[SETUP_ADVANCED] = buildSetupAdvanced();
+        setupPages[SETUP_VELOCITY] = buildSetupVelocity();
         for (View v : setupPages) frame.addView(v);
         for (int i = 0; i < setupPages.length; i++) setupPages[i].setVisibility(i == SETUP_MAIN ? View.VISIBLE : View.GONE);
         return frame;
@@ -1002,23 +1330,6 @@ public class MainActivity extends Activity {
     private View buildSetupMain() {
         LinearLayout col = pageColumn();
 
-        LinearLayout audio = Skin.card(this);
-        audioSpinner = new Spinner(this);
-        audio.addView(audioSpinner);
-        LinearLayout audioRow = Skin.row(this, 8);
-        audioRow.addView(Skin.text(this, "Buffer (bursts)", 13, Skin.regular, Skin.BODY2));
-        burstSpinner = new Spinner(this);
-        List<String> bursts = new ArrayList<>();
-        for (int i = 1; i <= 8; i++) bursts.add(String.valueOf(i));
-        burstSpinner.setAdapter(adapter(bursts));
-        burstSpinner.setSelection(1); // 2 bursts: Google's recommended starting point
-        audioRow.addView(burstSpinner);
-        audioRow.addView(button("Apply buffer", v -> NativeEngine.setBufferBursts(burstSpinner.getSelectedItemPosition() + 1)));
-        audio.addView(audioRow);
-        audio.addView(Skin.primary(button("(Re)start audio on selected output", v -> startAudio())));
-        col.addView(section("Audio output (Android)", audio));
-
-        LinearLayout usb = Skin.card(this);
         usbPanel = new UsbDirectPanel(this, new UsbDirectPanel.Host() {
             @Override
             public void status(String message) {
@@ -1032,6 +1343,11 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void resumeSystemAudioIfStopped() {
+                if (!usbPanel.isActive() && NativeEngine.currentDeviceId() < 0) resumeSystemAudio();
+            }
+
+            @Override
             public void releaseAndroidMidi(android.hardware.usb.UsbDevice device) {
                 if (openMidiDevice != null && isSameUsbDevice(openMidiDevice.getInfo(), device)) disconnectMidi();
             }
@@ -1041,27 +1357,30 @@ public class MainActivity extends Activity {
                 refreshMidiDevices();
                 if (openMidiDevice == null && !midiChoices.isEmpty()) connectMidi();
             }
-        });
-        View usbView = usbPanel.view();
-        Skin.styleTree(usbView);
-        usb.addView(usbView);
-        col.addView(section("USB direct", usb));
+        }, getSharedPreferences(PREFS, MODE_PRIVATE));
+        LinearLayout audio = Skin.card(this);
+        View usbSummary = usbPanel.summaryView();
+        Skin.styleTree(usbSummary);
+        audio.addView(usbSummary);
+        col.addView(section("Audio output", audio));
 
         LinearLayout midi = Skin.card(this);
         midiSpinner = new Spinner(this);
         midi.addView(midiSpinner);
         LinearLayout midiRow = Skin.row(this, 8);
         midiRow.addView(button("Connect", v -> connectMidi()));
-        midiRow.addView(button("Rescan", v -> refreshMidiDevices()));
         midi.addView(midiRow);
+        midi.addView(Skin.hint(this, "Only needed when the pads don't come in through the USB audio interface's own MIDI socket."));
         col.addView(section("MIDI input", midi));
 
         LinearLayout mapNav = Skin.navRow(this, "Pad mapping", "Preset: none", false, v -> showSetupPage(SETUP_MAPPING));
         presetNavSub = mapNav.findViewWithTag("sub");
         col.addView(section("Pads", mapNav,
                 Skin.navRow(this, "Learn my module", "Hit each pad when asked; the app records its notes", false,
-                        v -> showSetupPage(SETUP_LEARN))));
-        col.addView(Skin.navRow(this, "Advanced: latency, debug, USB diagnostics", null, true,
+                        v -> showSetupPage(SETUP_LEARN)),
+                Skin.navRow(this, "Velocity check", "Play soft to hard; see how your module's velocities fit the kit",
+                        false, v -> showSetupPage(SETUP_VELOCITY))));
+        col.addView(Skin.navRow(this, "Advanced: latency, phone audio, debug", null, true,
                 v -> showSetupPage(SETUP_ADVANCED)));
         return col;
     }
@@ -1101,7 +1420,7 @@ public class MainActivity extends Activity {
         map.addView(kitNoteSpinner);
         LinearLayout mapRow = Skin.row(this, 8);
         mapRow.addView(Skin.primary(button("Map", v -> mapLastHit())));
-        mapRow.addView(button("Preview", v -> NativeEngine.testHit(kitNoteSpinner.getSelectedItemPosition(), 100)));
+        mapRow.addView(button("Preview", v -> NativeEngine.testHit(kitNote(kitNoteSpinner.getSelectedItemPosition()), 100)));
         mapRow.addView(Skin.outline(button("Clear all", v -> clearMappings())));
         map.addView(mapRow);
         mappingsView = Skin.readout(this);
@@ -1136,9 +1455,56 @@ public class MainActivity extends Activity {
         return col;
     }
 
+    private View buildSetupVelocity() {
+        LinearLayout col = pageColumn();
+        col.addView(Skin.backLink(this, "Setup", v -> showSetupPage(SETUP_MAIN)));
+        velocityPanel = new VelocityPanel(this, new VelocityPanel.Host() {
+            @Override
+            public int kitNoteFor(int padNote) {
+                int[] split = hhSplits.get(padNote);
+                return split != null ? split[0] : noteMap[padNote & 0x7F];
+            }
+
+            @Override
+            public int sfzKeyFor(int padNote) {
+                return kitNote(kitNoteFor(padNote));
+            }
+
+            @Override
+            public void status(String message) {
+                MainActivity.this.status(message);
+            }
+        }, velocitySettings);
+        velocityPanel.buildPage(col);
+        return col;
+    }
+
     private View buildSetupAdvanced() {
         LinearLayout col = pageColumn();
         col.addView(Skin.backLink(this, "Setup", v -> showSetupPage(SETUP_MAIN)));
+
+        LinearLayout usb = Skin.card(this);
+        View usbView = usbPanel.view();
+        Skin.styleTree(usbView);
+        usb.addView(usbView);
+        col.addView(section("USB audio interface", usb));
+
+        LinearLayout audio = Skin.card(this);
+        audio.addView(Skin.hint(this, "Used when no USB audio interface is plugged in."));
+        audioSpinner = new Spinner(this);
+        audio.addView(audioSpinner);
+        LinearLayout audioRow = Skin.row(this, 8);
+        audioRow.addView(Skin.text(this, "Buffer (bursts)", 13, Skin.regular, Skin.BODY2));
+        burstSpinner = new Spinner(this);
+        List<String> bursts = new ArrayList<>();
+        for (int i = 1; i <= 8; i++) bursts.add(String.valueOf(i));
+        burstSpinner.setAdapter(adapter(bursts));
+        burstSpinner.setSelection(1); // 2 bursts: Google's recommended starting point
+        audioRow.addView(burstSpinner);
+        audioRow.addView(button("Apply", v -> NativeEngine.setBufferBursts(burstSpinner.getSelectedItemPosition() + 1)));
+        audio.addView(audioRow);
+        audio.addView(button("Restart on selected output", v -> startAudio()));
+        col.addView(section("Phone audio (Android)", audio));
 
         LinearLayout test = Skin.card(this);
         LinearLayout testRow = Skin.row(this, 8);
@@ -1195,8 +1561,8 @@ public class MainActivity extends Activity {
         }
         int kitNote = kitNoteSpinner.getSelectedItemPosition();
         noteMap[lastPadNote] = kitNote;
-        NativeEngine.setNoteMap(lastPadNote, kitNote);
         if (hhSplits.remove(lastPadNote) != null) NativeEngine.setHiHatSplit(lastPadNote, -1, -1);
+        NativeEngine.setNoteMap(lastPadNote, kitNoteMap[kitNote]);
         saveMappings();
         lastHitView.setText("Last pad hit: note " + lastPadNote + " plays " + GmDrums.label(kitNote));
         status("Pad note " + lastPadNote + " now plays " + GmDrums.label(kitNote));
@@ -1211,12 +1577,20 @@ public class MainActivity extends Activity {
         saveMappings();
     }
 
+    /** The loaded kit's note for one of the app's pad notes. */
+    private int kitNote(int appNote) {
+        return appNote >= 0 && appNote < 128 ? kitNoteMap[appNote] : appNote;
+    }
+
     private void pushMappingsToEngine() {
         NativeEngine.resetNoteMap();
         NativeEngine.resetCcMap();
-        for (int i = 0; i < 128; i++) if (noteMap[i] != i) NativeEngine.setNoteMap(i, noteMap[i]);
+        for (int i = 0; i < 128; i++) {
+            int kit = kitNote(noteMap[i]);
+            if (kit != i) NativeEngine.setNoteMap(i, kit);
+        }
         for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet())
-            NativeEngine.setHiHatSplit(e.getKey(), e.getValue()[0], e.getValue()[1]);
+            NativeEngine.setHiHatSplit(e.getKey(), kitNote(e.getValue()[0]), kitNote(e.getValue()[1]));
         for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
             NativeEngine.setCcMap(e.getKey(), e.getValue()[0], e.getValue()[1] != 0);
     }

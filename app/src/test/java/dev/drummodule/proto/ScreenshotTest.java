@@ -78,7 +78,81 @@ public class ScreenshotTest {
         shot(a, "8-setup-learn");
         call(a, "showSetupPage", 3);
         shot(a, "9-setup-advanced");
+
+        // Velocity check: a soft-to-hard run on the snare (pad note 38) that
+        // starts too loud and maxes out at 127.
+        call(a, "showSetupPage", 4);
+        shot(a, "14-setup-velocity-empty");
+        int[] run = { 44, 52, 58, 63, 71, 77, 86, 92, 104, 118, 127, 127 };
+        for (int v : run) ShadowNativeEngine.velocityHits.add((long) (38 << 16 | v << 8 | v));
+        ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS);
+        shot(a, "15-setup-velocity-run");
+        Field pages = MainActivity.class.getDeclaredField("tabPages");
+        pages.setAccessible(true);
+        View setup = ((View[]) pages.get(a))[4];
+        setup.scrollTo(0, a.getResources().getDisplayMetrics().heightPixels * 2 / 3);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "16-setup-velocity-assessment");
+        setup.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "17-setup-velocity-scaling");
         c.pause().stop().destroy();
+    }
+
+    /** Kit loading display and greyed-out pads (a kit with no tom 1, like Big Rusty). */
+    @Test
+    public void renderKitLoading() throws Exception {
+        outDir.mkdirs();
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = c.get();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        File dir = new File(a.getExternalFilesDir("kits"), "Big Rusty Drums/Programs");
+        dir.mkdirs();
+        File kit = new File(dir, "big_rusty.sfz");
+        try (FileOutputStream o = new FileOutputStream(kit)) {
+            o.write("<region> key=36 sample=k.wav\n".getBytes());
+        }
+        invoke(a, "refreshKits");
+        invoke(a, "showKitLoading", kit);
+        ShadowLooper.idleMainLooper(1300, TimeUnit.MILLISECONDS);
+        shot(a, "10-play-loading");
+        call(a, "showTab", 1);
+        shot(a, "11-kits-loading");
+        call(a, "showTab", 0);
+
+        // Loaded: the notes the real Big Rusty basic e-kit has regions on
+        // (listed with host-built sfizz f9336e5), as an imported kit with no
+        // note map: no 48, so tom 1 greys out. (Installed from the store, its
+        // note map sends tom 1 to 47 and it stays lit.)
+        boolean[] keys = new boolean[128];
+        for (int n : new int[] { 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 54, 55, 56, 58 })
+            keys[n] = true;
+        ShadowNativeEngine.keys = keys;
+        Field f = MainActivity.class.getDeclaredField("loadedKitPath");
+        f.setAccessible(true);
+        f.set(a, kit.getAbsolutePath());
+        invoke(a, "showKitLoaded", kit, null);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "12-play-loaded-greyed");
+        // A failed load leaves the engine with no kit: nothing can play.
+        ShadowNativeEngine.keys = new boolean[128];
+        f.set(a, null);
+        invoke(a, "showKitLoaded", kit, "sfizz could not load the file");
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "13-play-load-failed");
+        ShadowNativeEngine.keys = new boolean[128];
+        c.pause().stop().destroy();
+    }
+
+    private static void invoke(MainActivity a, String name, Object... args) throws Exception {
+        for (Method m : MainActivity.class.getDeclaredMethods()) {
+            if (m.getName().equals(name) && m.getParameterCount() == args.length) {
+                m.setAccessible(true);
+                m.invoke(a, args);
+                return;
+            }
+        }
+        throw new NoSuchMethodException(name);
     }
 
     private static void call(MainActivity a, String name, int arg) throws Exception {

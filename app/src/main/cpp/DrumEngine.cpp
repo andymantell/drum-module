@@ -1,4 +1,5 @@
 #include "DrumEngine.h"
+#include "KitVelocityLayers.h"
 #include "SfzGroupRouting.h"
 
 #include <android/log.h>
@@ -47,6 +48,9 @@ DrumEngine::DrumEngine()
     synth_.setNumVoices(64);
     resetNoteMap();
     resetCcMap();
+    for (auto& row : velMap_)
+        for (size_t v = 0; v < row.size(); ++v)
+            row[v].store(uint8_t(v), std::memory_order_relaxed);
     for (auto& v : ccIn_)
         v.store(-1, std::memory_order_relaxed);
 }
@@ -401,10 +405,19 @@ void DrumEngine::handleMidi(const MidiMessage& m)
     switch (type) {
     case 0x90:
         if (m.data2 > 0) {
+            const int pad = m.data1 & 0x7F;
+            const int raw = m.data2 & 0x7F;
+            const int played = std::max<int>(1, velMap_[size_t(pad)][size_t(raw)].load(std::memory_order_relaxed));
             if (clickMode_.load(std::memory_order_relaxed))
                 pendingClick_.store(true, std::memory_order_relaxed);
             else
-                synth_.noteOn(0, mapNote(m.data1), m.data2);
+                synth_.noteOn(0, mapNote(m.data1), played);
+            {
+                const int64_t c = hitLogCount_.load(std::memory_order_relaxed);
+                hitLog_[size_t(c % kHitLogSize)].store(uint32_t(pad << 16 | raw << 8 | played),
+                                                      std::memory_order_relaxed);
+                hitLogCount_.store(c + 1, std::memory_order_release);
+            }
             lastNote_ = m.data1;
             lastVelocity_ = m.data2;
             notesOn_++;
@@ -480,11 +493,32 @@ std::string DrumEngine::loadSfz(const std::string& path)
     const int64_t ms = (monotonicNs() - t0) / 1000000;
     const int regions = synth_.getNumRegions() - (wrapped ? 1 : 0);
     if (!ok || regions <= 0) {
+        {
+            std::lock_guard<std::mutex> l(layersMutex_);
+            for (auto& v : kitLayers_)
+                v.clear();
+        }
         kitPath_.clear();
         kitInfo_.clear();
+        {
+            std::lock_guard<std::mutex> kl(kitKeysMutex_);
+            kitKeys_.fill(false);
+        }
         return ok ? "File parsed but contains no regions (check sample paths)" : "sfizz could not load the file";
     }
     kitPath_ = path;
+    {
+        bool keys[128];
+        playableKeys(synth_, keys);
+        std::lock_guard<std::mutex> kl(kitKeysMutex_);
+        for (int k = 0; k < 128; ++k)
+            kitKeys_[k] = keys[k];
+    }
+    {
+        auto layers = velocityLayersByKey(synth_);
+        std::lock_guard<std::mutex> l(layersMutex_);
+        kitLayers_ = std::move(layers);
+    }
     fx_.reset();
     char info[320];
     snprintf(info, sizeof(info), "%d regions, %d groups, %zu samples preloaded, loaded in %lld ms; %s",
@@ -581,6 +615,29 @@ void DrumEngine::lastHit(int64_t& count, int& note, int& velocity) const
     count = notesOn_.load();
     note = lastNote_.load();
     velocity = lastVelocity_.load();
+}
+
+void DrumEngine::setVelocityMaps(const uint8_t* maps)
+{
+    for (size_t n = 0; n < 128; ++n)
+        for (size_t v = 0; v < 128; ++v)
+            velMap_[n][v].store(uint8_t(std::min<int>(maps[n * 128 + v], 127)), std::memory_order_relaxed);
+}
+
+int64_t DrumEngine::hitsSince(int64_t since, std::vector<uint32_t>& out) const
+{
+    const int64_t count = hitLogCount_.load(std::memory_order_acquire);
+    const int64_t from = std::max<int64_t>({ since, count - kHitLogSize, 0 });
+    out.clear();
+    for (int64_t i = from; i < count; ++i)
+        out.push_back(hitLog_[size_t(i % kHitLogSize)].load(std::memory_order_relaxed));
+    return count;
+}
+
+std::vector<uint8_t> DrumEngine::kitVelocityLayers(int kitNote)
+{
+    std::lock_guard<std::mutex> l(layersMutex_);
+    return kitLayers_[size_t(kitNote & 0x7F)];
 }
 
 void DrumEngine::testHit(int note, int velocity)
@@ -717,4 +774,11 @@ std::string DrumEngine::captureStatsText()
              st.inPeak, st.outPeak, static_cast<long long>(st.underruns),
              static_cast<long long>(st.skips), static_cast<long long>(st.overflowFrames));
     return line;
+}
+
+void DrumEngine::kitKeys(bool out[128])
+{
+    std::lock_guard<std::mutex> kl(kitKeysMutex_);
+    for (int k = 0; k < 128; ++k)
+        out[k] = kitKeys_[k];
 }

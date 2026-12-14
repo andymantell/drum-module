@@ -107,6 +107,19 @@ JNIEXPORT jstring JNICALL JNI_FN(loadSfz)(JNIEnv* env, jclass, jstring path)
     return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
 }
 
+// Returns boolean[128]: true where the loaded kit has a note-on region for that note.
+JNIEXPORT jbooleanArray JNICALL JNI_FN(kitKeys)(JNIEnv* env, jclass)
+{
+    bool keys[128];
+    engine().kitKeys(keys);
+    jboolean vals[128];
+    for (int k = 0; k < 128; ++k)
+        vals[k] = keys[k] ? JNI_TRUE : JNI_FALSE;
+    jbooleanArray arr = env->NewBooleanArray(128);
+    env->SetBooleanArrayRegion(arr, 0, 128, vals);
+    return arr;
+}
+
 JNIEXPORT jboolean JNICALL JNI_FN(openMidi)(JNIEnv* env, jclass, jobject midiDevice, jint port)
 {
     AMidiDevice* device = nullptr;
@@ -169,6 +182,41 @@ JNIEXPORT jlongArray JNICALL JNI_FN(lastHit)(JNIEnv* env, jclass)
     jlong vals[3] = { count, note, vel };
     jlongArray arr = env->NewLongArray(3);
     env->SetLongArrayRegion(arr, 0, 3, vals);
+    return arr;
+}
+
+// maps: 128 * 128 bytes, [pad note * 128 + raw velocity] -> played velocity.
+JNIEXPORT void JNICALL JNI_FN(setVelocityMaps)(JNIEnv* env, jclass, jbyteArray maps)
+{
+    if (!maps || env->GetArrayLength(maps) < 128 * 128)
+        return;
+    std::vector<uint8_t> buf(128 * 128);
+    env->GetByteArrayRegion(maps, 0, 128 * 128, reinterpret_cast<jbyte*>(buf.data()));
+    engine().setVelocityMaps(buf.data());
+}
+
+// Returns {total hit count, packed hits since `since`...}; see DrumEngine::hitsSince.
+JNIEXPORT jlongArray JNICALL JNI_FN(hitsSince)(JNIEnv* env, jclass, jlong since)
+{
+    std::vector<uint32_t> hits;
+    const int64_t count = engine().hitsSince(since, hits);
+    std::vector<jlong> vals;
+    vals.reserve(hits.size() + 1);
+    vals.push_back(count);
+    for (uint32_t h : hits)
+        vals.push_back(jlong(h));
+    jlongArray arr = env->NewLongArray(jsize(vals.size()));
+    env->SetLongArrayRegion(arr, 0, jsize(vals.size()), vals.data());
+    return arr;
+}
+
+JNIEXPORT jintArray JNICALL JNI_FN(kitVelocityLayers)(JNIEnv* env, jclass, jint kitNote)
+{
+    const std::vector<uint8_t> layers = engine().kitVelocityLayers(kitNote);
+    std::vector<jint> vals(layers.begin(), layers.end());
+    jintArray arr = env->NewIntArray(jsize(vals.size()));
+    if (!vals.empty())
+        env->SetIntArrayRegion(arr, 0, jsize(vals.size()), vals.data());
     return arr;
 }
 

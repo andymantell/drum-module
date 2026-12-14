@@ -98,3 +98,25 @@ int routeRegionsByGroup(sfz::Sfizz& synth, std::string& why)
     }
     return routed;
 }
+
+int playableKeys(sfz::Sfizz& synth, bool keys[128])
+{
+    for (int k = 0; k < 128; ++k)
+        keys[k] = false;
+    sfz::Synth& s = synth.handle()->synth;
+    const int n = s.getNumRegions();
+    for (int i = 0; i < n; ++i) {
+        const sfz::Region* r = s.getRegionView(i);
+        if (!r || isPlaceholder(*r) || !r->triggerOnNote || r->triggerOnCC)
+            continue;
+        const int lo = r->keyRange.getStart(), hi = r->keyRange.getEnd();
+        if (lo > hi || hi > 127 || (lo == 0 && hi == 127))
+            continue;
+        for (int k = lo; k <= hi; ++k)
+            keys[k] = true;
+    }
+    int count = 0;
+    for (int k = 0; k < 128; ++k)
+        count += keys[k] ? 1 : 0;
+    return count;
+}

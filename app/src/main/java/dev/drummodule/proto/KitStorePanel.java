@@ -15,6 +15,7 @@ import android.widget.TextView;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -50,10 +51,24 @@ final class KitStorePanel {
         this.host = host;
     }
 
+    /** Applies recipe updates to kits installed by an older build (no download). */
+    void upgradeInstalled() {
+        File dir = host.kitsDir();
+        if (dir == null) return;
+        worker.execute(() -> {
+            List<String> updated = KitInstaller.upgradeInstalled(dir);
+            if (updated.isEmpty()) return;
+            ui.post(() -> {
+                host.status("Updated note layout of installed kits: " + String.join(", ", updated));
+                refresh();
+                host.kitsChanged();
+            });
+        });
+    }
+
     View view() {
         root = Skin.column(ctx, 10);
-        root.addView(Skin.hint(ctx, "Free kits the app knows how to fetch and install. Each source has its own "
-                + "installer recipe. Big kits are hundreds of MB: use Wi-Fi."));
+        root.addView(Skin.hint(ctx, "Free kits you can download and install in one tap. Big kits are hundreds of MB: use Wi-Fi."));
         for (KitCatalog.Kit k : KitCatalog.KITS) {
             Card c = new Card(k);
             cards.put(k.id, c);
@@ -164,7 +179,7 @@ final class KitStorePanel {
         }
         new AlertDialog.Builder(ctx)
                 .setTitle("Remove " + k.name + "?")
-                .setMessage("Deletes its samples from the phone. You can download it again later.")
+                .setMessage("Deletes the whole download, every kit in it, and its samples. You can download it again later.")
                 .setPositiveButton("Remove", (d, w) -> {
                     worker.execute(() -> {
                         KitInstaller.uninstall(dir, k);
@@ -177,6 +192,20 @@ final class KitStorePanel {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /** Puts kits taken off the list with "Remove this one" back (their samples were kept). */
+    private void restore(KitCatalog.Kit k) {
+        File dir = host.kitsDir();
+        if (dir == null) return;
+        try {
+            KitInstaller.writeManifest(k, KitInstaller.installDir(dir, k));
+            host.status("Restored all " + k.name + " kits");
+        } catch (java.io.IOException e) {
+            host.status("Couldn't restore: " + e.getMessage());
+        }
+        refresh();
+        host.kitsChanged();
     }
 
     private void load(KitCatalog.Kit k) {
@@ -209,7 +238,7 @@ final class KitStorePanel {
         final Skin.Meter meter;
         final TextView stage;
         final TextView errorText;
-        final LinearLayout actions;
+        final LinearLayout actions, extra;
 
         Card(KitCatalog.Kit k) {
             kit = k;
@@ -225,7 +254,6 @@ final class KitStorePanel {
             desc.setLineSpacing(0, 1.2f);
             view.addView(desc);
             view.addView(Skin.hint(ctx, k.source + " · " + k.author + " · " + k.licence));
-            view.addView(Skin.hint(ctx, "Installer: " + k.recipe));
 
             progressRow = Skin.row(ctx, 10);
             meter = new Skin.Meter(ctx);
@@ -241,6 +269,8 @@ final class KitStorePanel {
 
             actions = Skin.row(ctx, 8);
             view.addView(actions);
+            extra = Skin.row(ctx, 8);
+            view.addView(extra);
         }
 
         void render() {
@@ -256,6 +286,7 @@ final class KitStorePanel {
             if (showErr) errorText.setText(error);
 
             actions.removeAllViews();
+            extra.removeAllViews();
             if (busy) {
                 actions.addView(Skin.outline(button("Cancel", v -> cancel())), wrap());
             } else if (installed) {
@@ -264,6 +295,11 @@ final class KitStorePanel {
                         && loaded.startsWith(KitInstaller.installDir(dir, kit).getAbsolutePath() + File.separator);
                 Button load = Skin.outline(button(isLoaded ? "Loaded" : "Installed · Load", v -> load(kit)));
                 actions.addView(load, wrap());
+                int hidden = kit.entries.size() - KitInstaller.listedCount(dir, kit);
+                if (hidden > 0) {
+                    extra.addView(Skin.secondary(button("Bring back " + hidden + " removed kit" + (hidden > 1 ? "s" : ""),
+                            v -> restore(kit))), wrap());
+                }
                 Button rm = Skin.secondary(button("Remove", v -> remove(kit)));
                 rm.setEnabled(!otherBusy);
                 actions.addView(rm, wrap());
@@ -281,6 +317,7 @@ final class KitStorePanel {
             src.setPadding(Skin.dp(6), 0, Skin.dp(6), 0);
             src.setOnClickListener(v -> openSource(kit));
             actions.addView(src, wrap());
+            extra.setVisibility(extra.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         }
 
         void progress(KitInstaller.Stage s, long done, long total) {

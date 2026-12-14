@@ -190,8 +190,7 @@ public final class DrumService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle(capture ? "Drums running, play-along capture on" : "Drums running")
-                .setContentText("Keeps the kit, MIDI and USB audio going while other apps are in front")
+                .setContentTitle("Drums running in background")
                 .setContentIntent(open)
                 .setOngoing(true);
         if (capture) {
