@@ -140,3 +140,32 @@ int playableKeys(sfz::Sfizz& synth, bool keys[128])
         count += keys[k] ? 1 : 0;
     return count;
 }
+
+void keySamples(sfz::Sfizz& synth, std::string out[128])
+{
+    float best[128];
+    for (int k = 0; k < 128; ++k) {
+        out[k].clear();
+        best[k] = -1.0f;
+    }
+    sfz::Synth& s = synth.handle()->synth;
+    const int n = s.getNumRegions();
+    for (int i = 0; i < n; ++i) {
+        const sfz::Region* r = s.getRegionView(i);
+        if (!r || isPlaceholder(*r) || !r->triggerOnNote || r->triggerOnCC || !r->sampleId)
+            continue;
+        const int lo = r->keyRange.getStart(), hi = r->keyRange.getEnd();
+        if (lo > hi || hi > 127 || (lo == 0 && hi == 127))
+            continue;
+        const std::string& file = r->sampleId->filename();
+        if (file.empty())
+            continue;
+        const float vel = r->velocityRange.getEnd();
+        for (int k = lo; k <= hi; ++k) {
+            if (vel > best[k]) {
+                best[k] = vel;
+                out[k] = file;
+            }
+        }
+    }
+}

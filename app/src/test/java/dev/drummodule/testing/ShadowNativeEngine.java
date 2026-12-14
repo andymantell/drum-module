@@ -25,6 +25,8 @@ public class ShadowNativeEngine {
     @Implementation protected static String loadSfz(String path) { return null; }
     public static boolean[] keys = new boolean[128];
     @Implementation protected static boolean[] kitKeys() { return keys.clone(); }
+    public static String[] samples = new String[128];
+    @Implementation protected static String[] kitKeySamples() { return samples.clone(); }
     @Implementation protected static boolean openMidi(MidiDevice device, int port) { return true; }
     @Implementation protected static void closeMidi() {}
     @Implementation protected static void testHit(int n, int v) {}

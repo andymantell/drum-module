@@ -136,6 +136,22 @@ JNIEXPORT jbooleanArray JNICALL JNI_FN(kitKeys)(JNIEnv* env, jclass)
     return arr;
 }
 
+// Returns String[128]: the sample file of the loudest region on each note, null where none.
+JNIEXPORT jobjectArray JNICALL JNI_FN(kitKeySamples)(JNIEnv* env, jclass)
+{
+    std::string files[128];
+    engine().kitKeySamples(files);
+    jobjectArray arr = env->NewObjectArray(128, env->FindClass("java/lang/String"), nullptr);
+    for (int k = 0; k < 128; ++k) {
+        if (files[k].empty())
+            continue;
+        jstring s = env->NewStringUTF(files[k].c_str());
+        env->SetObjectArrayElement(arr, k, s);
+        env->DeleteLocalRef(s);
+    }
+    return arr;
+}
+
 JNIEXPORT jboolean JNICALL JNI_FN(openMidi)(JNIEnv* env, jclass, jobject midiDevice, jint port)
 {
     AMidiDevice* device = nullptr;
