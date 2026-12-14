@@ -984,16 +984,18 @@ public class MainActivity extends Activity {
         boolean unloads = loadedKitPath != null && going.contains(new File(loadedKitPath));
         StringBuilder msg = new StringBuilder();
         if (unit.isDirectory()) {
-            msg.append("Deletes the folder \"").append(unit.getName()).append("\" and its samples from the phone.");
+            msg.append("Deletes the folder \"").append(unit.getName()).append("\" and its samples from the app.");
             if (going.size() > 1) {
                 msg.append(" These kits share that folder and go too:");
                 for (File k : going) if (!k.equals(sfz)) msg.append("\n• ").append(KitImporter.displayName(k));
             }
         } else {
-            msg.append("Deletes ").append(unit.getName()).append(" from the phone. Samples next to it in the kits folder stay.");
+            msg.append("Deletes ").append(unit.getName()).append(" from the app. Samples next to it in the kits folder stay.");
         }
         if (unloads) msg.append("\n\nIt's loaded now, so it will be unloaded first (pads go silent until you load another kit).");
-        msg.append("\n\nKits from the Store can be downloaded again there.");
+        boolean fromStore = KitInstaller.readManifest(unit) != null;
+        msg.append(fromStore ? "\n\nYou can download it again from the Store."
+                : "\n\nThis is the app's own copy, made when you imported it. The folder you imported from is not touched.");
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Remove " + KitImporter.displayName(sfz) + "?")
                 .setMessage(msg)
