@@ -229,6 +229,18 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
     //    the sum. Everything mixed in after this (metronome, latency click,
     //    play-along) never goes through the FX.
     std::fill(out, out + size_t(numFrames) * channels, 0.0f);
+    // Drum loops: start/stop at frame 0 of this buffer, restarting the click
+    // there too so loop and click line up (the click renders later in this
+    // same buffer and applies its command at frame 0).
+    {
+        const LoopPlayer::BufferInfo li = loops_.beginBuffer(metronome_.state().running);
+        if (li.startClick)
+            metronome_.start();
+        else if (li.stopClick)
+            metronome_.stop();
+        if (!synthReady) // kit loading: keep time, drop the notes
+            loops_.render(numFrames, sampleRate, metronome_.bpm(), [](int, int, int) {});
+    }
     if (synthReady) {
         int done = 0;
         while (done < numFrames) {
@@ -252,6 +264,10 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
                 gl[g] = gbl[g];
                 gr[g] = gbr[g];
             }
+            // Loop notes land on their exact frame inside this block.
+            loops_.render(n, sampleRate, metronome_.bpm(), [this](int offset, int kitNote, int velocity) {
+                synth_.noteOn(offset, kitNote, velocity);
+            });
             synth_.renderBlock(bufs, size_t(n), KitMixer::kNumChannels);
             float* dst = out + size_t(done) * channels;
             mixer_.mixPads(pl, pr, n, gbl, gbr, dst, channels);

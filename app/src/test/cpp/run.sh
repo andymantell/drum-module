@@ -43,3 +43,8 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC
 ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
     file_player_test.cpp "$SRC/FilePlayer.cpp" -o "$OUT/file_player_test" -lpthread
 "$OUT/file_player_test"
+
+# Drum loops (sequence player, in step with the metronome).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    loop_player_test.cpp "$SRC/Metronome.cpp" -o "$OUT/loop_player_test" -lpthread
+"$OUT/loop_player_test"

@@ -357,6 +357,93 @@ JNIEXPORT jlongArray JNICALL JNI_FN(metronomeState)(JNIEnv* env, jclass)
     return arr;
 }
 
+// ---------------------------------------------------------------------------
+// Drum loops (Loops tab)
+// ---------------------------------------------------------------------------
+
+JNIEXPORT void JNICALL JNI_FN(loopSetSequence)(JNIEnv* env, jclass, jfloatArray beats, jbyteArray notes,
+                                               jbyteArray velocities, jfloat lengthBeats, jint beatsPerBar,
+                                               jboolean repeat, jint id, jint switchMode)
+{
+    const jsize n = env->GetArrayLength(beats);
+    if (env->GetArrayLength(notes) != n || env->GetArrayLength(velocities) != n)
+        return;
+    auto seq = std::make_unique<LoopPlayer::Sequence>();
+    std::vector<jfloat> b(static_cast<size_t>(n));
+    std::vector<jbyte> nt(static_cast<size_t>(n)), v(static_cast<size_t>(n));
+    if (n > 0) {
+        env->GetFloatArrayRegion(beats, 0, n, b.data());
+        env->GetByteArrayRegion(notes, 0, n, nt.data());
+        env->GetByteArrayRegion(velocities, 0, n, v.data());
+    }
+    seq->events.reserve(size_t(n));
+    for (jsize i = 0; i < n; ++i)
+        seq->events.push_back({ double(b[size_t(i)]), uint8_t(nt[size_t(i)] & 0x7F), uint8_t(v[size_t(i)] & 0x7F) });
+    seq->lengthBeats = lengthBeats;
+    seq->beatsPerBar = beatsPerBar;
+    seq->repeat = repeat;
+    seq->id = id;
+    engine().loops().setSequence(std::move(seq), LoopPlayer::Switch(std::clamp(int(switchMode), 0, 2)));
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopStart)(JNIEnv*, jclass)
+{
+    engine().loops().start();
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopStop)(JNIEnv*, jclass)
+{
+    engine().loops().stop();
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopSetNoteMap)(JNIEnv* env, jclass, jbyteArray map)
+{
+    if (env->GetArrayLength(map) < 128)
+        return;
+    jbyte raw[128];
+    env->GetByteArrayRegion(map, 0, 128, raw);
+    uint8_t m[128];
+    for (int i = 0; i < 128; ++i)
+        m[i] = uint8_t(raw[i]);
+    engine().loops().setNoteMap(m);
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopSetDynamics)(JNIEnv*, jclass, jfloat scale)
+{
+    engine().loops().setDynamics(scale);
+}
+
+JNIEXPORT void JNICALL JNI_FN(loopSetClickAlong)(JNIEnv*, jclass, jboolean on)
+{
+    engine().loops().setClickAlong(on);
+}
+
+// {running 0/1, position in beats, playing sequence id (-1 none), times a
+// one-shot sequence has finished}.
+JNIEXPORT jdoubleArray JNICALL JNI_FN(loopState)(JNIEnv* env, jclass)
+{
+    const LoopPlayer::State st = engine().loops().state();
+    jdouble vals[4] = { st.running ? 1.0 : 0.0, st.beat, double(st.seqId), double(st.endedCount) };
+    jdoubleArray arr = env->NewDoubleArray(4);
+    env->SetDoubleArrayRegion(arr, 0, 4, vals);
+    return arr;
+}
+
+// {total loop notes played, then the app notes played since `since`}.
+JNIEXPORT jlongArray JNICALL JNI_FN(loopHitsSince)(JNIEnv* env, jclass, jlong since)
+{
+    std::vector<uint8_t> notes;
+    const int64_t total = engine().loops().hitsSince(since, notes);
+    std::vector<jlong> vals;
+    vals.reserve(notes.size() + 1);
+    vals.push_back(total);
+    for (uint8_t n : notes)
+        vals.push_back(n);
+    jlongArray arr = env->NewLongArray(jsize(vals.size()));
+    env->SetLongArrayRegion(arr, 0, jsize(vals.size()), vals.data());
+    return arr;
+}
+
 // ---- Playback capture (other apps' audio mixed into the output) ----
 
 JNIEXPORT void JNICALL JNI_FN(setCaptureActive)(JNIEnv*, jclass, jboolean on, jint sampleRate)
