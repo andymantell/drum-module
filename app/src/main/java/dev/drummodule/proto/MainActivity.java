@@ -1453,6 +1453,11 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public int sfzKeyFor(int padNote) {
+                return kitNote(kitNoteFor(padNote));
+            }
+
+            @Override
             public void status(String message) {
                 MainActivity.this.status(message);
             }
