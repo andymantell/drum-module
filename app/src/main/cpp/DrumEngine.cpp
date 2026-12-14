@@ -304,6 +304,12 @@ bool DrumEngine::usbGone()
     return usb_ && usb_->deviceGone();
 }
 
+bool DrumEngine::usbMidiActive()
+{
+    std::lock_guard<std::mutex> lock(usbMutex_);
+    return usb_ && usb_->streaming() && usb_->midiActive();
+}
+
 std::string DrumEngine::usbReport()
 {
     std::lock_guard<std::mutex> lock(usbMutex_);

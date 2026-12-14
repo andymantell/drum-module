@@ -30,6 +30,9 @@ final class NativeEngine {
     /** True once the driver has noticed the device was unplugged. */
     static native boolean usbGone();
 
+    /** True while the direct USB driver is reading the interface's MIDI itself. */
+    static native boolean usbMidiActive();
+
     static native String usbReport();
 
     /** Device id the stream is actually playing to, or -1 if stopped. */

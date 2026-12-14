@@ -428,9 +428,17 @@ bool UsbAudioDriver::setup(const UsbAudioOptions& options)
         const uac::Endpoint& ep = dev_.midi[0].in;
         const int type = ep.transferType() == 3 ? USBDEVFS_URB_TYPE_INTERRUPT : USBDEVFS_URB_TYPE_BULK;
         const int bytes = std::max(ep.maxPacketBytes, 64);
-        for (int i = 0; i < 2; ++i)
-            if (!submit(makeUrb(Kind::Midi, type, ep.address, 0, bytes)))
+        int started = 0;
+        for (int i = 0; i < 2; ++i) {
+            if (submit(makeUrb(Kind::Midi, type, ep.address, 0, bytes)))
+                ++started;
+            else
                 log("Could not start MIDI input: %s", strerror(lastSubmitErrno_.load()));
+        }
+        midiReading_ = started > 0;
+        if (started > 0)
+            log("Direct MIDI: reading %s endpoint 0x%02x on interface %d",
+                type == USBDEVFS_URB_TYPE_BULK ? "bulk" : "interrupt", ep.address, midiInterface_);
     }
 
     // Prime the playback queue. With implicit feedback one URB is held back
@@ -524,6 +532,8 @@ void UsbAudioDriver::teardown()
     }
     claimed_.clear();
     reattach_.clear();
+    midiReading_ = false;
+    midiInterface_ = -1;
     for (auto& urb : urbs_)
         free(urb->u);
     urbs_.clear();
@@ -756,6 +766,9 @@ void UsbAudioDriver::handleCapture(Urb* urb)
 void UsbAudioDriver::handleMidi(Urb* urb)
 {
     usbdevfs_urb* u = urb->u;
+    midiLastStatus_.store(u->status, std::memory_order_relaxed);
+    if (u->status == 0)
+        midiBytes_ += u->actual_length;
     if (u->status == 0 && cb_.midi) {
         // USB-MIDI event packets: 4 bytes each, code index in the low nibble
         // of byte 0. 0x8-0xE are channel voice messages, complete in one packet.
@@ -770,11 +783,19 @@ void UsbAudioDriver::handleMidi(Urb* urb)
     }
     // A failing endpoint completes instantly; don't spin on it.
     midiErrorsInARow_ = u->status == 0 ? 0 : midiErrorsInARow_ + 1;
-    if (midiErrorsInARow_ == 20)
-        log("MIDI input stopped after repeated errors (URB status %d).", u->status);
+    if (midiErrorsInARow_ == 1)
+        log("Direct MIDI: read error, URB status %d (%s).", u->status, strerror(-u->status));
+    if (midiErrorsInARow_ == 20) {
+        log("Direct MIDI stopped after repeated errors. Another process may have taken the MIDI interface.");
+        midiReading_ = false;
+    }
     u->buffer_length = int(urb->buffer.size());
-    if (!stop_.load(std::memory_order_relaxed) && midiErrorsInARow_ < 20)
-        submit(urb);
+    if (!stop_.load(std::memory_order_relaxed) && midiErrorsInARow_ < 20) {
+        if (!submit(urb) && midiErrorsInARow_ == 0) {
+            log("Direct MIDI: could not queue the next read (%s).", strerror(lastSubmitErrno_.load()));
+            midiErrorsInARow_ = 1;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -896,9 +917,12 @@ std::string UsbAudioDriver::statsText() const
         s += line;
     }
     if (midiInterface_ >= 0) {
-        snprintf(line, sizeof(line), "Direct USB MIDI: %lld messages\n",
-                 static_cast<long long>(midiMessages_.load()));
+        snprintf(line, sizeof(line), "Direct USB MIDI: %s, %lld bytes in, %lld messages, last read status %d\n",
+                 midiReading_.load() ? "reading" : "STOPPED", static_cast<long long>(midiBytes_.load()),
+                 static_cast<long long>(midiMessages_.load()), midiLastStatus_.load());
         s += line;
+    } else {
+        s += "Direct USB MIDI: off (MIDI comes through Android)\n";
     }
     return s;
 }

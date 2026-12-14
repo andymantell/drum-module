@@ -203,10 +203,12 @@ Settings:
 - **Packet block / queued**: the audio thread wakes once per block and keeps that many
   blocks queued. Block x queued is the output buffer (default 1 ms x 4 = 4 ms). Lower it
   until "Underruns" in the debug panel starts counting, then go back up a step.
-- **Also read this interface's MIDI directly**: normally leave off. Android reads USB MIDI
-  through its own userspace driver on the MIDI interface, which the audio driver doesn't
-  touch, so the normal MIDI input should keep working. If it doesn't on your phone, tick
-  this: the driver then takes the MIDI interface too and feeds notes straight to the synth.
+- **Read this interface's MIDI in the driver too**: on by default. The driver claims the
+  interface's MIDI port as well and feeds notes straight to the synth on the audio thread.
+  The app closes its Android MIDI connection to that interface while this is on and
+  reconnects it when direct USB stops. Untick it to keep using the MIDI input section
+  instead (for example when the pads come in through a different USB MIDI device, which
+  keeps working either way).
 
 What it is: a generic USB Audio Class driver (`app/src/main/cpp/usb/`), written against
 Linux usbfs, not a UMC1820-specific one. It supports:

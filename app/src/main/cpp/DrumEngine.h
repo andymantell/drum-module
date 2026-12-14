@@ -73,6 +73,7 @@ public:
     void stopUsbAudio();
     bool usbActive();
     bool usbGone();
+    bool usbMidiActive();
     std::string usbReport();
 
     // Loads an .sfz file. Blocks until sfizz has parsed it and preloaded the

@@ -74,6 +74,11 @@ JNIEXPORT jboolean JNICALL JNI_FN(usbGone)(JNIEnv*, jclass)
     return engine().usbGone();
 }
 
+JNIEXPORT jboolean JNICALL JNI_FN(usbMidiActive)(JNIEnv*, jclass)
+{
+    return engine().usbMidiActive();
+}
+
 JNIEXPORT jstring JNICALL JNI_FN(usbReport)(JNIEnv* env, jclass)
 {
     return env->NewStringUTF(engine().usbReport().c_str());

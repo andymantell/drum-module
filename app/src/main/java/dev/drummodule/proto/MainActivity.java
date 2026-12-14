@@ -139,9 +139,7 @@ public class MainActivity extends Activity {
                 public void onDeviceRemoved(MidiDeviceInfo info) {
                     if (openMidiDevice != null && openMidiDevice.getInfo().getId() == info.getId()) {
                         disconnectMidi();
-                        status(usbPanel.isActive()
-                                ? "MIDI device removed. If it was the USB interface, tick \"Also read this interface's MIDI directly\" and press Start again."
-                                : "MIDI device removed");
+                        status("MIDI device removed");
                     }
                     refreshMidiDevices();
                 }
@@ -324,11 +322,24 @@ public class MainActivity extends Activity {
             return;
         }
         MidiPortChoice choice = midiChoices.get(pos);
+        if (ownedByUsbDriver(choice.info)) {
+            // Opening it through Android would take the MIDI interface away from the driver.
+            status("That interface's MIDI is being read by the direct USB driver already");
+            return;
+        }
         disconnectMidi();
         status("Opening " + choice.label + "...");
         midiManager.openDevice(choice.info, device -> {
             if (device == null) {
                 status("Could not open MIDI device");
+                return;
+            }
+            if (ownedByUsbDriver(choice.info)) {
+                // Direct USB started while Android was still opening the port.
+                try {
+                    device.close();
+                } catch (Exception ignored) {
+                }
                 return;
             }
             openMidiDevice = device;
@@ -348,6 +359,28 @@ public class MainActivity extends Activity {
 
     private boolean isUsbMidiOpen() {
         return openMidiDevice != null && openMidiDevice.getInfo().getType() == MidiDeviceInfo.TYPE_USB;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static android.hardware.usb.UsbDevice usbDeviceOf(MidiDeviceInfo info) {
+        try {
+            return (android.hardware.usb.UsbDevice) info.getProperties().getParcelable(MidiDeviceInfo.PROPERTY_USB_DEVICE);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** True if the MIDI device is (or may be) the given USB device. Unknown counts as yes for USB MIDI. */
+    private static boolean isSameUsbDevice(MidiDeviceInfo info, android.hardware.usb.UsbDevice device) {
+        if (info.getType() != MidiDeviceInfo.TYPE_USB) return false;
+        android.hardware.usb.UsbDevice d = usbDeviceOf(info);
+        return d == null || device == null || d.getDeviceName().equals(device.getDeviceName());
+    }
+
+    /** True if the direct USB driver is reading this MIDI device, so Android must leave it alone. */
+    private boolean ownedByUsbDriver(MidiDeviceInfo info) {
+        android.hardware.usb.UsbDevice owner = usbPanel == null ? null : usbPanel.midiOwnerDevice();
+        return owner != null && isSameUsbDevice(info, owner);
     }
 
     private void disconnectMidi() {
@@ -472,6 +505,17 @@ public class MainActivity extends Activity {
             public void resumeSystemAudio() {
                 refreshAudioDevices();
                 startAudio();
+            }
+
+            @Override
+            public void releaseAndroidMidi(android.hardware.usb.UsbDevice device) {
+                if (openMidiDevice != null && isSameUsbDevice(openMidiDevice.getInfo(), device)) disconnectMidi();
+            }
+
+            @Override
+            public void restoreAndroidMidi() {
+                refreshMidiDevices();
+                if (openMidiDevice == null && !midiChoices.isEmpty()) connectMidi();
             }
         });
         root.addView(usbPanel.view());

@@ -35,6 +35,15 @@ final class UsbDirectPanel {
 
         /** Called when direct USB stops or fails, so normal Android audio can resume. */
         void resumeSystemAudio();
+
+        /**
+         * The driver is about to read this device's MIDI itself: close the app's Android
+         * MIDI port on it, so Android lets go of the MIDI interface.
+         */
+        void releaseAndroidMidi(UsbDevice device);
+
+        /** The driver no longer reads MIDI: reconnect through Android. */
+        void restoreAndroidMidi();
     }
 
     private static final String ACTION_PERMISSION = "dev.drummodule.proto.USB_PERMISSION";
@@ -55,6 +64,15 @@ final class UsbDirectPanel {
     private String activeName = "";
     private boolean pendingProbeOnly;
     private boolean receiverRegistered;
+    private UsbDevice activeDevice;
+    private boolean tookMidi;
+
+    private final Runnable delayedResume = new Runnable() {
+        @Override
+        public void run() {
+            if (connection == null) host.resumeSystemAudio();
+        }
+    };
 
     private final BroadcastReceiver permissionReceiver = new BroadcastReceiver() {
         @Override
@@ -129,10 +147,10 @@ final class UsbDirectPanel {
         root.addView(row2);
 
         directMidiBox = new CheckBox(activity);
-        directMidiBox.setText("Also read this interface's MIDI directly (use if the MIDI input "
-                + "above stops working in direct mode; Android's MIDI port for it then stays "
-                + "dead until you replug)");
+        directMidiBox.setText("Read this interface's MIDI in the driver too (recommended: notes "
+                + "go straight to the synth. Untick to keep using the MIDI input section below)");
         directMidiBox.setTextSize(12);
+        directMidiBox.setChecked(true);
         root.addView(directMidiBox);
 
         LinearLayout row3 = row();
@@ -229,8 +247,17 @@ final class UsbDirectPanel {
         activity.registerReceiver(permissionReceiver, filter);
     }
 
+    /** The USB device whose MIDI the driver is reading (Android must not open it), or null. */
+    UsbDevice midiOwnerDevice() {
+        return connection != null && tookMidi ? activeDevice : null;
+    }
+
     private void open(UsbDevice device, boolean probeOnly) {
-        if (connection != null) stop(false);
+        // Restarting: close the old stream without falling back to Android audio.
+        boolean hadMidi = connection != null && closeStream();
+        ui.removeCallbacks(delayedResume);
+        boolean wantMidi = directMidiBox.isChecked() && !probeOnly;
+        if (wantMidi) host.releaseAndroidMidi(device);
         UsbDeviceConnection conn;
         try {
             conn = usb.openDevice(device);
@@ -246,14 +273,25 @@ final class UsbDirectPanel {
         int queued = Integer.parseInt((String) queueSpinner.getSelectedItem());
         int firstChannel = pairSpinner.getSelectedItemPosition() * 2;
         String report = NativeEngine.startUsbAudio(conn.getFileDescriptor(), conn.getRawDescriptors(),
-                rate, urbMicros, queued, firstChannel, directMidiBox.isChecked(), probeOnly);
+                rate, urbMicros, queued, firstChannel, wantMidi, probeOnly);
         reportView.setText(report);
         if (NativeEngine.usbActive()) {
             connection = conn;
+            activeDevice = device;
             activeName = name(device);
-            host.status("Direct USB audio running on " + activeName);
+            tookMidi = NativeEngine.usbMidiActive();
+            if (wantMidi && !tookMidi) {
+                host.status("Direct USB audio running on " + activeName
+                        + ", but the driver could not read its MIDI (see the report); using Android MIDI");
+                host.restoreAndroidMidi();
+            } else {
+                if (!tookMidi && hadMidi) host.restoreAndroidMidi();
+                host.status("Direct USB audio running on " + activeName
+                        + (tookMidi ? ", MIDI read by the driver" : ""));
+            }
         } else {
             conn.close();
+            if (wantMidi || hadMidi) host.restoreAndroidMidi();
             if (probeOnly) {
                 host.status("Probe done (nothing was changed)");
             } else {
@@ -263,24 +301,39 @@ final class UsbDirectPanel {
         }
     }
 
-    /** Stops streaming and closes the device. resume: restart normal Android audio. */
-    void stop(boolean resume) {
-        if (connection == null) return;
+    /**
+     * Stops the native stream and closes the device. Does not touch Android audio or
+     * MIDI. Returns true if the driver had been reading MIDI.
+     */
+    private boolean closeStream() {
         NativeEngine.stopUsbAudio();
         reportView.setText(NativeEngine.usbReport());
         connection.close();
         connection = null;
+        activeDevice = null;
         activeName = "";
+        boolean hadMidi = tookMidi;
+        tookMidi = false;
+        return hadMidi;
+    }
+
+    /** Stops streaming and closes the device. resume: restart normal Android audio. */
+    void stop(boolean resume) {
+        if (connection == null) return;
+        if (closeStream()) host.restoreAndroidMidi();
+        ui.removeCallbacks(delayedResume);
         if (resume) {
             host.resumeSystemAudio();
         } else {
             // Give the kernel a moment to hand the interface back to Android.
-            ui.postDelayed(host::resumeSystemAudio, 300);
+            // Cancelled if direct USB is started again in the meantime.
+            ui.postDelayed(delayedResume, 300);
         }
     }
 
     void shutdown() {
         ui.removeCallbacks(watchdog);
+        ui.removeCallbacks(delayedResume);
         if (connection != null) {
             NativeEngine.stopUsbAudio();
             connection.close();

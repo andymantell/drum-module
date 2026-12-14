@@ -56,6 +56,8 @@ public:
 
     bool streaming() const { return streaming_.load(); }
     bool deviceGone() const { return gone_.load(); }
+    // True while the driver itself is reading the device's MIDI input.
+    bool midiActive() const { return midiReading_.load(); }
     int sampleRate() const { return rate_; }
     std::string report() const;
     std::string statsText() const;
@@ -163,6 +165,9 @@ private:
     std::atomic<int64_t> capturePackets_ { 0 }, captureFrames_ { 0 }, midiMessages_ { 0 };
     std::atomic<uint32_t> rateQ16Shown_ { 0 };
     std::atomic<int> lastSubmitErrno_ { 0 };
+    std::atomic<bool> midiReading_ { false };
+    std::atomic<int64_t> midiBytes_ { 0 };
+    std::atomic<int> midiLastStatus_ { 0 };
     std::atomic<int> wakeGapMaxUs_ { 0 };
     std::atomic<int> renderMaxUs_ { 0 };
 };
