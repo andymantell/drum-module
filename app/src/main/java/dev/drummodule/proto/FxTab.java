@@ -90,8 +90,7 @@ final class FxTab {
         }
         presetScroll.addView(presets);
         comp.addView(presetScroll);
-        TextView presetHint = Skin.hint(ctx, "Presets set the bus and per-pad compressors from how loud you've just "
-                + "played, so play a few hits first.");
+        TextView presetHint = Skin.hint(ctx, "Play a few hits first: presets set thresholds from your level.");
         comp.addView(presetHint);
         LinearLayout gr = Skin.row(ctx, 8);
         gr.addView(Skin.text(ctx, "Gain reduction", 12, Skin.regular, Skin.MUTED),
@@ -138,8 +137,8 @@ final class FxTab {
             void set(float v) { fx.preset = null; fx.scHpf = Math.round(v); fx.applyCompressor(); }
             String text(float v) { return v < 1 ? "Off" : fmt(v) + " Hz"; }
         });
-        TextView scHint = Skin.hint(ctx, "Mix below 100% blends in the uncompressed kit (parallel compression). "
-                + "Low cut stops the kick's low end from driving the compressor.");
+        TextView scHint = Skin.hint(ctx, "Mix below 100% blends in the dry kit. Low cut stops the kick "
+                + "driving the compressor.");
         compControls.addView(scHint);
         comp.addView(compControls);
 
@@ -265,14 +264,12 @@ final class FxTab {
         // Real spaces store.
         LinearLayout spaces = card();
         spaces.addView(Skin.heading(ctx, "Real spaces", 17));
-        spaces.addView(Skin.hint(ctx, "Recordings of real rooms to use as the reverb (impulse responses). "
-                + "Download a pack, then pick Real space above."));
+        spaces.addView(Skin.hint(ctx, "Real rooms to use as the reverb. Download a pack, then pick Real space above."));
         irStore = new IrStorePanel(ctx, this::onSpacesChanged);
         spaces.addView(irStore.view());
         col.addView(spaces);
 
-        TextView note = Skin.hint(ctx, "FX settings save with the kit, so each kit can sound different. "
-                + "Compressor sits on the drum bus only, so the click and play-along track are not squashed.");
+        TextView note = Skin.hint(ctx, "Saved with the kit. The click and play-along skip these effects.");
         note.setPadding(Skin.dp(2), 0, Skin.dp(2), 0);
         col.addView(note);
         kitNote = Skin.label(ctx, "");
@@ -378,8 +375,8 @@ final class FxTab {
             irCredit.setText(ir.pack.name + " · " + ir.pack.author + " · " + ir.pack.licence);
         }
         if (!present) {
-            irStatus.setText(ir == null ? "No space chosen: the built-in reverb plays until you pick one."
-                    : "This space's pack isn't downloaded: the built-in reverb plays instead.");
+            irStatus.setText(ir == null ? "No space chosen: using the built-in reverb."
+                    : "Pack not downloaded: using the built-in reverb.");
         } else {
             String st = NativeEngine.fxImpulseStatus();
             irStatus.setText(st.startsWith("error") ? "Couldn't load it (" + st.substring(Math.min(st.length(), 7)) + ")"
@@ -430,7 +427,7 @@ final class FxTab {
         refresh(currentKit);
         android.widget.Toast.makeText(ctx, peak > -60f
                 ? String.format(Locale.ROOT, "%s: thresholds set from your last peak (%.0f dBFS)", CompPresets.NAMES[idx], peak)
-                : CompPresets.NAMES[idx] + ": nothing played yet, so thresholds assume a typical level",
+                : CompPresets.NAMES[idx] + ": nothing played yet, thresholds assume a typical level",
                 android.widget.Toast.LENGTH_SHORT).show();
     }
 

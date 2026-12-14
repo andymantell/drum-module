@@ -355,7 +355,7 @@ public class MainActivity extends Activity {
         if (ok && usbPanel != null && usbPanel.speakerBlocked() && isPhoneSpeaker(NativeEngine.currentDeviceId())) {
             // A USB interface is plugged in: never fall back to the phone's own speaker.
             NativeEngine.stopAudio();
-            status("USB interface plugged in: phone speaker kept silent");
+            status("USB interface plugged in: phone speaker muted");
             return;
         }
         status(ok ? "Audio started on " + currentOutputLabel : "Audio failed to start (see logcat tag DrumEngine)");
@@ -447,7 +447,7 @@ public class MainActivity extends Activity {
         MidiPortChoice choice = midiChoices.get(pos);
         if (ownedByUsbDriver(choice.info)) {
             // Opening it through Android would take the MIDI interface away from the driver.
-            status("That interface's MIDI is being read by the direct USB driver already");
+            status("The direct USB driver is already reading that interface's MIDI");
             return;
         }
         disconnectMidi();
@@ -547,7 +547,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadKit(File sfz) {
-        status("Loading " + sfz.getName() + "... (audio is muted while loading)");
+        status("Loading " + sfz.getName() + "…");
         final int seq = ++loadSeq;
         showKitLoading(sfz);
         worker.execute(() -> {
@@ -1249,7 +1249,7 @@ public class MainActivity extends Activity {
         kitList = Skin.column(this, 8);
         LinearLayout installed = Skin.column(this, 8);
         installed.addView(kitList);
-        installed.addView(Skin.hint(this, "Tap a kit to load it (audio is muted while it loads). Long-press a kit to remove it."));
+        installed.addView(Skin.hint(this, "Tap to load. Long-press to remove."));
         kitsPages[KITS_INSTALLED] = installed;
 
         KitStorePanel.Host storeHost = new KitStorePanel.Host() {
@@ -1269,10 +1269,10 @@ public class MainActivity extends Activity {
 
         LinearLayout imp = Skin.column(this, 8);
         imp.addView(Skin.navRow(this, "Import from phone storage",
-                "A folder containing an .sfz file and its samples", false, v -> pickFolder()));
+                "A folder with an .sfz file and its samples", false, v -> pickFolder()));
         imp.addView(Skin.button(this, "Rescan kits folder", v -> refreshKits()),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        imp.addView(Skin.hint(this, "Kits live in " + kitsDir() + " (you can also adb push there)."));
+        imp.addView(Skin.hint(this, "Kits folder: " + kitsDir()));
         kitsPages[KITS_IMPORT] = imp;
 
         for (View p : kitsPages) col.addView(p);
@@ -1336,11 +1336,11 @@ public class MainActivity extends Activity {
             StringBuilder msg = new StringBuilder();
             msg.append(fromStore ? "This download has " : "This folder has ").append(all.size()).append(" kits:");
             for (File k : all) msg.append("\n• ").append(KitImporter.displayName(k));
-            msg.append("\n\nRemove this one: takes ").append(name).append(" off the list. The samples stay because the other kits use them.");
+            msg.append("\n\nRemove this one: removes ").append(name).append(" from the list (the other kits share its samples).");
             msg.append("\nRemove all: deletes the ").append(fromStore ? "download" : "folder \"" + unit.getName() + "\"")
                     .append(" and its samples.");
-            msg.append(fromStore ? "\n\nKits > Store can bring it back without downloading again."
-                    : "\n\nThis is the app's own copy, made when you imported it. The folder you imported from is not touched.");
+            msg.append(fromStore ? "\n\nThe Store can bring it back without downloading again."
+                    : "\n\nYour original folder isn't touched.");
             appendUnloadNote(msg, all);
             b.setMessage(msg)
                     .setNeutralButton("Remove this one", (d, w) -> removeKits(java.util.Collections.singletonList(sfz), () -> {
@@ -1354,7 +1354,7 @@ public class MainActivity extends Activity {
             if (unit.isDirectory()) msg.append("Deletes the folder \"").append(unit.getName()).append("\" and its samples from the app.");
             else msg.append("Deletes ").append(unit.getName()).append(" from the app. Samples next to it in the kits folder stay.");
             msg.append(fromStore ? "\n\nYou can download it again from the Store."
-                    : "\n\nThis is the app's own copy, made when you imported it. The folder you imported from is not touched.");
+                    : "\n\nYour original folder isn't touched.");
             appendUnloadNote(msg, all);
             b.setMessage(msg).setPositiveButton("Remove", (d, w) ->
                     removeKits(all, () -> KitInstaller.deleteTree(unit), unit.getName()));
@@ -1364,7 +1364,7 @@ public class MainActivity extends Activity {
 
     private void appendUnloadNote(StringBuilder msg, List<File> kitsThatMayGo) {
         if (loadedKitPath != null && kitsThatMayGo.contains(new File(loadedKitPath))) {
-            msg.append("\n\nIf the loaded kit is removed, it is unloaded first (pads go silent until you load another kit).");
+            msg.append("\n\nThe loaded kit is unloaded first; pads stay silent until you load another.");
         }
     }
 
@@ -1519,17 +1519,17 @@ public class MainActivity extends Activity {
         LinearLayout midiRow = Skin.row(this, 8);
         midiRow.addView(button("Connect", v -> connectMidi()));
         midi.addView(midiRow);
-        midi.addView(Skin.hint(this, "Only needed when the pads don't come in through the USB audio interface's own MIDI socket."));
+        midi.addView(Skin.hint(this, "Only needed if pads don't come in through the USB interface's MIDI."));
         col.addView(section("MIDI input", midi));
 
         LinearLayout mapNav = Skin.navRow(this, "Pad mapping", "Preset: none", false, v -> showSetupPage(SETUP_MAPPING));
         presetNavSub = mapNav.findViewWithTag("sub");
         col.addView(section("Pads", mapNav,
-                Skin.navRow(this, "Learn my module", "Hit each pad when asked; the app records its notes", false,
+                Skin.navRow(this, "Learn my module", "Hit each pad when asked to record its notes", false,
                         v -> showSetupPage(SETUP_LEARN)),
-                Skin.navRow(this, "Velocity check", "Play soft to hard; see how your module's velocities fit the kit",
+                Skin.navRow(this, "Velocity check", "Check your soft-to-hard range against the kit",
                         false, v -> showSetupPage(SETUP_VELOCITY)),
-                Skin.navRow(this, "Hi-hat pedal", "See where the hi-hat opens and closes; calibrate the pedal",
+                Skin.navRow(this, "Hi-hat pedal", "Calibrate open and closed",
                         false, v -> showSetupPage(SETUP_HIHAT))));
         col.addView(Skin.navRow(this, "Advanced: latency, phone audio, debug", null, true,
                 v -> showSetupPage(SETUP_ADVANCED)));
@@ -1541,8 +1541,8 @@ public class MainActivity extends Activity {
         col.addView(Skin.backLink(this, "Setup", v -> showSetupPage(SETUP_MAIN)));
 
         LinearLayout preset = Skin.card(this);
-        preset.addView(Skin.hint(this, "Translate your drum module's default notes to the General MIDI notes most SFZ kits use. "
-                + "Applying a preset replaces the pad mapping below."));
+        preset.addView(Skin.hint(this, "Maps your module's notes to the General MIDI notes most kits use. "
+                + "Replaces the mapping below."));
         presetSpinner = new Spinner(this);
         presetSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, MidiPresets.ALL));
         presetSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
@@ -1583,9 +1583,8 @@ public class MainActivity extends Activity {
     private View buildSetupLearn() {
         LinearLayout col = pageColumn();
         col.addView(Skin.backLink(this, "Setup", v -> showSetupPage(SETUP_MAIN)));
-        col.addView(Skin.hint(this, "For modules with no published note map (such as the ATV xD3): the app asks you to "
-                + "hit each pad zone in turn and builds the mapping from what your module actually sends. "
-                + "Skip any zone your kit doesn't have."));
+        col.addView(Skin.hint(this, "Hit each zone when asked and the app maps what your module sends. "
+                + "Skip any zone you don't have."));
         learnPromptView = Skin.heading(this, "", 24);
         learnPromptView.setGravity(Gravity.CENTER_HORIZONTAL);
         learnPromptView.setPadding(0, Skin.dp(12), 0, Skin.dp(12));
@@ -1717,7 +1716,7 @@ public class MainActivity extends Activity {
         testRow.addView(button("Reset stats", v -> NativeEngine.resetStats()));
         test.addView(testRow);
         android.widget.CheckBox click = new android.widget.CheckBox(this);
-        click.setText("Latency click: pads play a sharp click instead of the kit");
+        click.setText("Latency click: pads play a click instead of the kit");
         click.setOnCheckedChangeListener((b, on) -> NativeEngine.setClickMode(on));
         Skin.styleTree(click);
         test.addView(click);

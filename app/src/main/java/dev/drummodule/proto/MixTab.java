@@ -203,8 +203,7 @@ final class MixTab {
             strips[c] = new ChannelStrip(c);
             col.addView(strips[c].view);
         }
-        TextView note = Skin.hint(ctx, "The mixer saves with the kit. Tuning changes hits from the next one on. "
-                + "Long-press a value to reset it. Solo is not saved.");
+        TextView note = Skin.hint(ctx, "Saved with the kit (except solo). Long-press a value to reset it.");
         note.setPadding(Skin.dp(2), Skin.dp(2), Skin.dp(2), 0);
         col.addView(note);
         Button reset = new Button(ctx);
@@ -224,8 +223,8 @@ final class MixTab {
         String why = colon >= 0 ? s.substring(colon + 1) : "";
         String text = null;
         if (state == 0) {
-            text = "This kit can be retuned per pad, but its volume, pan and outputs can't be split by pad ("
-                    + why + "). Those controls act on the whole kit through Other sounds.";
+            text = "Only tuning works per pad in this kit (" + why + "). Volume, pan and outputs act on the "
+                    + "whole kit through Other sounds.";
         } else if (state < 0 && !why.isEmpty()) {
             text = "Per-pad mixing isn't available for this kit (" + why + ").";
         }
@@ -281,7 +280,7 @@ final class MixTab {
         box.addView(compRow("Attack", 0.5f, 50, 0.5f, mix.compAttack[ch], v -> { mix.compAttack[ch] = v; push.run(); }, v -> fmt(v) + " ms"));
         box.addView(compRow("Release", 10, 500, 5, mix.compRelease[ch], v -> { mix.compRelease[ch] = v; push.run(); }, v -> fmt(v) + " ms"));
         box.addView(compRow("Makeup", 0, 18, 0.5f, mix.compMakeup[ch], v -> { mix.compMakeup[ch] = v; push.run(); }, v -> "+" + fmt(v) + " dB"));
-        box.addView(Skin.hint(ctx, "Compresses this pad on its own, before its volume fader (so it also applies on a separate output)."));
+        box.addView(Skin.hint(ctx, "Applies before the fader, so it also works on a separate output."));
         on.setOnCheckedChangeListener((b, isOn) -> {
             mix.compOn[ch] = isOn;
             push.run();
@@ -539,10 +538,9 @@ final class MixTab {
         col.addView(status);
         outputsRows = Skin.column(ctx, 12);
         col.addView(outputsRows);
-        TextView note = Skin.hint(ctx, "Pads on their own outputs leave the main mix and play dry: their mixer "
-                + "volume and pan still apply, but not the compressor or reverb. Tick “also in main mix” to "
-                + "keep them in the main mix as well. For a click only you hear, route Click to the outputs your "
-                + "headphones listen to. Routing is the same for every kit.");
+        TextView note = Skin.hint(ctx, "Pads on their own outputs play dry (no compressor or reverb) unless "
+                + "“also in main mix” is ticked. For a click only you hear, route Click to your headphone "
+                + "outputs. Routing applies to every kit.");
         note.setPadding(Skin.dp(2), 0, Skin.dp(2), 0);
         col.addView(note);
     }
@@ -563,17 +561,15 @@ final class MixTab {
             text = "Direct USB, " + running + " outputs.";
             if (needed > running) {
                 if (host.usbStartedFor() < needed) {
-                    text += " This routing uses outputs up to " + needed + ": restart the interface to open them. "
-                            + "Until then those routes play through the main mix.";
+                    text += " Restart the interface to open outputs up to " + needed + "; until then those "
+                            + "routes play through the main mix.";
                     offerRestart = true;
                 } else {
-                    text += " The interface has no more outputs than that, so routes above output " + running
-                            + " play through the main mix.";
+                    text += " Routes above output " + running + " play through the main mix.";
                 }
             }
         } else {
-            text = "Phone audio (2 outputs). Separate outputs work with your interface on direct USB; "
-                    + "until then everything plays through the main mix.";
+            text = "Phone audio (2 outputs). Separate outputs need your interface on direct USB.";
         }
         outputsStatus.setText(text);
         restartButton.setVisibility(offerRestart ? View.VISIBLE : View.GONE);

@@ -135,7 +135,7 @@ final class TakesPanel {
             return;
         }
         if (!audioRunning()) {
-            toast("Start the audio output first (Setup): recording captures what the app plays.");
+            toast("Start the audio output first (Setup).");
             return;
         }
         File root = Takes.root(activity);
@@ -468,7 +468,7 @@ final class TakesPanel {
         if (p[1] != 0) {
             NativeEngine.takePause();
         } else {
-            if (!audioRunning()) toast("The audio output is off, so nothing will be heard (start it in Setup).");
+            if (!audioRunning()) toast("Audio output is off: start it in Setup.");
             NativeEngine.takePlay();
         }
         showPlayer();

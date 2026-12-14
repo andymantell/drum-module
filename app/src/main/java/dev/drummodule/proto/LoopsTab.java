@@ -250,9 +250,7 @@ final class LoopsTab {
         col.addView(songPage);
 
         col.addView(buildFillsCard());
-        col.addView(Skin.hint(ctx, "Loops play through the loaded kit, mixer and effects, so changing any of "
-                + "them is heard straight away. They keep going on other tabs and in the background. "
-                + "Grooves and fills were written for this app."));
+        col.addView(Skin.hint(ctx, "Plays through the loaded kit, mixer and effects, and keeps going on other tabs."));
         showMode();
         refresh(true);
     }
@@ -289,8 +287,7 @@ final class LoopsTab {
             }
             parent.addView(group);
         }
-        parent.addView(Skin.hint(ctx, "Tap a groove to switch at the next bar line. Tap it again to use its "
-                + "usual tempo."));
+        parent.addView(Skin.hint(ctx, "Tap a groove to switch at the next bar. Tap again for its usual tempo."));
     }
 
     private static String meter(Grooves.Groove g) {
