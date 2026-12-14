@@ -980,43 +980,67 @@ public class MainActivity extends Activity {
     private void confirmRemoveKit(File sfz) {
         File unit = removalUnitOf(sfz);
         if (unit == null) return;
-        List<File> going = unit.isDirectory() ? kitsUnder(unit) : java.util.Collections.singletonList(sfz);
-        boolean unloads = loadedKitPath != null && going.contains(new File(loadedKitPath));
-        StringBuilder msg = new StringBuilder();
-        if (unit.isDirectory()) {
-            msg.append("Deletes the folder \"").append(unit.getName()).append("\" and its samples from the app.");
-            if (going.size() > 1) {
-                msg.append(" These kits share that folder and go too:");
-                for (File k : going) if (!k.equals(sfz)) msg.append("\n• ").append(KitImporter.displayName(k));
-            }
-        } else {
-            msg.append("Deletes ").append(unit.getName()).append(" from the app. Samples next to it in the kits folder stay.");
-        }
-        if (unloads) msg.append("\n\nIt's loaded now, so it will be unloaded first (pads go silent until you load another kit).");
+        List<File> all = unit.isDirectory() ? kitsUnder(unit) : java.util.Collections.singletonList(sfz);
         boolean fromStore = KitInstaller.readManifest(unit) != null;
-        msg.append(fromStore ? "\n\nYou can download it again from the Store."
-                : "\n\nThis is the app's own copy, made when you imported it. The folder you imported from is not touched.");
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Remove " + KitImporter.displayName(sfz) + "?")
-                .setMessage(msg)
-                .setPositiveButton("Remove", (d, w) -> {
-                    status("Removing " + unit.getName() + "...");
-                    if (unloads) {
-                        loadedKitPath = null;
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_KIT).apply();
-                    }
-                    worker.execute(() -> {
-                        if (unloads) unloadKit();
-                        KitInstaller.deleteTree(unit);
-                        ui.post(() -> {
-                            status(unit.exists() ? "Couldn't fully remove " + unit.getName() : "Removed " + unit.getName());
-                            refreshKits();
-                            updateTopBar();
-                        });
-                    });
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        String name = KitImporter.displayName(sfz);
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle("Remove " + name + "?")
+                .setNegativeButton("Cancel", null);
+        if (all.size() > 1) {
+            // Several kits share these samples (e.g. Salamander's full kit and its
+            // per-drum kits): offer just this one, or the whole download/folder.
+            StringBuilder msg = new StringBuilder();
+            msg.append(fromStore ? "This download has " : "This folder has ").append(all.size()).append(" kits:");
+            for (File k : all) msg.append("\n• ").append(KitImporter.displayName(k));
+            msg.append("\n\nRemove this one: takes ").append(name).append(" off the list. The samples stay because the other kits use them.");
+            msg.append("\nRemove all: deletes the ").append(fromStore ? "download" : "folder \"" + unit.getName() + "\"")
+                    .append(" and its samples.");
+            msg.append(fromStore ? "\n\nKits > Store can bring it back without downloading again."
+                    : "\n\nThis is the app's own copy, made when you imported it. The folder you imported from is not touched.");
+            appendUnloadNote(msg, all);
+            b.setMessage(msg)
+                    .setNeutralButton("Remove this one", (d, w) -> removeKits(java.util.Collections.singletonList(sfz), () -> {
+                        if (fromStore) KitInstaller.hideEntry(unit, sfz);
+                        else KitInstaller.deleteTree(sfz);
+                    }, name))
+                    .setPositiveButton("Remove all " + all.size(), (d, w) ->
+                            removeKits(all, () -> KitInstaller.deleteTree(unit), unit.getName()));
+        } else {
+            StringBuilder msg = new StringBuilder();
+            if (unit.isDirectory()) msg.append("Deletes the folder \"").append(unit.getName()).append("\" and its samples from the app.");
+            else msg.append("Deletes ").append(unit.getName()).append(" from the app. Samples next to it in the kits folder stay.");
+            msg.append(fromStore ? "\n\nYou can download it again from the Store."
+                    : "\n\nThis is the app's own copy, made when you imported it. The folder you imported from is not touched.");
+            appendUnloadNote(msg, all);
+            b.setMessage(msg).setPositiveButton("Remove", (d, w) ->
+                    removeKits(all, () -> KitInstaller.deleteTree(unit), unit.getName()));
+        }
+        b.show();
+    }
+
+    private void appendUnloadNote(StringBuilder msg, List<File> kitsThatMayGo) {
+        if (loadedKitPath != null && kitsThatMayGo.contains(new File(loadedKitPath))) {
+            msg.append("\n\nIf the loaded kit is removed, it is unloaded first (pads go silent until you load another kit).");
+        }
+    }
+
+    /** Unloads the loaded kit if it is among `going`, then runs `delete` on the worker and refreshes. */
+    private void removeKits(List<File> going, Runnable delete, String what) {
+        boolean unloads = loadedKitPath != null && going.contains(new File(loadedKitPath));
+        status("Removing " + what + "...");
+        if (unloads) {
+            loadedKitPath = null;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_KIT).apply();
+        }
+        worker.execute(() -> {
+            if (unloads) unloadKit();
+            delete.run();
+            ui.post(() -> {
+                status("Removed " + what);
+                refreshKits();
+                updateTopBar();
+            });
+        });
     }
 
     /** Swaps in an empty kit so the engine lets go of the files we're about to delete. Worker thread. */

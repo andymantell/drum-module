@@ -378,7 +378,7 @@ final class KitInstaller {
 
     // ------------------------------------------------------------------ manifest
 
-    private static void writeManifest(KitCatalog.Kit kit, File dir) throws IOException {
+    static void writeManifest(KitCatalog.Kit kit, File dir) throws IOException {
         Properties p = new Properties();
         p.setProperty("id", kit.id);
         p.setProperty("name", kit.name);
@@ -392,6 +392,51 @@ final class KitInstaller {
         }
         try (OutputStream o = new FileOutputStream(new File(dir, MANIFEST))) {
             p.store(o, "Installed by the Drum module kit store");
+        }
+    }
+
+    /**
+     * Takes one kit off a store download's list without deleting shared
+     * samples. When no kits are left, the whole download is deleted.
+     */
+    static void hideEntry(File dir, File sfz) {
+        Properties m = readManifest(dir);
+        if (m == null) return;
+        String rel = dir.toURI().relativize(sfz.toURI()).getPath();
+        int count = parseCount(m.getProperty("count"));
+        java.util.List<String[]> keep = new java.util.ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            String e = m.getProperty("entry." + i);
+            if (e != null && !e.equals(rel)) keep.add(new String[] { e, m.getProperty("label." + i, e) });
+            m.remove("entry." + i);
+            m.remove("label." + i);
+        }
+        if (keep.isEmpty()) {
+            deleteTree(dir);
+            return;
+        }
+        m.setProperty("count", Integer.toString(keep.size()));
+        for (int i = 0; i < keep.size(); i++) {
+            m.setProperty("entry." + i, keep.get(i)[0]);
+            m.setProperty("label." + i, keep.get(i)[1]);
+        }
+        try (OutputStream o = new FileOutputStream(new File(dir, MANIFEST))) {
+            m.store(o, "Installed by the Drum module kit store");
+        } catch (IOException ignored) {
+        }
+    }
+
+    /** How many of the catalogue's kits a store download currently lists (fewer after "Remove this one"). */
+    static int listedCount(File kitsDir, KitCatalog.Kit kit) {
+        Properties m = readManifest(installDir(kitsDir, kit));
+        return m == null ? 0 : parseCount(m.getProperty("count"));
+    }
+
+    private static int parseCount(String s) {
+        try {
+            return s == null ? 0 : Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 

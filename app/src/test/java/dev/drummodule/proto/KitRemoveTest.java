@@ -97,6 +97,64 @@ public class KitRemoveTest {
         assertTrue(new File(root[0], "My kits/Black Pearl/Black Pearl.sfz").exists());
     }
 
+    private File storeKit(File root) throws Exception {
+        // A store download with three kits sharing samples, like Salamander.
+        File dir = new File(root, "store-salamander");
+        write(new File(dir, "ALL.sfz"));
+        write(new File(dir, "kick.sfz"));
+        write(new File(dir, "snare.sfz"));
+        write(new File(dir, "OH/kick_1.wav"));
+        KitInstaller.writeManifest(KitCatalog.byId("salamander"), dir);
+        return dir;
+    }
+
+    @Test
+    public void storeDownloadRemoveThisOneKeepsTheOthersAndSamples() throws Exception {
+        File[] root = new File[1];
+        MainActivity a = setUp(root);
+        File dir = storeKit(root[0]);
+        call(a, "refreshKits");
+        longPress(a, "Salamander kick only");
+        AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(d);
+        assertEquals("Remove all 3", d.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+        d.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+        drain(a);
+        assertTrue(new File(dir, "OH/kick_1.wav").exists());
+        assertTrue(new File(dir, "kick.sfz").exists());
+        assertEquals(2, KitInstaller.listedCount(root[0], KitCatalog.byId("salamander")));
+        assertFalse(contains((View) getField(a, "kitList"), "Salamander kick only"));
+        assertTrue(contains((View) getField(a, "kitList"), "Salamander (full kit)"));
+    }
+
+    @Test
+    public void storeDownloadRemoveAllDeletesIt() throws Exception {
+        File[] root = new File[1];
+        MainActivity a = setUp(root);
+        File dir = storeKit(root[0]);
+        call(a, "refreshKits");
+        longPress(a, "Salamander snare only");
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        drain(a);
+        assertFalse(dir.exists());
+    }
+
+    @Test
+    public void importedFolderWithTwoKitsRemoveThisOneDeletesOnlyItsSfz() throws Exception {
+        File[] root = new File[1];
+        MainActivity a = setUp(root);
+        write(new File(root[0], "Pair/One.sfz"));
+        write(new File(root[0], "Pair/Two.sfz"));
+        write(new File(root[0], "Pair/s.wav"));
+        call(a, "refreshKits");
+        longPress(a, "One");
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+        drain(a);
+        assertFalse(new File(root[0], "Pair/One.sfz").exists());
+        assertTrue(new File(root[0], "Pair/Two.sfz").exists());
+        assertTrue(new File(root[0], "Pair/s.wav").exists());
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static void longPress(MainActivity a, String name) throws Exception {
