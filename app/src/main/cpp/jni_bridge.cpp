@@ -1,0 +1,195 @@
+#include <jni.h>
+
+#include <amidi/AMidi.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "DrumEngine.h"
+
+namespace {
+std::unique_ptr<DrumEngine> gEngine;
+
+DrumEngine& engine()
+{
+    if (!gEngine)
+        gEngine = std::make_unique<DrumEngine>();
+    return *gEngine;
+}
+
+std::string toString(JNIEnv* env, jstring s)
+{
+    const char* c = env->GetStringUTFChars(s, nullptr);
+    std::string out(c);
+    env->ReleaseStringUTFChars(s, c);
+    return out;
+}
+} // namespace
+
+#define JNI_FN(name) Java_dev_drummodule_proto_NativeEngine_##name
+
+extern "C" {
+
+JNIEXPORT jboolean JNICALL JNI_FN(startAudio)(JNIEnv*, jclass, jint deviceId, jint bursts)
+{
+    return engine().startAudio(deviceId, bursts);
+}
+
+// Returns the setup report; usbActive() says whether it worked.
+JNIEXPORT jstring JNICALL JNI_FN(startUsbAudio)(JNIEnv* env, jclass, jint fd, jbyteArray descriptors,
+                                               jint rate, jint urbMicros, jint urbCount,
+                                               jint firstChannel, jboolean directMidi,
+                                               jboolean probeOnly)
+{
+    std::vector<uint8_t> desc;
+    if (descriptors) {
+        const jsize n = env->GetArrayLength(descriptors);
+        desc.resize(size_t(n));
+        env->GetByteArrayRegion(descriptors, 0, n, reinterpret_cast<jbyte*>(desc.data()));
+    }
+    UsbAudioOptions opt;
+    opt.preferredRate = rate;
+    opt.urbMicros = urbMicros;
+    opt.urbCount = urbCount;
+    opt.firstChannel = firstChannel;
+    opt.directMidi = directMidi;
+    opt.probeOnly = probeOnly;
+    engine().startUsbAudio(fd, std::move(desc), opt);
+    return env->NewStringUTF(engine().usbReport().c_str());
+}
+
+JNIEXPORT void JNICALL JNI_FN(stopUsbAudio)(JNIEnv*, jclass)
+{
+    engine().stopUsbAudio();
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(usbActive)(JNIEnv*, jclass)
+{
+    return engine().usbActive();
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(usbGone)(JNIEnv*, jclass)
+{
+    return engine().usbGone();
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(usbMidiActive)(JNIEnv*, jclass)
+{
+    return engine().usbMidiActive();
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(usbReport)(JNIEnv* env, jclass)
+{
+    return env->NewStringUTF(engine().usbReport().c_str());
+}
+
+JNIEXPORT void JNICALL JNI_FN(stopAudio)(JNIEnv*, jclass)
+{
+    engine().stopAudio();
+}
+
+JNIEXPORT jint JNICALL JNI_FN(currentDeviceId)(JNIEnv*, jclass)
+{
+    return engine().currentDeviceId();
+}
+
+JNIEXPORT void JNICALL JNI_FN(setBufferBursts)(JNIEnv*, jclass, jint bursts)
+{
+    engine().setBufferBursts(bursts);
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(loadSfz)(JNIEnv* env, jclass, jstring path)
+{
+    std::string err = engine().loadSfz(toString(env, path));
+    return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(openMidi)(JNIEnv* env, jclass, jobject midiDevice, jint port)
+{
+    AMidiDevice* device = nullptr;
+    if (AMidiDevice_fromJava(env, midiDevice, &device) != AMEDIA_OK || !device)
+        return JNI_FALSE;
+    return engine().openMidi(device, port);
+}
+
+JNIEXPORT void JNICALL JNI_FN(closeMidi)(JNIEnv*, jclass)
+{
+    engine().closeMidi();
+}
+
+JNIEXPORT void JNICALL JNI_FN(testHit)(JNIEnv*, jclass, jint note, jint velocity)
+{
+    engine().testHit(note, velocity);
+}
+
+JNIEXPORT void JNICALL JNI_FN(setNoteMap)(JNIEnv*, jclass, jint padNote, jint kitNote)
+{
+    engine().setNoteMap(padNote, kitNote);
+}
+
+JNIEXPORT void JNICALL JNI_FN(setClickMode)(JNIEnv*, jclass, jboolean on)
+{
+    engine().setClickMode(on);
+}
+
+JNIEXPORT void JNICALL JNI_FN(resetNoteMap)(JNIEnv*, jclass)
+{
+    engine().resetNoteMap();
+}
+
+JNIEXPORT void JNICALL JNI_FN(setHiHatSplit)(JNIEnv*, jclass, jint padNote, jint openNote, jint closedNote)
+{
+    engine().setHiHatSplit(padNote, openNote, closedNote);
+}
+
+JNIEXPORT void JNICALL JNI_FN(setCcMap)(JNIEnv*, jclass, jint fromCc, jint toCc, jboolean invert)
+{
+    engine().setCcMap(fromCc, toCc, invert);
+}
+
+JNIEXPORT void JNICALL JNI_FN(resetCcMap)(JNIEnv*, jclass)
+{
+    engine().resetCcMap();
+}
+
+JNIEXPORT jint JNICALL JNI_FN(ccValue)(JNIEnv*, jclass, jint cc)
+{
+    return engine().ccValue(cc);
+}
+
+// Returns {hit count, last pad note (-1 if none), last velocity}.
+JNIEXPORT jlongArray JNICALL JNI_FN(lastHit)(JNIEnv* env, jclass)
+{
+    int64_t count = 0;
+    int note = -1, vel = 0;
+    engine().lastHit(count, note, vel);
+    jlong vals[3] = { count, note, vel };
+    jlongArray arr = env->NewLongArray(3);
+    env->SetLongArrayRegion(arr, 0, 3, vals);
+    return arr;
+}
+
+// Returns {CC message count, last CC number (-1 if none), last CC value}.
+JNIEXPORT jlongArray JNICALL JNI_FN(lastCc)(JNIEnv* env, jclass)
+{
+    int64_t count = 0;
+    int cc = -1, value = 0;
+    engine().lastCc(count, cc, value);
+    jlong vals[3] = { count, cc, value };
+    jlongArray arr = env->NewLongArray(3);
+    env->SetLongArrayRegion(arr, 0, 3, vals);
+    return arr;
+}
+
+JNIEXPORT void JNICALL JNI_FN(resetStats)(JNIEnv*, jclass)
+{
+    engine().resetStats();
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(stats)(JNIEnv* env, jclass)
+{
+    return env->NewStringUTF(engine().statsText().c_str());
+}
+
+} // extern "C"

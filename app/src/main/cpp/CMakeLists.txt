@@ -1,0 +1,55 @@
+cmake_minimum_required(VERSION 3.22)
+project(drumengine LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# ---------------------------------------------------------------------------
+# sfizz (SFZ engine), pinned to a commit on its develop branch.
+# Sources are downloaded once into <repo>/.deps and shared by all ABIs and
+# build variants (build outputs stay in each variant's own .cxx folder).
+# sfizz's own dependencies (abseil, simde, pugixml, ...) come in via CPM and
+# are cached in the same place.
+# ---------------------------------------------------------------------------
+get_filename_component(DEPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.deps" ABSOLUTE)
+set(CPM_SOURCE_CACHE "${DEPS_DIR}/cpm" CACHE PATH "" FORCE)
+
+set(SFIZZ_SHARED OFF CACHE BOOL "" FORCE)
+set(SFIZZ_STATIC ON CACHE BOOL "" FORCE)
+set(SFIZZ_RENDER OFF CACHE BOOL "" FORCE)
+set(SFIZZ_JACK OFF CACHE BOOL "" FORCE)
+set(SFIZZ_TESTS OFF CACHE BOOL "" FORCE)
+set(SFIZZ_BENCHMARKS OFF CACHE BOOL "" FORCE)
+set(SFIZZ_DEMOS OFF CACHE BOOL "" FORCE)
+set(SFIZZ_DEVTOOLS OFF CACHE BOOL "" FORCE)
+
+include(FetchContent)
+FetchContent_Declare(sfizz
+    GIT_REPOSITORY https://github.com/sfztools/sfizz.git
+    # develop, 2026-12-12. sfizz 1.2.3 (latest tag) predates its Android support.
+    GIT_TAG f9336e5570d0e7c090904ebcceea1add9a49126b
+    SOURCE_DIR "${DEPS_DIR}/sfizz-f9336e5"
+)
+FetchContent_MakeAvailable(sfizz)
+
+# Oboe comes from the com.google.oboe:oboe AAR via prefab.
+find_package(oboe REQUIRED CONFIG)
+
+add_library(drumengine SHARED
+    DrumEngine.cpp
+    MidiParser.cpp
+    jni_bridge.cpp
+    usb/UacDescriptors.cpp
+    usb/UsbAudioDriver.cpp
+    usb/UsbIo.cpp
+)
+
+target_compile_options(drumengine PRIVATE -Wall -Wextra -O2)
+
+target_link_libraries(drumengine
+    sfizz::static
+    oboe::oboe
+    amidi
+    android
+    log
+)
