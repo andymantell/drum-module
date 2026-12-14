@@ -1,0 +1,86 @@
+name: Hardware report
+description: Tell us how the app worked (or didn't) with your kit, module, interface and phone.
+title: "Hardware: <module> + <interface> + <phone>"
+labels: ["hardware report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying the app. Reports where something didn't work are just as useful.
+        Please only tick what you actually tried.
+  - type: input
+    id: kit
+    attributes:
+      label: Drum kit and module
+      placeholder: e.g. ATV EXS-5 with xD3 module, firmware 1.42
+    validations:
+      required: true
+  - type: input
+    id: midi
+    attributes:
+      label: MIDI connection
+      placeholder: e.g. module 5-pin MIDI OUT into the interface's MIDI IN / module USB into a hub
+    validations:
+      required: true
+  - type: input
+    id: interface
+    attributes:
+      label: Audio interface (and hub, if any)
+      placeholder: e.g. Behringer UMC1820, straight into the phone
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: e.g. Oppo Find X9 Pro, ColorOS 16 / Android 16
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: App build
+      description: Version shown in Android's app info, or the CI run / commit you built.
+      placeholder: e.g. 1.5.0
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked
+      options:
+        - label: Audio out through the interface (direct USB driver)
+        - label: Audio out through the phone (speaker, headphones, Bluetooth)
+        - label: MIDI from the module reached the app
+        - label: Pads played the right sounds (with a preset or after mapping)
+        - label: Hi-hat pedal open/closed
+        - label: Cymbal choke
+        - label: Kit store download and install
+        - label: Play-along from another app (e.g. YouTube)
+        - label: Play-along from a file
+        - label: Metronome
+        - label: Recording takes
+        - label: Separate outputs (mixer routing)
+  - type: textarea
+    id: problems
+    attributes:
+      label: What didn't work, or wasn't tried
+    validations:
+      required: true
+  - type: textarea
+    id: latency
+    attributes:
+      label: Latency and feel (optional)
+      description: The Latency setting you used, any underruns, the estimated MIDI-in to sound-out time from Setup > Advanced > Debug, or a measured figure.
+  - type: textarea
+    id: logs
+    attributes:
+      label: USB driver report and Debug lines (optional)
+      description: Paste the text from Setup > Advanced (Probe / Start report and the Debug section).
+      render: text
+  - type: checkboxes
+    id: table
+    attributes:
+      label: Hardware table
+      options:
+        - label: OK to add this setup to the README's hardware table
