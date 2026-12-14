@@ -1097,7 +1097,7 @@ public class MainActivity extends Activity {
         if (samples != null) {
             for (PadStageView.Pad p : PadStageView.PADS) {
                 int key = kitNote(PadStageView.playableNote(p, kitKeys, kitNoteMap));
-                String name = key >= 0 && key < samples.length ? kitSoundName(key, samples[key]) : "";
+                String name = key >= 0 && key < samples.length ? kitSoundLettering(key, samples[key]) : "";
                 if (!name.isEmpty()) sounds.put(p.id, name);
             }
         }
@@ -1849,6 +1849,11 @@ public class MainActivity extends Activity {
 
     /** A kit note's sound: the store kit's own name for it, else one made from its sample file. */
     private String kitSoundName(int key, String samplePath) {
+        return PadLettering.plainName(kitSoundLettering(key, samplePath));
+    }
+
+    /** As kitSoundName, keeping any {TOP/BOTTOM} lettering wording for the kit picture. */
+    private String kitSoundLettering(int key, String samplePath) {
         String n = kitSoundNames.get(key);
         return n != null ? n : KitSwaps.soundName(samplePath);
     }

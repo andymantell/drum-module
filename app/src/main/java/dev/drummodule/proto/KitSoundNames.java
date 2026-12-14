@@ -92,14 +92,14 @@ final class KitSoundNames {
                 "58=14\" Sabian HHX Evolution hi-hat shank (pedal sets openness)",
                 "51=22\" Sabian Big & Ugly King ride", "52=22\" Sabian Big & Ugly King ride, crashed",
                 "53=22\" Sabian Big & Ugly King ride bell", "55=22\" Sabian Big & Ugly King ride choke",
-                "49=17\" Sabian AAX V-Crash", "50=17\" Sabian AAX V-Crash choke",
+                "49=17\" Sabian AAX V-Crash {SABIAN AAX/V-CRASH}", "50=17\" Sabian AAX V-Crash choke {SABIAN AAX CHOKE/V-CRASH}",
                 "57=18\" Sabian HHX Evolution china", "59=18\" Sabian HHX Evolution china choke",
                 "60=19\" sizzle ride", "61=19\" sizzle ride, crashed", "62=19\" sizzle ride bell",
                 "63=19\" sizzle ride choke",
                 "64=17\" sizzle crash, ridden", "65=17\" sizzle crash", "67=17\" sizzle crash bell",
                 "69=17\" sizzle crash choke",
-                "71=Cymbal stack (Trowa 21\" ride, 16\" crash, Polmuz 14\" hat)",
-                "72=Cymbal stack edge (Trowa 21\" ride, 16\" crash, Polmuz 14\" hat)");
+                "71=Cymbal stack (Trowa 21\" ride, 16\" crash, Polmuz 14\" hat) {TROWA \u00b7 POLMUZ/STACK}",
+                "72=Cymbal stack edge (Trowa 21\" ride, 16\" crash, Polmuz 14\" hat) {TROWA \u00b7 POLMUZ/STACK EDGE}");
         kit("swirly",
                 "35=Cajon played as a kick", "36=20\" marching kick", "38=Snare", "40=Snare edge", "39=Snare brush dig",
                 "60=Snare brush stir, slow", "64=Snare brush stir, fast", "62=Snare brush stir, muted",
@@ -166,7 +166,12 @@ final class KitSoundNames {
                 "84=Bell tree");
     }
 
-    /** Kit note -> name for a store kit; empty for others. */
+    /**
+     * Kit note -> name for a store kit; empty for others. A name may end with
+     * "{TOP/BOTTOM}": hand-picked wording for the pad lettering where the
+     * automatic split reads badly (PadLettering). Use PadLettering.plainName
+     * to show it as text.
+     */
     static Map<Integer, String> forKit(String kitId) {
         String[] e = kitId == null ? null : BY_KIT.get(kitId);
         if (e == null) return Collections.emptyMap();

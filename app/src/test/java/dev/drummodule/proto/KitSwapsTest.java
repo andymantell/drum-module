@@ -112,39 +112,31 @@ public class KitSwapsTest {
         assertTrue(SwapSheet.looksLike("hh", KitSoundNames.forKit("virtuosity").get(42)));
     }
 
-    @Test
-    public void cymbalLetteringOnlyShowsWhatTheNameStates() {
-        assertEquals("17\u2033", PadStageView.cymbalSize("17\" Sabian AAX V-Crash"));
-        assertEquals("CRASH", PadStageView.cymbalType("crash1", "17\" Sabian AAX V-Crash"));
-        assertEquals("14\u2033", PadStageView.cymbalSize("14\" Sabian HHX Evolution hi-hat, closed"));
-        assertEquals("HI-HAT", PadStageView.cymbalType("hh", "14\" Sabian HHX Evolution hi-hat, closed"));
-        assertEquals("CHINA", PadStageView.cymbalType("crash2", "18\" Sabian HHX Evolution china"));
-        // No size stated: type only. A stack names several sizes, so it shows none.
-        assertNull(PadStageView.cymbalSize("Crash"));
-        assertEquals("CRASH", PadStageView.cymbalType("crash1", "Crash"));
-        assertNull(PadStageView.cymbalSize("Stack: 21\" Trowa ride, 16\" crash"));
-        assertEquals("STACK", PadStageView.cymbalType("crash2", "Stack: 21\" Trowa ride, 16\" crash"));
-        // Nothing stated: a blank cymbal.
-        assertNull(PadStageView.cymbalSize(null));
-        assertNull(PadStageView.cymbalType("crash1", "Cymbal 3"));
-        assertNull(PadStageView.cymbalType("crash1", null));
+    private static String letters(boolean cymbal, String name) {
+        return PadLettering.of(cymbal, name).toString();
     }
 
     @Test
-    public void drumHeadLetteringAndLabels() {
-        assertEquals("SNARE", PadStageView.drumType("14\" Ludwig snare"));
-        assertEquals("14\u2033", PadStageView.cymbalSize("14\" Ludwig snare"));
-        assertEquals("FLOOR TOM", PadStageView.drumType("16\" Pearl floor tom"));
-        assertEquals("TOM", PadStageView.drumType("Tom 1 (highest)"));
-        assertEquals("TOM", PadStageView.drumType("22\" snare played as a tom"));
-        assertEquals("KICK", PadStageView.drumType("22\" Yamaha Recording Custom kick"));
-        assertNull(PadStageView.drumType("Hand clap"));
-        // Labels stay only where the name says more than the lettering.
-        assertNull(PadStageView.labelBeyondLettering("16\" crash"));
-        assertNull(PadStageView.labelBeyondLettering("Kick"));
-        assertNull(PadStageView.labelBeyondLettering("Hi-hat"));
-        assertEquals("Hybrid snare 3", PadStageView.labelBeyondLettering("Hybrid snare 3"));
-        assertEquals("16\" Sabian AA crash", PadStageView.labelBeyondLettering("16\" Sabian AA crash"));
-        assertEquals("Hi-hat tight", PadStageView.labelBeyondLettering("Hi-hat tight"));
+    public void padLetteringSplitsTheName() {
+        // [size | round the top | round the bottom]; only words the name has.
+        assertEquals("[16\u2033 | SABIAN AA | CRASH]", letters(true, "16\" Sabian AA crash"));
+        assertEquals("[null | TIGHT | HI-HAT]", letters(true, "Hi-hat tight"));
+        assertEquals("[null | SPLASH | HI-HAT]", letters(true, "Hi-hat splash"));
+        assertEquals("[null | CRASH | RIDE 2]", letters(true, "Ride 2 crash"));
+        assertEquals("[null | null | CRASH]", letters(true, "Crash"));
+        assertEquals("[null | HYBRID | SNARE 3]", letters(false, "Hybrid snare 3"));
+        assertEquals("[null | HIGHEST | TOM 1]", letters(false, "Tom 1 (highest)"));
+        assertEquals("[22\u2033 | YAMAHA RECORDING CUSTOM | KICK]", letters(false, "22\" Yamaha Recording Custom kick"));
+        assertEquals("[22\u2033 | SNARE | TOM]", letters(false, "22\" snare played as a tom"));
+        assertEquals("[20\u2033 | MARCHING WITH SNARE WIRES | KICK]", letters(false, "20\" marching kick with snare wires"));
+        assertEquals("[14\u2033 | SABIAN HHX EVOLUTION | HI-HAT]",
+                letters(true, "14\" Sabian HHX Evolution hi-hat (pedal sets openness)"));
+        // Neither a drum nor a cymbal: the whole name round the bottom.
+        assertEquals("[null | null | HAND CLAP]", letters(false, "Hand clap"));
+        // Hand-picked wording, and a stack names several sizes so shows none.
+        assertEquals("[17\u2033 | SABIAN AAX | V-CRASH]", letters(true, "17\" Sabian AAX V-Crash {SABIAN AAX/V-CRASH}"));
+        assertEquals("17\" Sabian AAX V-Crash", PadLettering.plainName("17\" Sabian AAX V-Crash {SABIAN AAX/V-CRASH}"));
+        assertNull(PadLettering.of(true, KitSoundNames.forKit("big-rusty").get(71)).size);
+        assertTrue(PadLettering.of(true, null).isEmpty());
     }
 }
