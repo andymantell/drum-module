@@ -7,6 +7,7 @@ import android.graphics.BlendMode;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -39,6 +40,8 @@ final class PadStageView extends View {
         boolean available = true;
         /** What the pad plays in the loaded kit, from its sample names (null when unknown). */
         String soundName;
+        /** Cymbal lettering (option E): size numeral like 17″ and type like CRASH, or null. */
+        String letterSize, letterType;
 
         Pad(String id, String name, String shortName, float x, float y, float size, int image, boolean cymbal,
                 int... kitNotes) {
@@ -113,6 +116,8 @@ final class PadStageView extends View {
     private float pressX, pressY;
     private long pressAt;
     private final Paint holdPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint letterPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final Path arcPath = new Path();
     private final Runnable longPress = () -> {
         Pad p = pressPad;
         cancelHold();
@@ -218,8 +223,83 @@ final class PadStageView extends View {
 
     /** Names the sound each pad plays (pad id -> name), shown under the pad's name. */
     void setSoundNames(java.util.Map<String, String> names) {
-        for (Pad p : PADS) p.soundName = names.get(p.id);
+        for (Pad p : PADS) {
+            p.soundName = names.get(p.id);
+            p.letterSize = p.cymbal && !p.pedal ? cymbalSize(p.soundName) : null;
+            p.letterType = p.cymbal && !p.pedal ? cymbalType(p.id, p.soundName) : null;
+        }
         invalidate();
+    }
+
+    private static final java.util.regex.Pattern SIZE = java.util.regex.Pattern.compile("(\\d{1,2})(?:\"|\u2033|in\\b)");
+
+    /**
+     * The size a cymbal's sound name states ("17\" Sabian AAX crash" gives 17″),
+     * or null. Names only carry a size where the kit's source gives one.
+     */
+    static String cymbalSize(String name) {
+        if (name == null || name.toLowerCase(java.util.Locale.ROOT).contains("stack")) return null;
+        java.util.regex.Matcher m = SIZE.matcher(name);
+        return m.find() ? m.group(1) + "\u2033" : null;
+    }
+
+    /** The kind of cymbal a sound name says (CRASH, RIDE, CHINA, SPLASH, HI-HAT, STACK), or null. */
+    static String cymbalType(String padId, String name) {
+        if (name == null) return null;
+        String l = name.toLowerCase(java.util.Locale.ROOT);
+        if (l.contains("stack")) return "STACK";
+        if (l.contains("china")) return "CHINA";
+        if (l.contains("splash") && !l.contains("hat")) return "SPLASH";
+        if (l.contains("hat")) return "HI-HAT";
+        if (l.contains("ride")) return "RIDE";
+        if (l.contains("crash")) return "CRASH";
+        return null;
+    }
+
+    /**
+     * Option E lettering on a cymbal (spec: project files drum-module/cymbal-lettering/spec.md),
+     * in a 100 x 100 box over the pad image: the size round the top of a radius-22
+     * circle, the type round the bottom of a radius-34 circle, engraved (a faint
+     * light copy offset down-right, then a dark copy multiplied over the metal).
+     */
+    private void drawCymbalLettering(Canvas c, Pad p, float cx, float cy, float s) {
+        if (p.letterSize == null && p.letterType == null) return;
+        float u = s / 100f;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean light = pass == 0;
+            letterPaint.setColor(light ? 0xFFFFF3CF : 0xFF3A2606);
+            letterPaint.setAlpha(Math.round((light ? 0.41f : 0.46f) * 255));
+            letterPaint.setBlendMode(light ? null : BlendMode.MULTIPLY);
+            c.save();
+            if (light) c.translate(0.25f * u, 0.35f * u);
+            if (p.letterSize != null) {
+                letterPaint.setTypeface(Skin.condensedHeavy);
+                letterPaint.setTextSize(15 * u);
+                letterPaint.setLetterSpacing(0.2f / 15f);
+                drawOnArc(c, p.letterSize, cx, cy, 22 * u, Path.Direction.CW);
+            }
+            if (p.letterType != null) {
+                letterPaint.setTypeface(Skin.bold);
+                letterPaint.setTextSize(6.2f * u);
+                letterPaint.setLetterSpacing(3.2f / 6.2f);
+                drawOnArc(c, p.letterType, cx, cy, 34 * u, Path.Direction.CCW);
+            }
+            c.restore();
+        }
+        letterPaint.setBlendMode(null);
+    }
+
+    /**
+     * Text centred on a circle: clockwise puts it on top, glyphs outside, upright;
+     * anticlockwise puts it at the bottom, glyphs inside, upright. Both paths start
+     * at 3 o'clock, so the centre point is three quarters of the way round.
+     */
+    private void drawOnArc(Canvas c, String text, float cx, float cy, float r, Path.Direction dir) {
+        arcPath.reset();
+        arcPath.addCircle(cx, cy, r, dir);
+        float len = (float) (2 * Math.PI * r);
+        float w = letterPaint.measureText(text) - letterPaint.getLetterSpacing() * letterPaint.getTextSize();
+        c.drawTextOnPath(text, arcPath, len * 0.75f - w / 2f, 0, letterPaint);
     }
 
     /** Splits text into at most two lines that fit maxWidth (empty text gives no lines). */
@@ -340,9 +420,14 @@ final class PadStageView extends View {
                 dst.set(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f);
                 c.drawBitmap(p.bitmap, src, dst, p.available ? bmpPaint : greyPaint);
             }
+            // Engraved size and type on the cymbals; the hit flash stays on top.
+            if (p.available) drawCymbalLettering(c, p, cx, cy, s);
             if (glow > 0f) drawFlash(c, p, cx, cy, s, glow);
             float pb = s * (p.pedal ? 0.42f : 0.17f);
             float noteBase = cy + s / 2f - pb - notePaint.descent();
+            // Lettered cymbals: lift the labels clear of the type round the bottom edge.
+            boolean lettered = p.available && p.letterType != null;
+            if (lettered) noteBase = Math.min(noteBase, cy + s * 0.22f);
             int ink = p.available ? Skin.INK : Skin.MUTED;
             namePaint.setColor(ink);
             notePaint.setColor(ink);

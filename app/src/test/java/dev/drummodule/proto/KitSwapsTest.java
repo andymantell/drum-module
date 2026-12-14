@@ -111,4 +111,22 @@ public class KitSwapsTest {
         assertTrue(SwapSheet.looksLike("tom1", KitSoundNames.forKit("naked").get(48)));
         assertTrue(SwapSheet.looksLike("hh", KitSoundNames.forKit("virtuosity").get(42)));
     }
+
+    @Test
+    public void cymbalLetteringOnlyShowsWhatTheNameStates() {
+        assertEquals("17\u2033", PadStageView.cymbalSize("17\" Sabian AAX V-Crash"));
+        assertEquals("CRASH", PadStageView.cymbalType("crash1", "17\" Sabian AAX V-Crash"));
+        assertEquals("14\u2033", PadStageView.cymbalSize("14\" Sabian HHX Evolution hi-hat, closed"));
+        assertEquals("HI-HAT", PadStageView.cymbalType("hh", "14\" Sabian HHX Evolution hi-hat, closed"));
+        assertEquals("CHINA", PadStageView.cymbalType("crash2", "18\" Sabian HHX Evolution china"));
+        // No size stated: type only. A stack names several sizes, so it shows none.
+        assertNull(PadStageView.cymbalSize("Crash"));
+        assertEquals("CRASH", PadStageView.cymbalType("crash1", "Crash"));
+        assertNull(PadStageView.cymbalSize("Stack: 21\" Trowa ride, 16\" crash"));
+        assertEquals("STACK", PadStageView.cymbalType("crash2", "Stack: 21\" Trowa ride, 16\" crash"));
+        // Nothing stated: a blank cymbal.
+        assertNull(PadStageView.cymbalSize(null));
+        assertNull(PadStageView.cymbalType("crash1", "Cymbal 3"));
+        assertNull(PadStageView.cymbalType("crash1", null));
+    }
 }

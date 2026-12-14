@@ -52,6 +52,8 @@ final class Skin {
     private static final int[] CHROME_SWEEP = { 0xFFF6F7F8, 0xFF868B92, 0xFFF6F7F8, 0xFFA9ADB3,
             0xFFF6F7F8, 0xFF868B92, 0xFFF6F7F8 };
 
+    /** Cymbal lettering: a condensed heavy numeral and a bold type line (Archivo's wdth and wght axes). */
+    static Typeface condensedHeavy = Typeface.DEFAULT_BOLD, bold = Typeface.DEFAULT_BOLD;
     static Typeface heavy = Typeface.DEFAULT_BOLD, semi = Typeface.DEFAULT_BOLD, regular = Typeface.DEFAULT,
             mono = Typeface.MONOSPACE, monoMedium = Typeface.MONOSPACE;
     private static float density = 1f;
@@ -69,6 +71,8 @@ final class Skin {
             heavy = new Typeface.Builder(f).setFontVariationSettings("'wght' 800").build();
             semi = new Typeface.Builder(f).setFontVariationSettings("'wght' 600").build();
             regular = new Typeface.Builder(f).setFontVariationSettings("'wght' 400").build();
+            condensedHeavy = new Typeface.Builder(f).setFontVariationSettings("'wght' 800, 'wdth' 75").build();
+            bold = new Typeface.Builder(f).setFontVariationSettings("'wght' 700").build();
         } catch (Exception e) {
             android.util.Log.w("Skin", "Archivo not loaded: " + e);
         }
