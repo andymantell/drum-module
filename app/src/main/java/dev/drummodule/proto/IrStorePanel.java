@@ -23,8 +23,8 @@ import java.util.concurrent.Executors;
 
 /**
  * The "Spaces" store on the FX tab: download or remove the impulse-response
- * packs in IrCatalog. Works like the kit store (same installer), one pack at a
- * time.
+ * packs in IrCatalog. Works like the kit store (same installer and the same
+ * background downloads, KitDownloads), several packs at once.
  */
 final class IrStorePanel {
     interface Host {
@@ -38,13 +38,29 @@ final class IrStorePanel {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Map<String, Card> cards = new HashMap<>();
 
-    private KitCatalog.Kit busyPack;
-    private KitInstaller busyInstaller;
     private String error, errorPack;
+    private final Map<String, KitDownloads.State> reported = new HashMap<>();
+    private final KitDownloads.Listener listener = this::onDownload;
 
     IrStorePanel(Context ctx, Host host) {
         this.ctx = ctx;
         this.host = host;
+        KitDownloads.addListener(listener);
+    }
+
+    private void onDownload(KitDownloads.Task t) {
+        if (t.shelf != KitDownloads.Shelf.SPACES || IrCatalog.dir == null || !t.dir.equals(IrCatalog.dir)) return;
+        Card card = cards.get(t.kit.id);
+        if (card == null) return;
+        if (t.active()) {
+            if (reported.put(t.kit.id, t.state) == t.state && card.shownBusy) card.progress(t);
+            else card.render();
+            return;
+        }
+        if (reported.put(t.kit.id, t.state) == t.state) return;
+        if (t.state == KitDownloads.State.CANCELLED) toast("Stopped. Tap Download again to resume.");
+        refresh();
+        if (t.state == KitDownloads.State.DONE) host.spacesChanged(t.kit, true);
     }
 
     View view() {
@@ -62,56 +78,35 @@ final class IrStorePanel {
         for (Card c : cards.values()) c.render();
     }
 
+    /** The screen is going away. Downloads keep running (and finish in the background). */
     void shutdown() {
-        if (busyInstaller != null) busyInstaller.cancel();
+        KitDownloads.removeListener(listener);
         worker.shutdown();
     }
 
     private void startInstall(KitCatalog.Kit k) {
         File dir = IrCatalog.dir;
-        if (busyPack != null) return;
         if (dir == null) {
             toast("Storage isn't available.");
             return;
         }
-        if (KitInstaller.spareBytes(dir, k) < 0) {
+        if (KitDownloads.isActive(dir, k)) return;
+        if (KitInstaller.spareBytes(dir, k) - KitDownloads.reservedBytes(dir, k) < 0) {
             showError(k, "Not enough space: needs about "
                     + KitStorePanel.mb(k.downloadBytes + k.installBytes) + " to install.");
             return;
         }
-        busyPack = k;
         error = null;
         errorPack = null;
-        KitInstaller inst = new KitInstaller(dir);
-        busyInstaller = inst;
-        Card card = cards.get(k.id);
-        card.render();
-        card.progress(KitInstaller.Stage.DOWNLOADING, KitInstaller.partFile(dir, k).length(), k.downloadBytes);
-        worker.execute(() -> {
-            String err = null;
-            boolean cancelled = false;
-            try {
-                inst.install(k, (stage, done, total) -> ui.post(() -> card.progress(stage, done, total)));
-            } catch (KitInstaller.CancelledException e) {
-                cancelled = true;
-            } catch (Exception e) {
-                err = e.getMessage() != null ? e.getMessage() : e.toString();
-            }
-            final String fErr = err;
-            final boolean fCancelled = cancelled;
-            ui.post(() -> {
-                busyPack = null;
-                busyInstaller = null;
-                if (fErr != null) {
-                    error = fErr;
-                    errorPack = k.id;
-                } else if (fCancelled) {
-                    toast("Stopped. Tap Download again to resume.");
-                }
-                refresh();
-                if (fErr == null && !fCancelled) host.spacesChanged(k, true);
-            });
-        });
+        KitDownloads.clear(dir, k);
+        reported.remove(k.id);
+        KitDownloads.start(ctx, k, dir, KitDownloads.Shelf.SPACES);
+        cards.get(k.id).render();
+    }
+
+    private void cancel(KitCatalog.Kit k) {
+        KitDownloads.Task t = KitDownloads.get(IrCatalog.dir, k);
+        if (t != null && t.active()) KitDownloads.cancel(ctx, t);
     }
 
     private void remove(KitCatalog.Kit k) {
@@ -154,6 +149,7 @@ final class IrStorePanel {
         final LinearLayout view, progressRow, actions;
         final Skin.Meter meter;
         final TextView stage, errorText;
+        boolean shownBusy;
 
         Card(KitCatalog.Kit k) {
             pack = k;
@@ -186,29 +182,28 @@ final class IrStorePanel {
         void render() {
             File dir = IrCatalog.dir;
             boolean installed = dir != null && KitInstaller.isInstalled(dir, pack);
-            boolean busy = busyPack == pack;
-            boolean otherBusy = busyPack != null && !busy;
+            KitDownloads.Task task = KitDownloads.get(dir, pack);
+            boolean busy = task != null && task.active();
             long partial = dir == null ? 0 : KitInstaller.partFile(dir, pack).length();
+            shownBusy = busy;
             progressRow.setVisibility(busy ? View.VISIBLE : View.GONE);
-            boolean showErr = pack.id.equals(errorPack) && error != null;
-            errorText.setVisibility(showErr ? View.VISIBLE : View.GONE);
-            if (showErr) errorText.setText(error);
+            if (busy) progress(task);
+            String err = pack.id.equals(errorPack) ? error : null;
+            if (err == null && task != null && task.state == KitDownloads.State.FAILED && !installed) err = task.error;
+            errorText.setVisibility(err != null ? View.VISIBLE : View.GONE);
+            if (err != null) errorText.setText(err);
 
             actions.removeAllViews();
             if (busy) {
-                actions.addView(Skin.outline(button("Cancel", v -> busyInstaller.cancel())), wrap());
+                actions.addView(Skin.outline(button("Cancel", v -> cancel(pack))), wrap());
             } else if (installed) {
                 actions.addView(Skin.text(ctx, "Installed", 13, Skin.semi, Skin.INK), wrap());
-                Button rm = Skin.secondary(button("Remove", v -> remove(pack)));
-                rm.setEnabled(!otherBusy);
-                actions.addView(rm, wrap());
+                actions.addView(Skin.secondary(button("Remove", v -> remove(pack))), wrap());
             } else {
                 String label = partial > 0 && pack.downloadBytes > 0
                         ? "Resume · " + KitStorePanel.mb(partial) + " of " + KitStorePanel.mb(pack.downloadBytes)
                         : "Download";
-                Button dl = Skin.primary(button(label, v -> startInstall(pack)));
-                dl.setEnabled(!otherBusy);
-                actions.addView(dl, wrap());
+                actions.addView(Skin.primary(button(label, v -> startInstall(pack))), wrap());
             }
             TextView src = Skin.text(ctx, "Source ›", 13, Skin.semi, Skin.INK);
             src.setMinHeight(Skin.dp(40));
@@ -222,28 +217,9 @@ final class IrStorePanel {
             }
         }
 
-        void progress(KitInstaller.Stage s, long done, long total) {
-            if (busyPack != pack) return;
-            float f = total > 0 ? (float) done / total : 0f;
-            switch (s) {
-                case DOWNLOADING:
-                    stage.setText(total > 0 ? String.format(Locale.ROOT, "Downloading %d%%", Math.round(f * 100))
-                            : "Downloading " + KitStorePanel.mb(done));
-                    meter.set(total > 0 ? f : 0.05f);
-                    break;
-                case VERIFYING:
-                    stage.setText(String.format(Locale.ROOT, "Checking %d%%", Math.round(f * 100)));
-                    meter.set(f);
-                    break;
-                case UNPACKING:
-                    stage.setText(String.format(Locale.ROOT, "Installing %d%%", Math.round(f * 100)));
-                    meter.set(f);
-                    break;
-                case DONE:
-                    stage.setText("Done");
-                    meter.set(1f);
-                    break;
-            }
+        void progress(KitDownloads.Task t) {
+            stage.setText(t.stageText());
+            meter.set(t.fraction());
         }
     }
 

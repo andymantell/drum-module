@@ -2,14 +2,17 @@
 
 Kits > Store lists free SFZ drum kits the app can download and install by itself.
 The catalogue is `app/src/main/java/dev/drummodule/proto/KitCatalog.java`. The
-installer (download, resume, checksum, unpack, manifest) is `KitInstaller.java`, and the
-screen is `KitStorePanel.java`.
+installer (download, resume, checksum, unpack, manifest) is `KitInstaller.java`, the
+screen is `KitStorePanel.java`, and downloads in progress are tracked by
+`KitDownloads.java` (shared with the reverb spaces store).
 
 ## How an install works
 
-1. Download to `kits/.store/<id>.part`. If the download stops (network drop, Cancel),
-   tapping the button again resumes it with an HTTP Range request. GitHub snapshot zips
-   (below) are generated on the fly, so they can't be resumed and restart from zero.
+1. Download to `kits/.store/<id>.part`. A dropped or dead connection (no data for 30 s,
+   a network change, a server error) is retried on its own up to five times, resuming
+   with an HTTP Range request. After that, or after Cancel, tapping the button again
+   resumes it. GitHub snapshot zips (below) are generated on the fly, so they can't be
+   resumed: they aren't retried and restart from zero.
 2. If the catalogue has a SHA-256 for the file, check it. A mismatch deletes the file.
 3. Unpack into `kits/.store/<id>.unpack/`: zip with Android's built-in `ZipFile`,
    `.tar.bz2` with Apache Commons Compress. Optionally strip one top-level folder.
@@ -23,8 +26,26 @@ The Installed list shows only the `.sfz` files named in a store kit's manifest, 
 friendly names. Big kits ship hundreds of helper `.sfz` files (mappings, keymaps) that are
 not meant to be loaded on their own. Kits imported by hand are listed as before.
 
-Before starting, the app checks free space (download + unpacked size + 200 MB) and asks
-before downloading more than 50 MB on a metered connection.
+Before starting, the app checks free space (download + unpacked size + 200 MB, plus what
+downloads already running still need) and asks before downloading more than 50 MB on a
+metered connection.
+
+## Downloads in the background, several at once
+
+Any number of kits and reverb spaces can download at the same time. On Android 14 and
+later each one is a [user-initiated data transfer job](https://developer.android.com/develop/background-work/background-tasks/uidt)
+(`KitDownloadJob.java`): Android keeps it running with the app in the background or
+closed, lists it in the notification shade with its progress, and if it has to stop it
+(lost network, say) runs it again later, resuming from the `.part` file. The card then
+reads "Waiting for a network" or "Paused · resumes by itself". On Android 10 to 13 the
+download runs on a thread in the app, kept alive by the app's foreground service.
+
+The store cards read the download's state when they are shown and listen for changes,
+so coming back to the app shows where each download has got to. Before 1.8.3 the
+download ran on a thread tied to the store screen, one at a time, with a 60 s read
+timeout and no automatic retry: after backgrounding the app on the Oppo (Android 17),
+the progress bar stopped moving (reported 2026-12-14; whether the thread was frozen or
+the connection died was not confirmed on the phone).
 
 ## Catalogue (checked 2026-12-14)
 
@@ -124,8 +145,9 @@ Not verified:
 - Nothing has run on a phone yet: download speed, unpack time (the Salamander bzip2
   unpack took 53 s on the build machine; expect longer on a phone), and how much RAM the
   big kits need in sfizz on the Oppo.
-- Downloads run inside the app. If Android kills the app mid-download, resume picks up
-  where it stopped (except GitHub snapshots).
+- Background downloads (above) are checked by tests with Robolectric, not yet on a
+  phone. If Android kills the app mid-download, the job is run again and resumes where
+  it stopped (except GitHub snapshots).
 - Note maps were checked from sample names and sfizz output, not by ear on a phone
   with a module plugged in.
 

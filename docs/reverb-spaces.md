@@ -35,7 +35,8 @@ re-rendered takes use the same space.
 ## Packs (checked 2026-12-14)
 
 The catalogue is `IrCatalog.java`; the store UI is `IrStorePanel.java`. Same installer as
-the kit store (`KitInstaller`), installed under `files/irs/`. The app downloads from each
+the kit store (`KitInstaller`), and the same background downloads (`KitDownloads`, see
+[kit-store.md](kit-store.md#downloads-in-the-background-several-at-once)), installed under `files/irs/`. The app downloads from each
 author's own server, so it doesn't redistribute the files.
 
 | Pack | Licence | Download |

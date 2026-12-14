@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Store downloads run as user-initiated data transfer jobs (Android 14+),
+         so they keep going with the app in the background. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
     <application
         android:label="@string/app_name"
@@ -47,6 +50,10 @@
             android:name=".DrumService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback|mediaProjection|microphone" />
+        <service
+            android:name=".KitDownloadJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Hands exported takes (WAV / FLAC / MIDI) to the app picked in the share sheet. -->
         <provider
             android:name=".TakeShareProvider"

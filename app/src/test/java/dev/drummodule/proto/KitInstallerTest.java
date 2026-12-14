@@ -49,6 +49,7 @@ public class KitInstallerTest {
     /** A minimal HTTP/1.0 server (the JDK's HttpServer isn't on the Android test classpath). */
     @Before
     public void start() throws IOException {
+        KitInstaller.retryDelaysMs = new long[] { 10, 10 };
         socket = new java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"));
         serverThread = new Thread(() -> {
             while (!socket.isClosed()) {
@@ -158,16 +159,54 @@ public class KitInstallerTest {
                 new KitCatalog.Entry("a.sfz", "A"));
         File kits = tmp.newFolder("kits");
         truncateAt = zip.length / 2;
-        try {
-            new KitInstaller(kits).install(k, (s, d, t) -> {});
-            fail("expected the short download to fail");
-        } catch (IOException expected) {
-            assertTrue(expected.getMessage(), expected.getMessage().contains("resume"));
-        }
-        assertTrue(KitInstaller.partFile(kits, k).length() > 0);
+        // The dropped connection is retried on its own, resuming with a Range request.
         new KitInstaller(kits).install(k, (s, d, t) -> {});
         assertEquals(1, rangeRequests.get());
         assertTrue(KitInstaller.isInstalled(kits, k));
+    }
+
+    @Test
+    public void givesUpAfterRepeatedDropsAndKeepsThePartFile() throws Exception {
+        byte[] zip = zip("a.sfz", "x", "big.wav", new String(new byte[300_000], StandardCharsets.ISO_8859_1));
+        KitCatalog.Kit k = kit("t2b", url("/gone.zip"), KitCatalog.Format.ZIP, false, zip.length, sha(zip),
+                new KitCatalog.Entry("a.sfz", "A"));
+        File kits = tmp.newFolder("kits");
+        // Half the file is already here, but the server is down (nothing listens).
+        File part = KitInstaller.partFile(kits, k);
+        part.getParentFile().mkdirs();
+        java.nio.file.Files.write(part.toPath(), java.util.Arrays.copyOf(zip, zip.length / 2));
+        KitCatalog.Kit down = kit("t2b", "http://127.0.0.1:1/gone.zip", KitCatalog.Format.ZIP, false,
+                zip.length, sha(zip), new KitCatalog.Entry("a.sfz", "A"));
+        try {
+            new KitInstaller(kits).install(down, (s, d, t) -> {});
+            fail("expected the download to fail");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("resume"));
+        }
+        assertEquals(zip.length / 2, part.length());
+    }
+
+    @Test
+    public void cancelStopsARetryingDownload() throws Exception {
+        KitInstaller.retryDelaysMs = new long[] { 60_000 };
+        KitCatalog.Kit down = kit("t2c", "http://127.0.0.1:1/gone.zip", KitCatalog.Format.ZIP, false,
+                1000, null, new KitCatalog.Entry("a.sfz", "A"));
+        File kits = tmp.newFolder("kits");
+        KitInstaller inst = new KitInstaller(kits);
+        new Thread(() -> {
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException ignored) {
+            }
+            inst.cancel();
+        }).start();
+        long t0 = System.currentTimeMillis();
+        try {
+            inst.install(down, (s, d, t) -> {});
+            fail("expected cancel");
+        } catch (KitInstaller.CancelledException expected) {
+        }
+        assertTrue(System.currentTimeMillis() - t0 < 10_000);
     }
 
     @Test
