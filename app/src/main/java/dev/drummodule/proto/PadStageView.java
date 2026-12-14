@@ -222,6 +222,25 @@ final class PadStageView extends View {
         invalidate();
     }
 
+    /** Splits text into at most two lines that fit maxWidth (empty text gives no lines). */
+    static String[] wrap(String text, Paint paint, float maxWidth) {
+        if (text.isEmpty()) return new String[0];
+        if (paint.measureText(text) <= maxWidth) return new String[] { text };
+        String[] words = text.split(" ");
+        StringBuilder first = new StringBuilder();
+        int i = 0;
+        while (i < words.length) {
+            String next = first.length() == 0 ? words[i] : first + " " + words[i];
+            if (paint.measureText(next) > maxWidth && first.length() > 0) break;
+            first.setLength(0);
+            first.append(next);
+            i++;
+        }
+        if (i >= words.length) return new String[] { fit(first.toString(), paint, maxWidth) };
+        String rest = String.join(" ", java.util.Arrays.copyOfRange(words, i, words.length));
+        return new String[] { fit(first.toString(), paint, maxWidth), fit(rest, paint, maxWidth) };
+    }
+
     /** Cuts text to fit maxWidth, ending in an ellipsis. */
     private static String fit(String text, Paint paint, float maxWidth) {
         if (paint.measureText(text) <= maxWidth) return text;
@@ -324,14 +343,17 @@ final class PadStageView extends View {
             if (glow > 0f) drawFlash(c, p, cx, cy, s, glow);
             float pb = s * (p.pedal ? 0.42f : 0.17f);
             float noteBase = cy + s / 2f - pb - notePaint.descent();
-            float nameBase = noteBase - notePaint.getTextSize() * 1.05f;
             int ink = p.available ? Skin.INK : Skin.MUTED;
             namePaint.setColor(ink);
             notePaint.setColor(ink);
-            c.drawText(p.shortName, cx, nameBase, namePaint);
             String sub = !p.available ? "NO SAMPLE"
                     : p.soundName == null ? "" : p.soundName.toUpperCase(java.util.Locale.ROOT);
-            if (!sub.isEmpty()) c.drawText(fit(sub, notePaint, s * (p.pedal ? 1.3f : 0.95f)), cx, noteBase, notePaint);
+            // The sound's name under the pad's: up to two lines, the second cut with an ellipsis.
+            String[] lines = wrap(sub, notePaint, s * (p.pedal ? 1.3f : 0.95f));
+            float lh = notePaint.getTextSize() * 1.05f;
+            for (int i = 0; i < lines.length; i++)
+                c.drawText(lines[i], cx, noteBase - (lines.length - 1 - i) * lh, notePaint);
+            c.drawText(p.shortName, cx, noteBase - Math.max(1, lines.length) * lh, namePaint);
             c.restore();
         }
         if (pressPad != null) {

@@ -104,6 +104,9 @@ note map above, so it reaches everything the map does: MIDI pads, taps, loops, m
 channels and the hi-hat split. Saved in prefs as `swap:<kit .sfz path>` = `49=54,51=60`;
 removing a kit forgets them. The picker names sounds from each note's loudest
 sample file (`NativeEngine.kitKeySamples`), dropping velocity and round-robin numbers.
+Store kits have hand-written names per kit note in `KitSoundNames` (brand, model and
+size only where a source states them; the sources are listed in that file). Add names
+there when adding a store kit; notes without one fall back to the sample-file name.
 
 Snare cross-stick (internal note 37), checked 2026-12-14 by sample names in sfizz or the
 kit's keymap: AVL (all four) 37 side stick, Salamander 41 (mapped), Big Rusty 37

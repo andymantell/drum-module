@@ -575,6 +575,18 @@ final class KitInstaller {
         return id;
     }
 
+    /** Readable names of a store kit's sounds by kit note (KitSoundNames); empty for other kits. */
+    static java.util.Map<Integer, String> soundNamesFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                return KitSoundNames.forKit(m.getProperty("id", ""));
+            }
+        }
+        return java.util.Collections.emptyMap();
+    }
+
     /** Reads a manifest; null when the folder isn't a store kit. */
     static Properties readManifest(File dir) {
         File f = new File(dir, MANIFEST);

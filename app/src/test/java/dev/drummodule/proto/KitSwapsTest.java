@@ -87,4 +87,28 @@ public class KitSwapsTest {
         assertFalse(SwapSheet.looksLike("crash", "Ride Bell 17in"));
         assertFalse(SwapSheet.looksLike("kick", "Snare65 Reg"));
     }
+
+    @Test
+    public void everyStoreKitHasSoundNames() {
+        for (KitCatalog.Kit k : KitCatalog.KITS) {
+            assertTrue(k.id, KitSoundNames.has(k.id));
+            java.util.Map<Integer, String> m = KitSoundNames.forKit(k.id);
+            assertTrue(k.id, m.size() >= 10);
+            for (java.util.Map.Entry<Integer, String> e : m.entrySet()) {
+                assertTrue(k.id + " " + e.getKey(), e.getKey() >= 0 && e.getKey() < 128);
+                assertFalse(k.id + " " + e.getKey(), e.getValue().trim().isEmpty());
+            }
+        }
+        assertEquals("16\" Sabian AA crash", KitSoundNames.forKit("avl-black-pearl").get(49));
+        assertTrue(KitSoundNames.forKit("not-a-kit").isEmpty());
+    }
+
+    @Test
+    public void storeNamesStillLookLikeTheirPad() {
+        // The sound list puts a pad's likely sounds first by these words.
+        assertTrue(SwapSheet.looksLike("crash", KitSoundNames.forKit("sm-drums").get(54)));
+        assertTrue(SwapSheet.looksLike("ride", KitSoundNames.forKit("big-rusty").get(51)));
+        assertTrue(SwapSheet.looksLike("tom1", KitSoundNames.forKit("naked").get(48)));
+        assertTrue(SwapSheet.looksLike("hh", KitSoundNames.forKit("virtuosity").get(42)));
+    }
 }
