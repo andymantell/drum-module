@@ -2,7 +2,9 @@
 
 Mix > Effects > Reverb has two sources:
 
-- **Built-in**: the algorithmic reverb in `DrumFx.cpp` (Room, Studio, Hall, Plate, size, decay).
+- **Built-in**: Cloud Seed's reverb core (Ghost Note Audio, MIT, `cpp/cloudseed/`), driven
+  from `DrumFx.cpp` (Room, Studio, Hall, Plate, size, decay). Above 96 kHz it falls back
+  to the older 8-line FDN, because Cloud Seed's buffers are sized for 96 kHz.
 - **Real space**: convolution with an impulse response (IR), a recording of a real room.
   Size and decay don't apply; Mix, the per-group sends and on/off do. Mix 50% returns
   about as much energy as is sent in, the same as the built-in reverb.

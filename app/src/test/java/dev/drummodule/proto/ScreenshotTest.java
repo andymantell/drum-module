@@ -195,9 +195,23 @@ public class ScreenshotTest {
         Field mt = MainActivity.class.getDeclaredField("mixTab");
         mt.setAccessible(true);
         MixTab mix = (MixTab) mt.get(a);
+        Method ec = MixTab.class.getDeclaredMethod("editComp", int.class,
+                Class.forName("dev.drummodule.proto.MixTab$ChannelStrip"));
+        ec.setAccessible(true);
+        Field sf = MixTab.class.getDeclaredField("strips");
+        sf.setAccessible(true);
+        ec.invoke(mix, 2, ((Object[]) sf.get(mix))[2]);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        android.app.Dialog cd = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        shotView(cd.getWindow().getDecorView(), "18b-mix-pad-compressor");
+        cd.dismiss();
         mix.showPage(MixTab.PAGE_FX);
         ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
         shot(a, "20-mix-effects");
+        scroll.scrollTo(0, Skin.dp(420));
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "20b-mix-effects-compressor");
+        scroll.scrollTo(0, 0);
         mix.showPage(MixTab.PAGE_OUTPUTS);
         ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
         shot(a, "21-mix-outputs");

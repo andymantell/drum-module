@@ -51,7 +51,9 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | Velocity check | Setup > Velocity: hit soft to hard, see how your module's velocities fit the kit's layers, and scale them | Tests |
 | Hi-hat pedal | Setup > Hi-hat pedal: live pedal graphic, calibration, closed point, curve, optional app-made foot splash ([details](docs/hihat-pedal.md)) | Tests |
 | Cymbal choke | Grabbing a cymbal (poly aftertouch) stops it ringing ([details](docs/cymbal-choke.md)) | Tests |
-| Mix | Per-pad volume, pan, tuning, mute and solo; drum-bus compressor and reverb with per-group sends; master volume; send individual pads, the click or the play-along to separate interface outputs | Tests |
+| Mix | Per-pad volume, pan, tuning, mute and solo, and a compressor on each pad; master volume; send individual pads, the click or the play-along to separate interface outputs | Tests |
+| Compression | FX tab: drum-bus compressor with Mix (parallel compression) and a low-cut on its detector, an output limiter, and presets (Natural, Punchy rock, Tight studio, Parallel smash, Live room) that set the bus and per-pad compressors from your kit's measured level | Tests |
+| Reverb | FX tab: built-in reverb based on [Cloud Seed](https://github.com/GhostNoteAudio/CloudSeedCore) (Room, Studio, Hall, Plate) with per-group sends (kick, snare, toms, cymbals), or **Real space**: convolution with impulse responses of real rooms, downloaded from an in-app store ([details](docs/reverb-spaces.md)) | Tests (CPU measured on a PC only) |
 | Metronome | Click tab: tempo, time signatures, three synthesised click sounds, count-in | Tests |
 | Play-along: other apps | Captures audio from apps such as YouTube and mixes it into the output, so it reaches your headphones along with the drums | HW |
 | Play-along: files | Load a song or video file; slow down (0.5x to 1.25x), A-B loop, count-in | Tests |
@@ -72,7 +74,8 @@ Being exact matters here, because this is tested on one setup by one person.
 **Not yet on real hardware:** MIDI read by the direct USB driver, auto-start on
 plug-in, multi-channel outputs, the kit store downloads on a phone, velocity check,
 hi-hat pedal, cymbal choke, mixer, effects, metronome, file play-along, recording,
-any other interface, module or phone, and the real end-to-end latency.
+any other interface, module or phone, the reverb and compressor CPU cost on a phone,
+and the real end-to-end latency.
 
 **Automatically tested** (in CI on every pull request): the USB driver's descriptor
 parsing, sample formats, feedback handling and stream loop against a simulated
@@ -231,6 +234,11 @@ Third-party code:
 - [Oboe](https://github.com/google/oboe) (Apache 2.0).
 - [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/)
   (Apache 2.0), to unpack `.tar.bz2` kits.
+- [Cloud Seed](https://github.com/GhostNoteAudio/CloudSeedCore) by Ghost Note Audio
+  (MIT), the built-in reverb, vendored with small patches in
+  [app/src/main/cpp/cloudseed/](app/src/main/cpp/cloudseed/README.md).
+- [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) by HiFi-LoFi (MIT),
+  for the real-space reverb.
 - Fonts: Archivo and IBM Plex Mono (SIL Open Font License, copies in
   [docs/licenses/](docs/licenses/)).
 
@@ -250,6 +258,16 @@ author, licence and a link to the source. The kits and their licences:
 | SM Drums | Scott McLean, Tod Stillwell, Suleiman Ali; SFZ by D. Smolken; via sfzinstruments | Free; the authors name no licence, sfzinstruments lists it as public domain |
 
 Full details, download sizes and what was checked: [docs/kit-store.md](docs/kit-store.md).
+
+Reverb impulse responses are not part of the repository either. FX > Real space
+downloads them on request:
+
+| Pack | Author / source | Licence |
+|---|---|---|
+| Chatham Historic Dockyard (17 real spaces) | Sonic Palimpsest project, [University of Kent](https://research.kent.ac.uk/sonic-palimpsest/impulse-responses/) | CC BY 4.0 |
+| Voxengo (16 computer-modelled spaces, not recordings) | Aleksey Vaneev, [voxengo.com](https://www.voxengo.com/impulses/) | Free, distributed unaltered |
+
+Details and attribution: [docs/reverb-spaces.md](docs/reverb-spaces.md).
 Kits > Paid only links to the seller (Drumdrops); the app does not download or
 redistribute paid kits.
 
