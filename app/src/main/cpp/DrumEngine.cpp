@@ -248,6 +248,9 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
     //     Added after the drums on purpose: the drum FX above never touch the
     //     play-along audio, which has its own volume (CaptureMixer::setGain).
     capture_.mixInto(out, numFrames, channels, sampleRate);
+    // 2b'. A song file played by the app, same place in the chain. Starts on
+    //      the exact frame the metronome's count-in ends when armed.
+    filePlayer_.render(out, numFrames, channels, sampleRate, metronome_.countInEndOffset());
 
     // 2c. Master volume: the whole output (drums, click, play-along), ramped
     //     across the buffer so slider moves don't click.

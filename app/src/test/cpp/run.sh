@@ -23,3 +23,8 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -g -fsanitize=address,undefined -I"$SRC" \
 ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
     drum_fx_test.cpp "$SRC/DrumFx.cpp" -o "$OUT/drum_fx_test"
 "$OUT/drum_fx_test"
+
+# Song-file player (play-along from files).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    file_player_test.cpp "$SRC/FilePlayer.cpp" -o "$OUT/file_player_test" -lpthread
+"$OUT/file_player_test"

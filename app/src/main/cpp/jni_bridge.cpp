@@ -29,6 +29,9 @@ std::string toString(JNIEnv* env, jstring s)
 }
 } // namespace
 
+// For the other JNI files (jni_file_player.cpp).
+DrumEngine& jniEngine() { return engine(); }
+
 #define JNI_FN(name) Java_dev_drummodule_proto_NativeEngine_##name
 
 extern "C" {

@@ -7,6 +7,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 
 import dev.drummodule.testing.ShadowNativeEngine;
+import dev.drummodule.testing.ShadowSongNative;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -31,7 +32,7 @@ import static org.junit.Assert.assertTrue;
 /** Long-press to remove kits in Kits > Installed, for imported and store kits. */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = 35, qualifiers = "w400dp-h870dp-xxhdpi", shadows = ShadowNativeEngine.class,
+@Config(sdk = 35, qualifiers = "w400dp-h870dp-xxhdpi", shadows = {ShadowNativeEngine.class, ShadowSongNative.class},
         instrumentedPackages = "dev.drummodule.proto")
 public class KitRemoveTest {
 

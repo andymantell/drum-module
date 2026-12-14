@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private ClickTab clickTab;
     private FxTab fxTab;
     private PlayAlongTransport playAlongTransport;
+    private SongPlayer songPlayer;
 
     private Spinner audioSpinner, burstSpinner, midiSpinner;
     private EditText noteField;
@@ -225,6 +226,7 @@ public class MainActivity extends Activity {
         clickTab.shutdown();
         fxTab.shutdown();
         playAlongTransport.shutdown();
+        songPlayer.shutdown();
         if (kitStore != null) kitStore.shutdown();
         // Leaving the app (Back, or Quit in the notification) stops everything,
         // including play-along capture and the background service.
@@ -555,6 +557,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (playAlong.onActivityResult(requestCode, resultCode, data)) return;
+        if (songPlayer.onActivityResult(requestCode, resultCode, data)) return;
         if (requestCode != REQ_PICK_FOLDER || resultCode != RESULT_OK || data == null) return;
         Uri tree = data.getData();
         if (tree == null) return;
@@ -614,7 +617,8 @@ public class MainActivity extends Activity {
         ClickSettings clickSettings = new ClickSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         clickSettings.applyAll();
         clickTab = new ClickTab(this, clickSettings);
-        playAlongTransport = new PlayAlongTransport(this, clickTab);
+        songPlayer = new SongPlayer(this, clickTab);
+        playAlongTransport = new PlayAlongTransport(this, clickTab, songPlayer);
         // Drum FX + master volume: defaults pushed now, each kit's own settings on load.
         FxSettings fxSettings = new FxSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         fxSettings.apply();
@@ -1052,7 +1056,7 @@ public class MainActivity extends Activity {
 
         // Capture controls and sources live in the play-along sheet, opened
         // from the quick card's options button.
-        playAlong = new PlayAlongPanel(this);
+        playAlong = new PlayAlongPanel(this, songPlayer);
         return col;
     }
 

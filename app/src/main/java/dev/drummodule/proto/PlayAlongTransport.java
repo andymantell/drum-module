@@ -27,20 +27,26 @@ final class PlayAlongTransport {
     private final ClickTab click;
     private final AudioManager audio;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private TextView statusView;
+    private final SongPlayer song;
+    private TextView statusView, sourceView;
     private Button playButton;
     private long waitingFor = -1;
     private long waitStartedMs;
     private boolean clickWasRunning;
 
-    PlayAlongTransport(Context ctx, ClickTab click) {
+    PlayAlongTransport(Context ctx, ClickTab click, SongPlayer song) {
         this.ctx = ctx;
         this.click = click;
+        this.song = song;
         this.audio = ctx.getSystemService(AudioManager.class);
     }
 
     /** Pauses the player, plays the count-in bar, then sends Play on the next bar line. */
     void playWithCountIn() {
+        if (PlayAlongPanel.fileSource(ctx)) {
+            if (song.transport() == SongNative.STOPPED) song.play();
+            return;
+        }
         if (!click.settings().countIn) {
             mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY);
             return;
@@ -58,6 +64,10 @@ final class PlayAlongTransport {
     }
 
     void pause() {
+        if (PlayAlongPanel.fileSource(ctx)) {
+            song.pause();
+            return;
+        }
         cancel();
         mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE);
     }
@@ -105,7 +115,8 @@ final class PlayAlongTransport {
         card.setPadding(Skin.dp(12), Skin.dp(12), Skin.dp(12), Skin.dp(12));
         LinearLayout top = Skin.row(ctx, 0);
         top.addView(Skin.label(ctx, "Play along"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        top.addView(Skin.text(ctx, "YouTube", 11, Skin.regular, Skin.MUTED));
+        sourceView = Skin.text(ctx, "YouTube", 11, Skin.regular, Skin.MUTED);
+        top.addView(sourceView);
         card.addView(top);
         statusView = Skin.text(ctx, "", 13, Skin.semi, Skin.INK);
         Skin.ellipsize(statusView);
@@ -135,12 +146,19 @@ final class PlayAlongTransport {
         @Override
         public void run() {
             show();
-            ui.postDelayed(this, 500);
+            ui.postDelayed(this, PlayAlongPanel.fileSource(ctx) ? 250 : 500);
         }
     };
 
     private void show() {
         if (statusView == null) return;
+        if (PlayAlongPanel.fileSource(ctx)) {
+            sourceView.setText("File");
+            String n = song.songName();
+            statusView.setText(song.isLoaded() && n != null ? song.quickStatus() + " · " + n : song.quickStatus());
+            return;
+        }
+        sourceView.setText("YouTube");
         if (waitingFor >= 0) statusView.setText("Counting in…");
         else statusView.setText((DrumService.running ? "Capturing" : "Capture off")
                 + (click.settings().countIn ? " · count-in on" : ""));

@@ -32,7 +32,8 @@ import java.util.Locale;
  * with the direct USB driver (which takes the interface away from Android).
  *
  * UI: the play-along bottom sheet of the Daylight chrome mockup (sources,
- * capture start/stop, track level, buffer, stats). The Play tab's quick card
+ * capture start/stop, track level, buffer, stats; the song-file source's
+ * controls come from SongPlayer). The Play tab's quick card
  * (PlayAlongTransport) opens it; that card plays and pauses the track.
  */
 final class PlayAlongPanel {
@@ -44,7 +45,7 @@ final class PlayAlongPanel {
     private static final String PREF_TARGET = "playAlongBufferMs";
     private static final String PREF_MUTE = "playAlongMuteSpeaker";
     private static final String PREF_SOURCE = "playAlongSource";
-    private static final String SOURCE_APPS = "apps", SOURCE_LINE_IN = "linein";
+    private static final String SOURCE_APPS = "apps", SOURCE_LINE_IN = "linein", SOURCE_FILE = "file";
     private static final int[] TARGETS_MS = {20, 30, 40, 60, 80, 120};
     private static final int GOOD = 0xFF1E7A3C, BAD = 0xFFB3261E;
 
@@ -54,7 +55,9 @@ final class PlayAlongPanel {
 
     // Sheet (built on first open).
     private Dialog sheet;
-    private LinearLayout appsCard, lineInCard, captureControls;
+    private LinearLayout appsCard, lineInCard, fileCard, captureControls;
+    private View songControls;
+    private final SongPlayer song;
     private Button sheetToggle;
     private TextView sheetStatus, readout, gainValue;
     private Skin.Meter sheetMeter;
@@ -65,8 +68,9 @@ final class PlayAlongPanel {
     private int gainPercent, targetMs;
     private float meterHold; // decaying peak for the meters
 
-    PlayAlongPanel(Activity activity) {
+    PlayAlongPanel(Activity activity, SongPlayer song) {
         this.activity = activity;
+        this.song = song;
         prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         source = prefs.getString(PREF_SOURCE, SOURCE_APPS);
         gainPercent = prefs.getInt(PREF_GAIN, 100);
@@ -75,6 +79,12 @@ final class PlayAlongPanel {
         NativeEngine.setCaptureTargetMs(targetMs);
 
         ui.post(tick);
+        if (SOURCE_FILE.equals(source)) song.restore();
+    }
+
+    /** True when the chosen play-along source is a song file played by the app. */
+    static boolean fileSource(android.content.Context c) {
+        return SOURCE_FILE.equals(c.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getString(PREF_SOURCE, SOURCE_APPS));
     }
 
     // ------------------------------------------------------------------ live state
@@ -240,9 +250,14 @@ final class PlayAlongPanel {
         captureControls.addView(readout);
         col.addView(captureControls);
 
-        col.addView(sourceCard("Song or video file on the phone",
-                "Played by the app and mixed into the drum output, with slow-down and looping.",
-                "Not built yet", Skin.MUTED, false, null));
+        fileCard = sourceCard("Song or video file on the phone",
+                "Played by the app and mixed into the drum output at its own level, untouched by drum "
+                        + "effects. Slow down without changing pitch, loop a section, count in with the click. "
+                        + "No capture prompt.",
+                "Works with every output", GOOD, true, v -> pick(SOURCE_FILE));
+        col.addView(fileCard);
+        songControls = song.buildControls();
+        col.addView(songControls);
 
         lineInCard = sourceCard("Another device into the interface",
                 "Plug a tablet or laptop playing YouTube into a UMC1820 line input and turn on its direct "
@@ -318,16 +333,20 @@ final class PlayAlongPanel {
         source = s;
         prefs.edit().putString(PREF_SOURCE, s).apply();
         if (!SOURCE_APPS.equals(s) && DrumService.running) stop();
+        if (SOURCE_FILE.equals(s)) song.restore();
+        else song.stop();
         updateSheetSelection();
         refresh();
     }
 
     private void updateSheetSelection() {
         if (sheet == null) return;
-        boolean apps = SOURCE_APPS.equals(source);
+        boolean apps = SOURCE_APPS.equals(source), file = SOURCE_FILE.equals(source);
         setRadio(appsCard, apps);
-        setRadio(lineInCard, !apps);
+        setRadio(fileCard, file);
+        setRadio(lineInCard, !apps && !file);
         captureControls.setVisibility(apps ? View.VISIBLE : View.GONE);
+        songControls.setVisibility(file ? View.VISIBLE : View.GONE);
         for (int i = 0; i < TARGETS_MS.length; i++) {
             Button b = targetButtons[i];
             if (TARGETS_MS[i] == targetMs) Skin.primary(b);

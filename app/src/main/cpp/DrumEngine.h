@@ -16,6 +16,7 @@
 #include "DrumFx.h"
 #include "Metronome.h"
 #include "CaptureMixer.h"
+#include "FilePlayer.h"
 #include "MidiParser.h"
 #include "usb/UsbAudioDriver.h"
 
@@ -129,6 +130,9 @@ public:
     // Audio captured from other apps (playback capture), mixed into the output.
     CaptureMixer& capture() { return capture_; }
     std::string captureStatsText();
+    // A song file played by the app (play-along from files), mixed in like
+    // the capture. Setters are thread-safe; see FilePlayer.h.
+    FilePlayer& filePlayer() { return filePlayer_; }
 
     // Latency test: pads play a short click instead of the kit.
     void setClickMode(bool on) { clickMode_ = on; }
@@ -193,6 +197,7 @@ private:
     int directMidiCount_ = 0;
 
     CaptureMixer capture_;
+    FilePlayer filePlayer_;
 
     TestHitQueue testHits_;
     std::array<std::atomic<uint8_t>, 128> noteMap_ {};
