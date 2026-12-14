@@ -409,6 +409,34 @@ final class Skin {
         }
     }
 
+    /** Indeterminate progress: a signal-coloured segment sweeping along a track. */
+    static final class SweepBar extends View {
+        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private final long start = android.os.SystemClock.uptimeMillis();
+
+        SweepBar(Context c, int trackColor) {
+            super(c);
+            track.setColor(trackColor);
+            fill.setColor(SIGNAL);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), rad = h / 2f;
+            r.set(0, 0, w, h);
+            c.drawRoundRect(r, rad, rad, track);
+            // A 35%-wide segment crossing the track every 1.1 s, eased.
+            float t = ((android.os.SystemClock.uptimeMillis() - start) % 1100) / 1100f;
+            float e = t * t * (3 - 2 * t);
+            float seg = w * 0.35f;
+            float x = -seg + e * (w + seg);
+            r.set(Math.max(0, x), 0, Math.min(w, x + seg), h);
+            if (r.width() > 0) c.drawRoundRect(r, rad, rad, fill);
+            if (isShown()) postInvalidateOnAnimation();
+        }
+    }
+
     static void ellipsize(TextView t) {
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);

@@ -83,6 +83,8 @@ public:
     // Loads an .sfz file. Blocks until sfizz has parsed it and preloaded the
     // sample heads; audio outputs silence meanwhile. Returns "" on success.
     std::string loadSfz(const std::string& path);
+    // Which MIDI notes the loaded kit has note-on regions for (all false if no kit).
+    void kitKeys(bool out[128]);
 
     // MIDI. The AMidiDevice is created by the JNI layer from a Java MidiDevice.
     bool openMidi(AMidiDevice* device, int portNumber);
@@ -152,6 +154,8 @@ private:
     sfz::Sfizz synth_;
     std::mutex synthMutex_;
     std::string kitPath_;
+    std::mutex kitKeysMutex_;
+    std::array<bool, 128> kitKeys_ {};
     std::string kitInfo_;
 
     // Audio stream. streamMutex_ guards open/close and stats reads.

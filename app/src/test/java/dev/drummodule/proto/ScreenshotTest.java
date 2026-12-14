@@ -81,6 +81,58 @@ public class ScreenshotTest {
         c.pause().stop().destroy();
     }
 
+    /** Kit loading display and greyed-out pads (a kit with no tom 1, like Big Rusty). */
+    @Test
+    public void renderKitLoading() throws Exception {
+        outDir.mkdirs();
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = c.get();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        File dir = new File(a.getExternalFilesDir("kits"), "Big Rusty Drums/Programs");
+        dir.mkdirs();
+        File kit = new File(dir, "big_rusty.sfz");
+        try (FileOutputStream o = new FileOutputStream(kit)) {
+            o.write("<region> key=36 sample=k.wav\n".getBytes());
+        }
+        invoke(a, "refreshKits");
+        invoke(a, "showKitLoading", kit);
+        ShadowLooper.idleMainLooper(1300, TimeUnit.MILLISECONDS);
+        shot(a, "10-play-loading");
+        call(a, "showTab", 1);
+        shot(a, "11-kits-loading");
+        call(a, "showTab", 0);
+
+        // Loaded: every drum but tom 1 (48/50) and crash 2 (57/52).
+        boolean[] keys = new boolean[128];
+        for (int n : new int[] { 36, 38, 40, 37, 45, 43, 41, 42, 46, 44, 49, 51, 53, 59 }) keys[n] = true;
+        ShadowNativeEngine.keys = keys;
+        Field f = MainActivity.class.getDeclaredField("loadedKitPath");
+        f.setAccessible(true);
+        f.set(a, kit.getAbsolutePath());
+        invoke(a, "showKitLoaded", kit, null);
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "12-play-loaded-greyed");
+        // A failed load leaves the engine with no kit: nothing can play.
+        ShadowNativeEngine.keys = new boolean[128];
+        f.set(a, null);
+        invoke(a, "showKitLoaded", kit, "sfizz could not load the file");
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+        shot(a, "13-play-load-failed");
+        ShadowNativeEngine.keys = new boolean[128];
+        c.pause().stop().destroy();
+    }
+
+    private static void invoke(MainActivity a, String name, Object... args) throws Exception {
+        for (Method m : MainActivity.class.getDeclaredMethods()) {
+            if (m.getName().equals(name) && m.getParameterCount() == args.length) {
+                m.setAccessible(true);
+                m.invoke(a, args);
+                return;
+            }
+        }
+        throw new NoSuchMethodException(name);
+    }
+
     private static void call(MainActivity a, String name, int arg) throws Exception {
         Method m = MainActivity.class.getDeclaredMethod(name, int.class);
         m.setAccessible(true);

@@ -482,9 +482,20 @@ std::string DrumEngine::loadSfz(const std::string& path)
     if (!ok || regions <= 0) {
         kitPath_.clear();
         kitInfo_.clear();
+        {
+            std::lock_guard<std::mutex> kl(kitKeysMutex_);
+            kitKeys_.fill(false);
+        }
         return ok ? "File parsed but contains no regions (check sample paths)" : "sfizz could not load the file";
     }
     kitPath_ = path;
+    {
+        bool keys[128];
+        playableKeys(synth_, keys);
+        std::lock_guard<std::mutex> kl(kitKeysMutex_);
+        for (int k = 0; k < 128; ++k)
+            kitKeys_[k] = keys[k];
+    }
     fx_.reset();
     char info[320];
     snprintf(info, sizeof(info), "%d regions, %d groups, %zu samples preloaded, loaded in %lld ms; %s",
@@ -717,4 +728,11 @@ std::string DrumEngine::captureStatsText()
              st.inPeak, st.outPeak, static_cast<long long>(st.underruns),
              static_cast<long long>(st.skips), static_cast<long long>(st.overflowFrames));
     return line;
+}
+
+void DrumEngine::kitKeys(bool out[128])
+{
+    std::lock_guard<std::mutex> kl(kitKeysMutex_);
+    for (int k = 0; k < 128; ++k)
+        out[k] = kitKeys_[k];
 }

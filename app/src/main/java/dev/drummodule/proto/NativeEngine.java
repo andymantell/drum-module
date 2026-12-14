@@ -43,6 +43,9 @@ final class NativeEngine {
     /** Blocking. Returns null on success, otherwise an error message. */
     static native String loadSfz(String path);
 
+    /** boolean[128]: true where the loaded kit has a note-on region for that MIDI note. */
+    static native boolean[] kitKeys();
+
     /** Opens the given output port of the device (data flowing from the device to us). */
     static native boolean openMidi(MidiDevice device, int portNumber);
 

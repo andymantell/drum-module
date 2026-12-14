@@ -170,6 +170,7 @@ public class MainActivity extends Activity {
         startAudio();
         if (!midiChoices.isEmpty()) connectMidi();
 
+        refreshPadAvailability();
         String lastKit = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_KIT, null);
         if (lastKit != null && new File(lastKit).isFile()) loadKit(new File(lastKit));
 
@@ -235,6 +236,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             updateLastHit();
+            updateLoadElapsed();
             boolean lit = android.os.SystemClock.uptimeMillis() < midiDotUntil;
             if (lit != chipDotLit) {
                 chipDotLit = lit;
@@ -483,20 +485,24 @@ public class MainActivity extends Activity {
 
     private void loadKit(File sfz) {
         status("Loading " + sfz.getName() + "... (audio is muted while loading)");
-        loadingKitPath = sfz.getAbsolutePath();
-        refreshKits();
+        final int seq = ++loadSeq;
+        showKitLoading(sfz);
         worker.execute(() -> {
             String err = NativeEngine.loadSfz(sfz.getAbsolutePath());
             ui.post(() -> {
-                loadingKitPath = null;
+                // A newer load queued behind this one keeps the loading display up.
                 if (err == null) {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_KIT, sfz.getAbsolutePath()).apply();
                     loadedKitPath = sfz.getAbsolutePath();
                     fxTab.onKitLoaded(loadedKitPath);
                     status("Loaded " + sfz.getName());
                 } else {
+                    // The engine has no kit after a failed load.
+                    loadedKitPath = null;
                     status("Load failed: " + err);
                 }
+                // A newer load queued behind this one keeps the loading display up.
+                if (seq == loadSeq) showKitLoaded(sfz, err);
                 refreshKits();
                 updateTopBar();
             });
@@ -551,6 +557,7 @@ public class MainActivity extends Activity {
 
         root.addView(buildTopBar());
         root.addView(Skin.rule(this, 1.5f, Skin.INK));
+        root.addView(buildLoadBanner());
 
         FrameLayout content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -711,11 +718,13 @@ public class MainActivity extends Activity {
 
     private void updateTopBar() {
         String title;
-        if (currentTab == TAB_PLAY) title = loadedKitName();
+        if (currentTab == TAB_PLAY) title = loadingKitPath != null ? KitImporter.displayName(new File(loadingKitPath)) : loadedKitName();
         else if (currentTab == TAB_SETUP) title = SETUP_TITLES[setupPage];
         else title = TAB_TITLES[currentTab];
         titleView.setText(title);
-        if (currentTab == TAB_PLAY) {
+        if (currentTab == TAB_PLAY && loadingKitPath != null) {
+            subtitleView.setText("LOADING KIT\u2026 AUDIO MUTED");
+        } else if (currentTab == TAB_PLAY) {
             subtitleView.setText(("MIDI in · " + midiInName()).toUpperCase(java.util.Locale.ROOT));
         } else {
             subtitleView.setText(actualOutputLabel().toUpperCase(java.util.Locale.ROOT));
@@ -818,14 +827,140 @@ public class MainActivity extends Activity {
     private TextView lastHitText;
     private Skin.Meter velMeter;
 
+    // ------------------------------------------------------------------ kit loading display
+
+    private int loadSeq;
+    private long loadStartMs;
+    private int lastElapsedTenths = -1;
+    private boolean[] kitKeys;
+    private LinearLayout loadBanner, stageOverlay;
+    private TextView bannerLabel, bannerName, bannerTime, overlayName;
+    private Skin.SweepBar bannerBar;
+    private final Runnable hideBanner = () -> loadBanner.setVisibility(View.GONE);
+
+    /** Band under the top bar, on every tab, while a kit loads (and briefly after). */
+    private View buildLoadBanner() {
+        loadBanner = Skin.column(this, 0);
+        loadBanner.setBackgroundColor(Skin.INK);
+        LinearLayout row = Skin.row(this, 10);
+        row.setPadding(Skin.dp(16), Skin.dp(10), Skin.dp(16), Skin.dp(9));
+        bannerLabel = Skin.label(this, "Loading kit");
+        bannerLabel.setTextColor(0xFFB9B8B2);
+        bannerName = Skin.text(this, "", 14, Skin.semi, Skin.PAPER);
+        Skin.ellipsize(bannerName);
+        bannerTime = Skin.text(this, "", 11, Skin.mono, Skin.PAPER);
+        row.addView(bannerLabel);
+        row.addView(bannerName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(bannerTime);
+        loadBanner.addView(row);
+        bannerBar = new Skin.SweepBar(this, 0xFF3A3A36);
+        loadBanner.addView(bannerBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Skin.dp(4)));
+        loadBanner.setVisibility(View.GONE);
+        loadBanner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        loadBanner.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        return loadBanner;
+    }
+
+    /** Card over the dimmed pad stage while a kit loads. */
+    private LinearLayout buildStageOverlay() {
+        LinearLayout card = Skin.column(this, 8);
+        card.setBackground(Skin.rounded(Skin.CARD, Skin.INK, 1.5f, 8));
+        card.setPadding(Skin.dp(18), Skin.dp(14), Skin.dp(18), Skin.dp(16));
+        card.setElevation(Skin.dpf(4));
+        card.addView(Skin.label(this, "Loading kit"));
+        overlayName = Skin.heading(this, "", 20);
+        overlayName.setMaxWidth(Skin.dp(260));
+        Skin.ellipsize(overlayName);
+        card.addView(overlayName);
+        card.addView(new Skin.SweepBar(this, Skin.TRACK),
+                new LinearLayout.LayoutParams(Skin.dp(220), Skin.dp(6)));
+        card.addView(Skin.hint(this, "Pads are silent until it's ready."));
+        card.setVisibility(View.GONE);
+        return card;
+    }
+
+    private void showKitLoading(File sfz) {
+        loadingKitPath = sfz.getAbsolutePath();
+        loadStartMs = android.os.SystemClock.uptimeMillis();
+        lastElapsedTenths = -1;
+        String name = KitImporter.displayName(sfz);
+        ui.removeCallbacks(hideBanner);
+        loadBanner.setBackgroundColor(Skin.INK);
+        bannerLabel.setText("LOADING KIT");
+        bannerLabel.setTextColor(0xFFB9B8B2);
+        bannerName.setText(name);
+        bannerTime.setText("0.0 s");
+        bannerBar.setVisibility(View.VISIBLE);
+        loadBanner.setVisibility(View.VISIBLE);
+        loadBanner.setContentDescription("Loading kit " + name);
+        overlayName.setText(name);
+        stageOverlay.setVisibility(View.VISIBLE);
+        stage.setDimmed(true);
+        refreshKits();
+        updateTopBar();
+    }
+
+    private void showKitLoaded(File sfz, String err) {
+        loadingKitPath = null;
+        float secs = (android.os.SystemClock.uptimeMillis() - loadStartMs) / 1000f;
+        stageOverlay.setVisibility(View.GONE);
+        stage.setDimmed(false);
+        refreshPadAvailability();
+        updateTopBar();
+        bannerBar.setVisibility(View.GONE);
+        bannerTime.setText(String.format(java.util.Locale.ROOT, "%.1f s", secs));
+        if (err == null) {
+            bannerLabel.setText("KIT LOADED");
+            bannerName.setText(KitImporter.displayName(sfz));
+            loadBanner.setContentDescription("Kit loaded: " + KitImporter.displayName(sfz));
+            ui.postDelayed(hideBanner, 2500);
+        } else {
+            loadBanner.setBackgroundColor(Skin.SIGNAL);
+            bannerLabel.setText("LOAD FAILED");
+            bannerLabel.setTextColor(Skin.PAPER);
+            bannerName.setText(err);
+            loadBanner.setContentDescription("Kit failed to load: " + err);
+            ui.postDelayed(hideBanner, 8000);
+        }
+    }
+
+    private void updateLoadElapsed() {
+        if (loadingKitPath == null) return;
+        int tenths = (int) ((android.os.SystemClock.uptimeMillis() - loadStartMs) / 100);
+        if (tenths == lastElapsedTenths) return;
+        lastElapsedTenths = tenths;
+        bannerTime.setText(String.format(java.util.Locale.ROOT, "%.1f s", tenths / 10f));
+    }
+
+    /** Greys out the drums the loaded kit has no samples for. */
+    private void refreshPadAvailability() {
+        boolean[] keys = NativeEngine.kitKeys();
+        boolean any = false;
+        for (boolean k : keys) any |= k;
+        // A loaded kit whose regions all span every key tells us nothing: show all pads.
+        kitKeys = any || loadedKitPath == null ? keys : null;
+        stage.setKitKeys(kitKeys);
+    }
+
     private View buildPlayTab() {
         LinearLayout col = pageColumn();
         stage = new PadStageView(this);
         stage.setListener(p -> {
-            NativeEngine.testHit(p.kitNotes[0], 100);
-            showLastHit(p.name + " · tapped · kit note " + p.kitNotes[0], 100);
+            if (!p.available) {
+                showLastHit(p.name + " \u00B7 no sample in this kit", 0);
+                return;
+            }
+            int note = PadStageView.playableNote(p, kitKeys);
+            NativeEngine.testHit(note, 100);
+            showLastHit(p.name + " \u00B7 tapped \u00B7 kit note " + note, 100);
         });
-        col.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        FrameLayout stageFrame = new FrameLayout(this);
+        stageFrame.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        stageOverlay = buildStageOverlay();
+        stageFrame.addView(stageOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        col.addView(stageFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout strip = Skin.row(this, 12);
@@ -1037,6 +1172,7 @@ public class MainActivity extends Activity {
             delete.run();
             ui.post(() -> {
                 status("Removed " + what);
+                if (unloads) refreshPadAvailability();
                 refreshKits();
                 updateTopBar();
             });
@@ -1063,7 +1199,8 @@ public class MainActivity extends Activity {
         r.setMinimumHeight(Skin.dp(64));
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
         bg.addState(new int[] { android.R.attr.state_pressed }, Skin.rounded(Skin.WELL, Skin.RULE, 1.5f, 8));
-        bg.addState(new int[] {}, Skin.rounded(Skin.CARD, loaded ? Skin.INK : Skin.RULE, 1.5f, 8));
+        bg.addState(new int[] {}, Skin.rounded(Skin.CARD, loading ? Skin.SIGNAL : loaded ? Skin.INK : Skin.RULE,
+                loading ? 2.5f : 1.5f, 8));
         r.setBackground(bg);
         r.setClickable(true);
         r.setOnClickListener(v -> loadKit(sfz));
@@ -1079,6 +1216,10 @@ public class MainActivity extends Activity {
         Skin.ellipsize(m);
         texts.addView(n);
         texts.addView(m);
+        if (loading) {
+            Skin.SweepBar bar = new Skin.SweepBar(this, Skin.TRACK);
+            texts.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Skin.dp(4)));
+        }
         r.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         r.addView(Skin.text(this, loading ? "Loading…" : loaded ? "Loaded" : "Load", 12, Skin.semi,
                 loaded || loading ? Skin.SIGNAL : Skin.MUTED));

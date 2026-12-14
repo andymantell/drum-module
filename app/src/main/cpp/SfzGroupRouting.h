@@ -21,3 +21,10 @@ std::string groupRoutingWrapper(const std::string& sfzPath);
 // Returns the number of regions moved off output 0, or -1 (with the reason in
 // `why`) if the kit was left as it is.
 int routeRegionsByGroup(sfz::Sfizz& synth, std::string& why);
+
+// Marks keys[n] for every MIDI note that triggers at least one note-on region
+// of the loaded kit (the routing placeholder and CC-triggered regions don't
+// count). Regions that span all 128 keys say nothing about which drums exist,
+// so they are skipped too. Returns the number of keys marked. Call with the
+// synth locked.
+int playableKeys(sfz::Sfizz& synth, bool keys[128]);

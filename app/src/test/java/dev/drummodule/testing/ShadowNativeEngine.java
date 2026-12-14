@@ -23,6 +23,8 @@ public class ShadowNativeEngine {
     @Implementation protected static int currentDeviceId() { return -1; }
     @Implementation protected static void setBufferBursts(int bursts) {}
     @Implementation protected static String loadSfz(String path) { return null; }
+    public static boolean[] keys = new boolean[128];
+    @Implementation protected static boolean[] kitKeys() { return keys.clone(); }
     @Implementation protected static boolean openMidi(MidiDevice device, int port) { return true; }
     @Implementation protected static void closeMidi() {}
     @Implementation protected static void testHit(int n, int v) {}

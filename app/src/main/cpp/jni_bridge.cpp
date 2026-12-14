@@ -107,6 +107,19 @@ JNIEXPORT jstring JNICALL JNI_FN(loadSfz)(JNIEnv* env, jclass, jstring path)
     return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
 }
 
+// Returns boolean[128]: true where the loaded kit has a note-on region for that note.
+JNIEXPORT jbooleanArray JNICALL JNI_FN(kitKeys)(JNIEnv* env, jclass)
+{
+    bool keys[128];
+    engine().kitKeys(keys);
+    jboolean vals[128];
+    for (int k = 0; k < 128; ++k)
+        vals[k] = keys[k] ? JNI_TRUE : JNI_FALSE;
+    jbooleanArray arr = env->NewBooleanArray(128);
+    env->SetBooleanArrayRegion(arr, 0, 128, vals);
+    return arr;
+}
+
 JNIEXPORT jboolean JNICALL JNI_FN(openMidi)(JNIEnv* env, jclass, jobject midiDevice, jint port)
 {
     AMidiDevice* device = nullptr;
