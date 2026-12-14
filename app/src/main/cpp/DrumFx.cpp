@@ -135,12 +135,17 @@ void DrumFx::setSend(int group, float level)
     send_[Other].store(sum / float(kNumGroups - 1), std::memory_order_relaxed);
 }
 
+void DrumFx::setReverbImpulse(bool useImpulse)
+{
+    irOn_.store(useImpulse, std::memory_order_relaxed);
+}
+
 float DrumFx::takeGainReductionDb()
 {
     return grMaxDb_.exchange(0.0f, std::memory_order_relaxed);
 }
 
-void DrumFx::clearState()
+void DrumFx::clearFdn()
 {
     for (auto& l : lines_)
         l.clear();
@@ -148,9 +153,14 @@ void DrumFx::clearState()
         diffL_[size_t(i)].d.clear();
         diffR_[size_t(i)].d.clear();
     }
+    damp_.fill(0.0f);
+}
+
+void DrumFx::clearState()
+{
+    clearFdn();
     preL_.clear();
     preR_.clear();
-    damp_.fill(0.0f);
     hpL_ = hpR_ = 0.0f;
     envDb_ = 0.0f;
 }
@@ -232,9 +242,14 @@ void DrumFx::process(const float* const* groupL, const float* const* groupR,
 
     // ---- Reverb send bus (pre-compressor), with per-block gain ramps. ----
     const bool revOn = revOn_.load(std::memory_order_relaxed);
+    const bool irOn = irOn_.load(std::memory_order_relaxed);
     const float revInTarget = revOn ? 1.0f : 0.0f;
-    if (revOn)
-        tailLeft_ = int(std::min(revDecay_.load(std::memory_order_relaxed) * 1.5f, 15.0f) * fs);
+    if (revOn) {
+        float tail = std::min(revDecay_.load(std::memory_order_relaxed) * 1.5f, 15.0f) * fs;
+        if (irOn || irMode_ > 0.0f)
+            tail = std::max(tail, float(conv_.tailFrames()) + 0.05f * fs);
+        tailLeft_ = int(tail);
+    }
     const bool runReverb = revOn || revIn_ > 0.0f || tailLeft_ > 0;
 
     if (runReverb) {
@@ -269,8 +284,17 @@ void DrumFx::process(const float* const* groupL, const float* const* groupR,
         const float dc = dampCoef_;
         const float norm = outNorm_;
 
+        // Source crossfade (algorithmic <-> impulse response) over 30 ms.
+        const float modeStart = irMode_;
+        const float modeTarget = irOn ? 1.0f : 0.0f;
+        const float maxModeStep = float(n) / (0.03f * fs);
+        const float modeEnd = modeStart + std::clamp(modeTarget - modeStart, -maxModeStep, maxModeStep);
+        const float modeStep = (modeEnd - modeStart) * invN;
+        const bool runFdn = modeStart < 1.0f || modeEnd < 1.0f;
+        const bool runConv = modeStart > 0.0f || modeEnd > 0.0f;
+
+        // Input: high-pass and pre-delay (shared by both sources).
         for (int i = 0; i < n; ++i) {
-            // Input: high-pass, pre-delay, diffusion.
             float xl = revBufL_[size_t(i)], xr = revBufR_[size_t(i)];
             hpL_ += hpCoef_ * (xl - hpL_);
             hpR_ += hpCoef_ * (xr - hpR_);
@@ -279,37 +303,64 @@ void DrumFx::process(const float* const* groupL, const float* const* groupR,
             preLen_ += std::clamp(preTarget_ - preLen_, -slew, slew);
             preL_.push(xl);
             preR_.push(xr);
-            xl = preL_.read(preLen_);
-            xr = preR_.read(preLen_);
-            for (int d = 0; d < kDiffusers; ++d) {
-                xl = diffL_[size_t(d)].process(xl, diff);
-                xr = diffR_[size_t(d)].process(xr, diff);
-            }
+            revBufL_[size_t(i)] = preL_.read(preLen_);
+            revBufR_[size_t(i)] = preR_.read(preLen_);
+        }
 
-            // Feedback delay network.
-            float v[kLines], fb[kLines];
-            for (int k = 0; k < kLines; ++k) {
-                float& len = lineLen_[size_t(k)];
-                len += std::clamp(lineTarget_[size_t(k)] - len, -slew, slew);
-                // Rotate the LFO phasor.
-                const float re = lfoRe_[size_t(k)], im = lfoIm_[size_t(k)];
-                lfoRe_[size_t(k)] = re * lfoStepRe_[size_t(k)] - im * lfoStepIm_[size_t(k)];
-                lfoIm_[size_t(k)] = re * lfoStepIm_[size_t(k)] + im * lfoStepRe_[size_t(k)];
-                v[k] = lines_[size_t(k)].read(len + modDepth_ * re);
-                float& z = damp_[size_t(k)];
-                z = v[k] + dc * (z - v[k]); // one-pole lowpass
-                fb[k] = z * lineGain_[size_t(k)];
-            }
-            hadamard8(fb);
-            for (int k = 0; k < kLines; ++k)
-                lines_[size_t(k)].push(fb[k] + ((k & 1) ? xr : xl));
+        if (runConv) {
+            conv_.process(revBufL_.data(), revBufR_.data(), convL_.data(), convR_.data(), n, sampleRate_);
+            convFlush_ = conv_.tailFrames();
+        } else if (convFlush_ > 0) {
+            // Feed silence until the IR's tail has run out, so turning it back on
+            // later doesn't replay an old tail. Output discarded.
+            conv_.process(zeros_.data(), zeros_.data(), convL_.data(), convR_.data(), n, sampleRate_);
+            convFlush_ -= n;
+        }
 
+        float wm = modeStart;
+        for (int i = 0; i < n; ++i) {
             mix += mixStep;
-            const float g = mix * norm;
-            revBufL_[size_t(i)] = (v[0] - v[2] + v[4] - v[6]) * g;
-            revBufR_[size_t(i)] = (v[1] - v[3] + v[5] - v[7]) * g;
+            wm += modeStep;
+            float fdnL = 0.0f, fdnR = 0.0f;
+            if (runFdn) {
+                // Diffusion, then the feedback delay network.
+                float xl = revBufL_[size_t(i)], xr = revBufR_[size_t(i)];
+                for (int d = 0; d < kDiffusers; ++d) {
+                    xl = diffL_[size_t(d)].process(xl, diff);
+                    xr = diffR_[size_t(d)].process(xr, diff);
+                }
+                float v[kLines], fb[kLines];
+                for (int k = 0; k < kLines; ++k) {
+                    float& len = lineLen_[size_t(k)];
+                    len += std::clamp(lineTarget_[size_t(k)] - len, -slew, slew);
+                    // Rotate the LFO phasor.
+                    const float re = lfoRe_[size_t(k)], im = lfoIm_[size_t(k)];
+                    lfoRe_[size_t(k)] = re * lfoStepRe_[size_t(k)] - im * lfoStepIm_[size_t(k)];
+                    lfoIm_[size_t(k)] = re * lfoStepIm_[size_t(k)] + im * lfoStepRe_[size_t(k)];
+                    v[k] = lines_[size_t(k)].read(len + modDepth_ * re);
+                    float& z = damp_[size_t(k)];
+                    z = v[k] + dc * (z - v[k]); // one-pole lowpass
+                    fb[k] = z * lineGain_[size_t(k)];
+                }
+                hadamard8(fb);
+                for (int k = 0; k < kLines; ++k)
+                    lines_[size_t(k)].push(fb[k] + ((k & 1) ? xr : xl));
+                fdnL = (v[0] - v[2] + v[4] - v[6]) * norm;
+                fdnR = (v[1] - v[3] + v[5] - v[7]) * norm;
+            }
+            float outLv = fdnL * (1.0f - wm), outRv = fdnR * (1.0f - wm);
+            if (runConv) {
+                // Unit-energy IR: x2 so Mix 50% returns about the input energy, as above.
+                outLv += convL_[size_t(i)] * 2.0f * wm;
+                outRv += convR_[size_t(i)] * 2.0f * wm;
+            }
+            revBufL_[size_t(i)] = outLv * mix;
+            revBufR_[size_t(i)] = outRv * mix;
         }
         mixNow_ = mixTarget;
+        irMode_ = modeEnd;
+        if (runFdn && modeEnd >= 1.0f)
+            clearFdn(); // fully on the IR now: drop the algorithmic tail
         // Keep the phasors on the unit circle.
         for (int k = 0; k < kLines; ++k) {
             const float re = lfoRe_[size_t(k)], im = lfoIm_[size_t(k)];

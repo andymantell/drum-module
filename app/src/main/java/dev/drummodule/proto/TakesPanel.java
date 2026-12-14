@@ -688,7 +688,8 @@ final class TakesPanel {
         worker.execute(() -> {
             String err = NativeEngine.takeRerender(src.dir.getAbsolutePath(),
                     new File(dst.dir, Takes.STEM_FILES[0]).getAbsolutePath(), kitPath,
-                    Takes.kitToKit(srcKit, kitPath), FxSettings.rerenderParams(prefs, kitPath));
+                    Takes.kitToKit(srcKit, kitPath), FxSettings.rerenderParams(prefs, kitPath),
+                    FxSettings.rerenderImpulse(prefs, kitPath));
             if (err == null) {
                 try {
                     for (int i = 1; i < Takes.STEM_FILES.length; i++)

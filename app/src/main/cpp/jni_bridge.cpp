@@ -432,6 +432,21 @@ JNIEXPORT void JNICALL JNI_FN(fxSetSend)(JNIEnv*, jclass, jint group, jfloat lev
     engine().fx().setSend(group, level);
 }
 
+JNIEXPORT void JNICALL JNI_FN(fxSetReverbImpulse)(JNIEnv*, jclass, jboolean on)
+{
+    engine().fx().setReverbImpulse(on);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetImpulseFile)(JNIEnv* env, jclass, jstring path)
+{
+    engine().fx().setImpulseFile(toString(env, path));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(fxImpulseStatus)(JNIEnv* env, jclass)
+{
+    return env->NewStringUTF(engine().fx().impulseStatus().c_str());
+}
+
 JNIEXPORT jfloat JNICALL JNI_FN(fxTakeGainReduction)(JNIEnv*, jclass)
 {
     return engine().fx().takeGainReductionDb();
@@ -615,18 +630,18 @@ JNIEXPORT jstring JNICALL JNI_FN(takeWriteMidi)(JNIEnv* env, jclass, jstring dir
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(takeRerender)(JNIEnv* env, jclass, jstring dir, jstring outWav, jstring kitPath,
-                                              jbyteArray table, jfloatArray fx)
+                                              jbyteArray table, jfloatArray fx, jstring impulsePath)
 {
     unsigned char t[128];
     env->GetByteArrayRegion(table, 0, 128, reinterpret_cast<jbyte*>(t));
-    float f[15] = {};
-    env->GetFloatArrayRegion(fx, 0, std::min<jsize>(15, env->GetArrayLength(fx)), f);
+    float f[16] = {};
+    env->GetFloatArrayRegion(fx, 0, std::min<jsize>(16, env->GetArrayLength(fx)), f);
     uint8_t channels[128];
     engine().kitNoteChannels(channels);
     gJobProgress.store(0.0f);
     gJobCancel.store(false);
     return errOrNull(env, rerenderDrums(toString(env, dir), toString(env, outWav), toString(env, kitPath), t, f,
-                                        &gJobProgress, &gJobCancel, channels));
+                                        toString(env, impulsePath), &gJobProgress, &gJobCancel, channels));
 }
 
 JNIEXPORT jfloat JNICALL JNI_FN(takeJobProgress)(JNIEnv*, jclass)

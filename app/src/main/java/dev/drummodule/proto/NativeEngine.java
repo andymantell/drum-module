@@ -181,6 +181,15 @@ final class NativeEngine {
     /** group: 1 kick, 2 snare, 3 toms, 4 cymbals. level 0..1. */
     static native void fxSetSend(int group, float level);
 
+    /** Reverb source: true = the impulse response (fxSetImpulseFile), false = the algorithmic reverb. */
+    static native void fxSetReverbImpulse(boolean on);
+
+    /** Impulse-response .wav for the reverb ("" = none). Loads in the background. */
+    static native void fxSetImpulseFile(String path);
+
+    /** "" (no IR), "loading", "ready" or "error: ...". */
+    static native String fxImpulseStatus();
+
     /** Largest compressor gain reduction (dB, positive) since the last call. */
     static native float fxTakeGainReduction();
 
@@ -268,7 +277,8 @@ final class NativeEngine {
     static native String takeWriteMidi(String dir, String outPath, byte[] table, double bpm, int sampleRate);
 
     /** Blocking (worker thread). Renders the take's hits with another kit to outWav. */
-    static native String takeRerender(String dir, String outWav, String kitPath, byte[] table, float[] fx);
+    static native String takeRerender(String dir, String outWav, String kitPath, byte[] table, float[] fx,
+            String impulsePath);
 
     /** 0..1 progress of the running export or re-render. */
     static native float takeJobProgress();

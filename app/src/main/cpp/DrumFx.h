@@ -20,6 +20,8 @@
 // Self-contained (no sfizz, Oboe or Android headers) so it can be unit tested
 // on the build machine: see app/src/test/cpp/drum_fx_test.cpp.
 
+#include "ConvReverb.h"
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -45,6 +47,19 @@ public:
     // size 0..1, decay = RT60 in seconds (0.2..6), mix = reverb return level 0..1
     // (0.5 = the reverb gives back about as much energy as is sent into it).
     void setReverb(bool on, int type, float size, float decaySeconds, float mix);
+    // Reverb source: false = the algorithmic reverb above (type/size/decay),
+    // true = the impulse response set with setImpulseFile (size and decay do
+    // not apply; mix, sends and on/off do). Switching crossfades over 30 ms.
+    void setReverbImpulse(bool useImpulse);
+    // Impulse response .wav to use when the reverb source is the IR ("" = none).
+    // Loads in the background; see ConvReverb.h.
+    void setImpulseFile(const std::string& path) { conv_.setImpulseFile(path); }
+    std::string impulseStatus() const { return conv_.status(); }
+    // Offline rendering only (no audio thread running): loads the IR at once.
+    bool loadImpulseNow(const std::string& path, int sampleRate, std::string& err)
+    {
+        return conv_.loadNow(path, sampleRate, err);
+    }
     // Reverb send of a group, 0..1. The Other group uses the average of the four
     // named groups' sends (set automatically).
     void setSend(int group, float level);
@@ -98,6 +113,7 @@ private:
 
     void applySampleRate(int sampleRate);
     void clearState();
+    void clearFdn();
     void updateReverbTargets();
 
     // Settings (atomics, written by the UI).
@@ -137,4 +153,10 @@ private:
     int lastType_ = -1;
     float lastSize_ = -1.0f, lastDecay_ = -1.0f;
     std::array<float, kMaxBlock> revBufL_ {}, revBufR_ {};
+    // Impulse-response reverb.
+    ConvReverb conv_;
+    std::atomic<bool> irOn_ { false };
+    float irMode_ = 0.0f;   // 0 = algorithmic, 1 = IR (fades between)
+    int convFlush_ = 0;     // frames of silence still to feed the IR after it fades out
+    std::array<float, kMaxBlock> convL_ {}, convR_ {}, zeros_ {};
 };

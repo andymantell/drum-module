@@ -1,5 +1,7 @@
 package dev.drummodule.proto;
 
+import java.io.File;
+
 import android.content.SharedPreferences;
 
 import org.json.JSONArray;
@@ -33,6 +35,8 @@ final class FxSettings {
     int size;        // %
     float decay;     // s
     int mix;         // %
+    boolean revIr;   // true = impulse-response reverb (a real space) instead of the algorithmic one
+    String irId;     // IrCatalog.Ir.id() of the chosen space, or null
     final int[] sends = new int[SEND_GROUPS.length]; // %
     // Global
     int master;      // 0..100
@@ -59,6 +63,8 @@ final class FxSettings {
         size = 40;
         decay = 1.2f;
         mix = 18;
+        revIr = false;
+        irId = null;
         sends[0] = 0;
         sends[1] = 30;
         sends[2] = 25;
@@ -89,6 +95,8 @@ final class FxSettings {
             size = clamp(o.optInt("size", size), 0, 100);
             decay = (float) o.optDouble("decay", decay);
             mix = clamp(o.optInt("mix", mix), 0, 100);
+            revIr = o.optBoolean("revIr", revIr);
+            irId = o.has("irId") && !o.isNull("irId") ? o.optString("irId", null) : null;
             JSONArray s = o.optJSONArray("sends");
             if (s != null) for (int i = 0; i < sends.length && i < s.length(); i++) sends[i] = clamp(s.optInt(i, sends[i]), 0, 100);
         } catch (JSONException e) {
@@ -103,6 +111,8 @@ final class FxSettings {
             o.put("compOn", compOn).put("threshold", threshold).put("ratio", ratio).put("attack", attack)
                     .put("release", release).put("makeup", makeup);
             o.put("revOn", revOn).put("revType", revType).put("size", size).put("decay", decay).put("mix", mix);
+            o.put("revIr", revIr);
+            if (irId != null) o.put("irId", irId);
             JSONArray s = new JSONArray();
             for (int v : sends) s.put(v);
             o.put("sends", s);
@@ -113,22 +123,38 @@ final class FxSettings {
     }
 
     /**
-     * A kit's FX settings as the 15 values NativeEngine.takeRerender takes: compressor
+     * A kit's FX settings as the 16 values NativeEngine.takeRerender takes: compressor
      * on, threshold, ratio, attack, release, makeup; reverb on, type, size, decay, mix;
-     * sends kick, snare, toms, cymbals. Doesn't change the current settings.
+     * sends kick, snare, toms, cymbals; impulse-response reverb on. Doesn't change the
+     * current settings.
      */
     static float[] rerenderParams(SharedPreferences prefs, String kitPath) {
         FxSettings f = new FxSettings(prefs);
         f.load(kitPath == null ? P_DEFAULT : P_KIT_PREFIX + kitPath);
         return new float[] { f.compOn ? 1 : 0, f.threshold, f.ratio, f.attack, f.release, f.makeup,
                 f.revOn ? 1 : 0, f.revType, f.size / 100f, f.decay, f.mix / 100f,
-                f.sends[0] / 100f, f.sends[1] / 100f, f.sends[2] / 100f, f.sends[3] / 100f };
+                f.sends[0] / 100f, f.sends[1] / 100f, f.sends[2] / 100f, f.sends[3] / 100f,
+                f.impulseFile() != null ? 1 : 0 };
+    }
+
+    /** The impulse-response .wav a kit's settings use ("" = none), for NativeEngine.takeRerender. */
+    static String rerenderImpulse(SharedPreferences prefs, String kitPath) {
+        FxSettings f = new FxSettings(prefs);
+        f.load(kitPath == null ? P_DEFAULT : P_KIT_PREFIX + kitPath);
+        File ir = f.impulseFile();
+        return ir == null ? "" : ir.getAbsolutePath();
+    }
+
+    /** The chosen space's .wav when the IR reverb is selected and its pack is installed, else null. */
+    File impulseFile() {
+        return revIr ? IrCatalog.fileOf(IrCatalog.byId(irId)) : null;
     }
 
     /** Pushes every setting to the engine. */
     void apply() {
         applyCompressor();
         applyReverb();
+        applyImpulse();
         for (int i = 0; i < sends.length; i++) applySend(i);
         applyMaster();
     }
@@ -139,6 +165,20 @@ final class FxSettings {
 
     void applyReverb() {
         NativeEngine.fxSetReverb(revOn, revType, size / 100f, decay, mix / 100f);
+    }
+
+    /** Last IR file sent to the engine, so slider moves don't reload it. */
+    private static String pushedIr;
+
+    /** Pushes the reverb source (algorithmic or IR) and, when it changed, the IR file. */
+    void applyImpulse() {
+        File f = impulseFile();
+        String path = f == null ? "" : f.getAbsolutePath();
+        if (!path.equals(pushedIr)) {
+            NativeEngine.fxSetImpulseFile(path);
+            pushedIr = path;
+        }
+        NativeEngine.fxSetReverbImpulse(f != null);
     }
 
     void applySend(int i) {

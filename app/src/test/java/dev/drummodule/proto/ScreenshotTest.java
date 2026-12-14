@@ -207,6 +207,44 @@ public class ScreenshotTest {
         c.pause().stop().destroy();
     }
 
+    /** Mix > Effects with the reverb on a real space (impulse response) and the spaces store. */
+    @Test
+    public void renderSpaces() throws Exception {
+        outDir.mkdirs();
+        android.content.Context ctx = androidx_test_context();
+        // Pretend the Chatham pack is installed: manifest plus the chosen .wav.
+        java.io.File irs = ctx.getExternalFilesDir("irs");
+        KitCatalog.Kit pack = IrCatalog.SONIC_PALIMPSEST;
+        java.io.File dir = KitInstaller.installDir(irs, pack);
+        java.io.File wav = new java.io.File(dir, pack.entries.get(0).path);
+        wav.getParentFile().mkdirs();
+        new java.io.FileOutputStream(wav).close();
+        KitInstaller.writeManifest(pack, dir);
+        ctx.getSharedPreferences("drum", 0).edit()
+                .putString("fx:default", "{\"revOn\":true,\"revIr\":true,\"irId\":\"" + pack.id + "/"
+                        + pack.entries.get(0).path + "\",\"mix\":22}")
+                .commit();
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = c.get();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        call(a, "showTab", 2);
+        Field mt = MainActivity.class.getDeclaredField("mixTab");
+        mt.setAccessible(true);
+        MixTab mix = (MixTab) mt.get(a);
+        mix.showPage(MixTab.PAGE_FX);
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
+        Field pages = MainActivity.class.getDeclaredField("tabPages");
+        pages.setAccessible(true);
+        View scroll = ((android.view.ViewGroup) ((View[]) pages.get(a))[2]).getChildAt(1);
+        scroll.scrollTo(0, Skin.dp(330));
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "20b-mix-effects-real-space");
+        scroll.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "20c-mix-effects-spaces-store");
+        c.pause().stop().destroy();
+    }
+
     private static android.content.Context androidx_test_context() {
         return org.robolectric.RuntimeEnvironment.getApplication();
     }
