@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest a feature, a kit for the store, or a module preset.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like the app to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why, and how do you play?
+      description: Your kit and setup help decide what's worth building.
+  - type: textarea
+    id: sources
+    attributes:
+      label: Links or sources (optional)
+      description: For a kit, link its download page and licence. For a module preset, link the manufacturer's MIDI note map.

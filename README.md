@@ -1,278 +1,262 @@
-# Drum module (Android prototype)
+# Drum Module
 
-A small Android app to prove, end to end, that a phone can be the sound module for an
-e-drum kit:
+An Android app that turns a phone into the sound module for an electronic drum kit.
+Your kit's module sends MIDI, the app plays a sampled SFZ drum kit and sends the
+sound out through a USB audio interface.
 
 ```
-ATV EXS-5 pads -> xD3 module --5-pin MIDI--> Behringer UMC1820 --USB-C--> Android phone
-                                                    ^                         |
-                                                    +------ audio out --------+
+pads -> your e-drum module --MIDI--> USB audio interface <--USB-C--> Android phone
+                                            |
+                                            +--> headphones / monitors
 ```
 
-It receives MIDI from a USB MIDI device, plays an SFZ kit with
-[sfizz](https://github.com/sfztools/sfizz), outputs audio through
-[Oboe](https://github.com/google/oboe) (AAudio, low-latency, exclusive mode), and shows
-latency and debug numbers on screen.
+It started as a way to replace the sounds of one ATV EXS-5 kit with better,
+multi-sampled ones, and it is still a hobby project tested on that one kit. It is
+not on the Play Store. Version 1.5.0 is the current build on `main`.
 
-This is a prototype. It is meant to answer "does this work and is the latency
-acceptable?", not to be a finished drum app.
+**Status, in one line:** direct USB audio and YouTube play-along have been confirmed
+on one real setup (below). Most other features are built and covered by automated
+tests, but have **not** yet been tried on real hardware. See
+[What has been verified](#what-has-been-verified) before relying on anything.
 
-## What is and isn't verified
+## Known working hardware
 
-Verified (on a Linux build machine, December 2026):
+Each row is a setup someone has actually run, with what they confirmed and what they
+didn't. If you try the app, please [add your setup](#report-your-hardware), whether
+it worked or not.
 
-- sfizz (develop branch, commit `f9336e5`) cross-compiles for Android arm64 with NDK r29.
-  sfizz's own CI also builds an Android arm64 target. The last tagged release (1.2.3)
-  predates this Android support, which is why the build pins a develop commit.
-- The whole app builds: `./gradlew assembleRelease` produces a signed arm64 APK
-  (`libdrumengine.so`, `liboboe.so`, `libc++_shared.so`).
-- sfizz implements the SFZ opcodes needed for drums: velocity layers (`lovel`/`hivel`),
-  round robins (`seq_length`/`seq_position`) and random alternates (`lorand`/`hirand`).
-  It also converts Windows-style `\` sample paths and falls back to a case-insensitive
-  file lookup, which matters on Android because its storage is case-sensitive.
+| Kit and module | MIDI connection | Audio interface | Phone | App build | Confirmed working | Not confirmed / didn't work | Date |
+|---|---|---|---|---|---|---|---|
+| ATV EXS-5 with ATV xD3 module | xD3 5-pin MIDI OUT into the interface's MIDI IN | Behringer UMC1820, straight into the phone's USB-C port | Oppo Find X9 Pro, Android 17 | 0.5.1 | Audio out through the app's direct USB driver; YouTube playing in the background and mixed into the drum output (play-along capture) | MIDI read by the direct USB driver (did not work in that test; a fix landed afterwards and has not been retested). Everything added since 0.5.1, including the 1.5.0 build on `main`. | 2026-12-14 |
 
-**Not verified** (nobody has run it on hardware yet):
+Notes on this row:
 
-- That the app runs correctly on the Oppo Find X9 Pro. It has not been run on any phone
-  or emulator.
-- That the UMC1820 works as a USB audio output and USB MIDI input on that phone. Android
-  supports USB Audio Class devices in host mode, but I couldn't find a first-hand report
-  of a UMC1820 working with Android.
-- The actual latency. The app reports estimates (see below); the real number needs a
-  measurement.
-- The tablet layout (1.6.2): on a screen at least 720 dp wide in landscape, the Play tab
-  puts the kit on the left, sized to the screen height, with the other Play cards in a
-  scrolling side panel. On tablets (smallest width 600 dp or more) the app follows the
-  device rotation instead of staying portrait. This has only been checked in Robolectric
-  renders at 1280x800 and 800x1280 dp, not on a real tablet.
-- Which MIDI note numbers the xD3 sends for each pad. The debug panel shows the last note
-  received, so you can check them against the kit's mapping.
+- On this phone Android itself does not offer the UMC1820 as an audio output (its
+  MIDI port does show up). That is why the app has its own USB audio driver.
+- MIDI from the xD3 through Android's normal MIDI API did reach an early build of the
+  app on 2026-12-13.
+
+## Features
+
+Status key: **HW** = confirmed on the hardware above, **Tests** = checked by
+automated tests or on a computer only, not yet on a phone with a kit.
+
+| Feature | What it does | Status |
+|---|---|---|
+| SFZ playback | Plays SFZ kits with [sfizz](https://github.com/sfztools/sfizz): velocity layers, round robins, random alternates, hi-hat pedal (CC4) zones | Tests |
+| Direct USB audio | Its own USB Audio Class driver (UAC1 and UAC2) talks to the interface directly, bypassing Android's audio stack. Starts when you plug the interface in. Phone speaker/headphones are only a fallback for testing. | HW (playback); auto-start on plug-in not confirmed |
+| MIDI input | From a USB MIDI device, or read by the USB driver from the audio interface's own MIDI port (default when the interface is in use) | See the hardware table |
+| Module presets and pad mapping | Built-in note maps for Roland, Alesis, Yamaha, Simmons, EFNOTE, Millenium and ATV modules ([sources](docs/midi-presets.md)), a "Learn my module" wizard, and hit-a-pad-then-pick-a-sound mapping | Tests. The ATV xD3 preset is unconfirmed because ATV publishes no MIDI map. |
+| Kit store | Kits > Store downloads and installs free kits, with per-kit note maps so they play correctly from an e-kit ([details](docs/kit-store.md)). Kits > Paid links to paid kits that ship with SFZ files. You can also import any SFZ kit folder. | Tests (install and load checked on a computer) |
+| Velocity check | Setup > Velocity: hit soft to hard, see how your module's velocities fit the kit's layers, and scale them | Tests |
+| Hi-hat pedal | Setup > Hi-hat pedal: live pedal graphic, calibration, closed point, curve, optional app-made foot splash ([details](docs/hihat-pedal.md)) | Tests |
+| Cymbal choke | Grabbing a cymbal (poly aftertouch) stops it ringing ([details](docs/cymbal-choke.md)) | Tests |
+| Mix | Per-pad volume, pan, tuning, mute and solo; drum-bus compressor and reverb with per-group sends; master volume; send individual pads, the click or the play-along to separate interface outputs | Tests |
+| Metronome | Click tab: tempo, time signatures, three synthesised click sounds, count-in | Tests |
+| Play-along: other apps | Captures audio from apps such as YouTube and mixes it into the output, so it reaches your headphones along with the drums | HW |
+| Play-along: files | Load a song or video file; slow down (0.5x to 1.25x), A-B loop, count-in | Tests |
+| Record takes | Records drums, click and track separately; play back, re-render through another kit, export as WAV, FLAC or MIDI, and share | Tests |
+| Latency readouts | Setup > Advanced > Debug shows the output path, buffer, underruns, CPU load and an estimated MIDI-in to sound-out time | Tests |
+| Tablet landscape | On screens at least 720 dp wide in landscape, the Play tab puts the kit on the left, sized to the screen height, with the other Play cards in a scrolling side panel. Tablets follow the device rotation; phones stay portrait. | Tests (screenshot renders at 1280x800 and 800x1280 dp) |
+
+## What has been verified
+
+Being exact matters here, because this is tested on one setup by one person.
+
+**On real hardware** (ATV xD3 -> UMC1820 -> Oppo Find X9 Pro, 2026-12-13 and 14):
+
+- The app installs and runs on the phone.
+- Direct USB audio output to the UMC1820.
+- YouTube play-along capture, with the app keeping the drums running in the background.
+- MIDI from the xD3 through Android's MIDI API (early build, 2026-12-13).
+
+**Not yet on real hardware:** MIDI read by the direct USB driver, auto-start on
+plug-in, multi-channel outputs, the kit store downloads on a phone, velocity check,
+hi-hat pedal, cymbal choke, mixer, effects, metronome, file play-along, recording,
+any other interface, module or phone, any tablet (the tablet layout), and the real
+end-to-end latency.
+
+**Automatically tested** (in CI on every pull request): the USB driver's descriptor
+parsing, sample formats, feedback handling and stream loop against a simulated
+device, and the native engine parts (effects, mixer, metronome, file player, takes,
+FLAC encoder, kit routing) with host tests in `app/src/test/cpp/`. The Java side has
+Robolectric tests, including screenshot tests.
+
+## Install
+
+There are no published releases yet. Two ways to get an APK:
+
+- **Download from GitHub Actions.** Every push to `main` and every pull request
+  builds a release APK. Open the [Actions tab](https://github.com/andymantell/drum-module/actions/workflows/build-apk.yml),
+  pick a green run and download the `drum-module-apk` artifact (you need to be signed
+  in to GitHub; it is a zip containing `app-release.apk`).
+- **Build it yourself** (see [Building](#building)).
+
+The app needs Android 10 (API 29) or newer on a 64-bit ARM phone.
+
+### Sideloading
+
+Install the app **before** plugging in the audio interface: most phones have only one
+USB-C port.
+
+- **With adb:** turn on Developer options (tap the build number 7 times in About
+  phone), turn on USB debugging, connect the phone and run
+  `adb install -r app-release.apk`. To reinstall while the interface is plugged in,
+  use wireless debugging (`adb pair`, then `adb connect`).
+- **Without adb:** copy the APK to the phone, open it in a file manager and allow
+  "Install unknown apps" when asked.
+
+All builds are signed with `app/prototype.keystore`, a throwaway key committed to
+this repository (password `prototype`), so any build installs over any other. If
+Android says "App not installed", uninstall the old app first. Uninstalling deletes
+your installed kits and takes.
+
+## First run
+
+1. Connect your module's MIDI out to the interface's MIDI in (or plug a USB MIDI
+   module into the phone), and the interface into the phone. Some interfaces, like the
+   UMC1820, have their own power supply; others may need a powered hub.
+2. Open Drum Module. Android asks whether to open it for the USB device: allow it
+   (tick "always"). The Setup page shows what the audio output is doing.
+3. Kits > Store: install a kit, or import an SFZ kit folder.
+4. Setup > Pad mapping: pick your module's preset, or run Learn my module. Then use
+   Setup > Velocity and Setup > Hi-hat pedal to tune.
+5. Play. If you hear crackles and the underrun count under Setup > Advanced > Debug goes up, raise
+   Latency in Setup > Advanced.
+
+On Oppo/ColorOS phones, allow background activity for the app (Settings > Apps >
+App management > Drum Module > Battery usage) so it keeps playing behind YouTube.
 
 ## Building
 
-You need either Android Studio or the command line tools, plus **git on your PATH**:
-the first build downloads sfizz and its dependencies with git.
-
-Versions the project expects (Android Studio offers to install any that are missing):
+Needs Android Studio or the Android command line tools, and **git on your PATH**
+(the first native build clones sfizz and its dependencies into `.deps/`).
 
 - Android SDK platform 36, build tools 36
 - NDK `29.0.14206865`
 - CMake `3.31.6` (from the SDK manager)
-- JDK 17 or newer (Android Studio's bundled JDK is fine)
-
-### Option A: Android Studio
-
-1. File > Open, and pick this folder.
-2. Let Gradle sync. The first native build takes a few minutes because it clones sfizz,
-   abseil and the other dependencies into `.deps/` (ignored by git).
-3. Build > Select Build Variant, and choose **release**. The debug build also works
-   (native code is compiled with `-O2` in both).
-4. Build > Build App Bundle(s) / APK(s) > Build APK(s).
-
-### Option B: command line
+- JDK 17 or newer
 
 ```sh
-# Tell Gradle where the SDK is, if ANDROID_HOME isn't set:
-echo "sdk.dir=/path/to/Android/sdk" > local.properties
-
+echo "sdk.dir=/path/to/Android/sdk" > local.properties   # if ANDROID_HOME isn't set
 ./gradlew assembleRelease
 # -> app/build/outputs/apk/release/app-release.apk
 ```
 
-### Option C: download from GitHub Actions
+In Android Studio: open the folder, let Gradle sync, choose the `release` variant and
+build the APK. The first build takes a few minutes.
 
-Every push builds the APK in GitHub Actions (`.github/workflows/build-apk.yml`). Open the
-run on GitHub and download the `drum-module-apk` artifact.
+Tests:
 
-### Signing
-
-All builds are signed with `app/prototype.keystore`, a throwaway key committed to the
-repo (password `prototype`). That way a build from Android Studio, CI or anywhere else
-installs over the previous one. Android refuses to update an app whose signature has
-changed: if you see "App not installed" or `INSTALL_FAILED_UPDATE_INCOMPATIBLE`,
-uninstall the app first (this deletes imported kits). Don't reuse this key for anything
-that gets distributed.
-
-## Installing on the phone (sideloading)
-
-Install the app **before** plugging in the audio interface, because the phone's only
-USB-C port will be in use afterwards.
-
-**With adb (recommended):**
-
-1. On the phone, turn on Developer options: Settings > About device, then tap the build
-   number 7 times. The exact menu path varies between ColorOS versions.
-2. In Settings > System > Developer options, turn on **USB debugging**.
-3. Connect the phone to your computer and accept the "Allow USB debugging?" prompt.
-4. Run:
-
-   ```sh
-   adb install -r app/build/outputs/apk/release/app-release.apk
-   ```
-
-   `adb` is in the SDK's `platform-tools` folder.
-
-To reinstall while the UMC1820 is plugged in, use wireless debugging instead
-(Developer options > Wireless debugging, then `adb pair` and `adb connect`).
-
-**Without adb:** copy the APK to the phone (cloud drive, USB transfer or similar), open it
-in the Files app and allow "Install unknown apps" for that app when asked.
-
-## Getting a test kit
-
-The easiest way: **Kits > Store** downloads and installs free kits for you (AVL, Salamander,
-Karoryfer, DrumGizmo and more). See [docs/kit-store.md](docs/kit-store.md) for the sources,
-licences and what was checked.
-
-The app loads any `.sfz` file whose samples sit next to it in the same folder tree.
-Free kits that use velocity layers and round robins:
-
-- **AVL Drumkits** (Glen MacArthur): <https://www.bandshed.net/avldrumkits/>
-- **Salamander Drumkit**: samples from
-  <https://download.linuxaudio.org/musical-instrument-libraries/sfz/> (the
-  `salamander_drumkit_v1` archive). Its `.sfz` files use `lorand`/`hirand` for up to
-  20 alternate samples per velocity layer. A cleaned-up set of `.sfz` files (without
-  samples) is at <https://github.com/endolith/Salamander-Drumkit>.
-- More free drum kits: <https://sfzinstruments.github.io/drums>
-
-Unzip the kit on the phone or your computer so it is a normal folder containing the
-`.sfz` file(s) and the sample folders.
-
-## Using the app
-
-1. Plug the UMC1820 into the phone (directly or through a PD hub), with the xD3's MIDI
-   OUT going to the UMC1820's MIDI IN. The UMC1820 has its own power supply, so it doesn't
-   draw power from the phone.
-2. Open **Drum Module**. On start it:
-   - starts audio on the first USB output it finds (or the system default),
-   - connects to the first MIDI device that has an output port,
-   - reloads the last kit you used.
-3. **SFZ kit > Import folder...**: pick the kit's folder. The app copies it into its own
-   storage (sfizz needs real file paths, and the Android folder picker only gives
-   content URIs). Large kits take a while to copy, but this only happens once.
-   Alternatively, push a kit with adb:
-   `adb push MyKit /sdcard/Android/data/dev.drummodule.proto/files/kits/`
-   and tap **Rescan**.
-4. Pick an `.sfz` file in the list and tap **Load**. Audio is muted while it loads.
-5. Tap **Test hit** to check the audio path without MIDI (note 38 is a GM snare), then
-   play the pads.
-
-### Pad mapping
-
-The xD3's note numbers won't necessarily match the kit's. To fix a pad, hit it, pick
-the kit sound it should play in the **Pad mapping** list (labelled with General MIDI
-drum names), tap **Preview** to check, then **Map**. Mappings are saved and apply to
-incoming notes, note-offs and poly aftertouch (cymbal chokes). Hi-hat open and closed
-usually arrive as different note numbers, so map each one while the pedal is in that
-position.
-
-### The debug panel
-
-| Line | Meaning |
-| --- | --- |
-| Audio: AAudio, Exclusive, MMAP yes/no | MMAP + exclusive is Android's lowest-latency path. If it says Shared or MMAP no, latency will be higher. |
-| burst / buffer | The hardware burst size and how many bursts are buffered. Use **Buffer (bursts)** to try 1 to 8. Smaller means less latency but more risk of clicks. |
-| Output latency (Oboe estimate) | Oboe's estimate of how long a sample written now takes to come out of the output, from the stream's hardware timestamps. |
-| Underruns (xruns) | Glitches. If this rises while you play, raise the buffer. |
-| Callback CPU load | How much of each audio buffer's time sfizz needs to render. Near 100% means glitches. |
-| MIDI wait | Time from Android receiving the MIDI bytes from USB to the audio callback handing the note to sfizz. MIDI is read once per audio buffer, so this is at most about one buffer. |
-| Estimated MIDI-in to sound out | MIDI wait + output latency. **It does not include** the xD3's own trigger-to-MIDI time, the 5-pin MIDI wire (about 1 ms per 3-byte note), or the UMC1820's USB MIDI polling. |
-| last note / vel / ch, last CC | What the xD3 is sending. Use it to check the note map against the kit, and whether the hi-hat pedal sends CC4. |
-
-### Measuring the real latency
-
-The numbers on screen are estimates. To measure the whole chain, record a stick hit
-on a pad and the app's output at the same time, then compare the two onsets. Tick
-**Latency click** first: pads then play a 2 ms click instead of the kit, which makes
-the onset easy to find in the waveform (no kit needs to be loaded).
-
-- Put a microphone (or the phone's recorder on a second phone) next to the pad and the
-  speaker or headphones, hit the pad, and measure the gap between the stick click and
-  the drum sound in an audio editor. A common rule of thumb is that around 10 ms or
-  less feels immediate to a drummer.
-- For comparison, do the same with the xD3's own sounds.
-
-## USB audio interface (the main output)
-
-A USB audio interface is the app's main audio path. The app drives it from its own driver
-instead of through Android's audio stack, because some interfaces are never offered by
-Android as an audio device at all (the Behringer UMC1820 on an Oppo Find X9 Pro is one),
-and Android's own USB path can add tens of milliseconds.
-
-- Plug the interface in and the app starts using it, including its MIDI input. Android
-  offers to open Drum Module for the device; accepting (tick "always") also gives the app
-  permission to use it. If the app is launched with the interface already attached and no
-  permission yet, the app asks for it.
-- While an interface is plugged in, the phone's own speaker is never used, even if the
-  interface fails to start. The Audio output card on the Setup page says what is happening
-  and offers a Start or Allow button when it needs you.
-- Unplug it and the app goes back to phone audio (speaker, headphones or Bluetooth), which
-  is there for testing.
-
-Setup > Advanced has the rest:
-
-- **Use a USB audio interface automatically**: untick to choose by hand.
-- **Latency**: how much audio is queued ahead of the interface (2, 4, 8 or 16 ms; 4 by
-  default). Lower feels tighter. If you hear crackles and "Underruns" in Debug counts up,
-  pick the next one up.
-- **Rate** and **Outputs**: sample rate, and which pair of the interface's outputs gets
-  the stereo mix.
-- **Read the interface's MIDI input in the driver**: on by default; notes go straight to
-  the synth on the audio thread. The app closes its Android MIDI connection to that
-  interface while this is on. Untick to use the MIDI input chosen on the Setup page.
-- **Start / Stop / Probe** and the driver's setup log. Probe only reads the descriptors
-  and reports which kernel driver holds each interface. Stop pauses automatic use until
-  the interface is replugged.
-- **Phone audio (Android)**: output and buffer for when no interface is attached.
-
-What it is: a generic USB Audio Class driver (`app/src/main/cpp/usb/`), written against
-Linux usbfs, not a UMC1820-specific one. It supports:
-
-- UAC2 and UAC1 devices, high speed and full speed
-- 16, 24 and 32-bit integer PCM, any channel count (stereo goes to one chosen pair)
-- asynchronous endpoints with an explicit feedback endpoint
-- asynchronous endpoints with implicit feedback (it runs the capture stream as the clock
-  reference and throws the samples away)
-- adaptive and synchronous endpoints
-
-What it doesn't do: recording, UAC3, non-PCM formats, volume/mute controls (a device that
-powers up muted stays muted), and per-device quirks (a device that needs a vendor command
-before it will stream won't work).
-
-Verification status: the descriptor parser, sample conversion, feedback decoding and the
-stream loop are tested against a simulated device (`sh app/src/test/cpp/run.sh`, also run
-in CI). On hardware, playback to a Behringer UMC1820 from an Oppo Find X9 Pro has been
-confirmed working (2026-12-14). Not yet confirmed on hardware: MIDI read by the driver,
-the automatic start on plug-in, and any other interface.
+```sh
+sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
+./gradlew testDebugUnitTest     # Java/Robolectric tests
+```
 
 ## How it works
 
-- `app/src/main/cpp/DrumEngine.cpp`: owns the Oboe output stream and the sfizz synth.
-  In each audio callback it reads any pending MIDI from the USB port with the NDK
-  `AMidi` API (non-blocking), passes notes and CCs to sfizz, and renders.
-  Kit loading locks the synth; the callback only `try_lock`s it and outputs silence
-  while a kit loads, so the audio thread never waits on a lock.
-- `app/src/main/cpp/MidiParser.cpp`: a small MIDI byte parser (running status, ignores
-  real-time and SysEx).
-- `app/src/main/java/.../MainActivity.java`: device pickers, kit import and the debug
-  panel. MIDI devices are found and opened with `android.media.midi`, then handed to
-  native code.
-- sfizz is fetched at configure time by `app/src/main/cpp/CMakeLists.txt` (pinned
-  commit). Oboe comes from Google's Maven (`com.google.oboe:oboe`).
+- **Audio engine** (`app/src/main/cpp/DrumEngine.cpp`): owns the sfizz synth and
+  renders each audio block: drums -> kit mixer -> effects -> metronome -> play-along ->
+  master volume. MIDI is applied at the start of each block. Kit loading never blocks
+  the audio thread (it outputs silence while a kit loads).
+- **USB driver** (`app/src/main/cpp/usb/`): a generic USB Audio Class driver written
+  against Linux usbfs (no libusb). Android grants the app the device; the driver claims
+  the audio interfaces and streams isochronous packets itself. It handles UAC1/UAC2,
+  16/24/32-bit PCM, asynchronous endpoints with explicit or implicit feedback, and
+  adaptive/synchronous endpoints. It does not do UAC3, recording from the interface,
+  hardware volume controls, or device-specific quirks.
+- **Fallback output**: [Oboe](https://github.com/google/oboe) (AAudio) when no
+  interface is attached.
+- **Play-along capture**: a foreground service uses Android's AudioPlaybackCapture
+  to take other apps' audio and mix it after the drum effects.
+- **UI** (`app/src/main/java/dev/drummodule/proto/`): plain Android views in Java,
+  no AndroidX. Tabs: Play, Kits, Mix, Click, Setup.
 
-## Known limitations
+## Limitations
 
-- MIDI events are applied at the start of each audio buffer, so timing jitter is up to
-  one buffer (about 2 to 4 ms with typical settings).
-- Only the first two output channels (UMC1820 outputs 1 and 2) are used.
-- One MIDI input at a time; all MIDI channels are passed to sfizz.
-- One pad mapping for all kits (it is not saved per kit yet).
-- Tablets: only the Play tab has a landscape layout. Kits, Mix and Setup still use the
-  phone layout stretched to the full width.
-- arm64 only (add `x86_64` to `abiFilters` in `app/build.gradle` for the emulator).
-- The APK is signed with a public throwaway key. Fine for sideloading, not for
-  distribution.
+- Tested on one phone, one interface and one module.
+- arm64 only; Android 10 or newer.
+- Timing: MIDI is applied once per audio block, so jitter is up to one block.
+- The app's latency readout is an estimate. It does not include the module's own
+  trigger-to-MIDI time or 5-pin MIDI transmission. Nobody has measured the real
+  end-to-end latency yet.
+- The USB driver only covers class-compliant interfaces with no special setup needs.
+- Tablets: only the Play tab has a landscape layout. Kits, Mix and Setup use the phone
+  layout stretched to the full width.
+- One pad mapping is shared by all kits (store kits add their own note maps on top).
+- Play-along capture only works for apps that allow it (YouTube does on the tested
+  phone; apps that block capture stay silent).
+- Big kits (several GB) need the space and take a while to download and load.
+- Signed with a public throwaway key: fine for sideloading, not for distribution.
 
-## Licences
+## Contributing and feedback
 
-This project is MIT licensed. sfizz is BSD-2-Clause. Oboe is Apache 2.0.
+Reports from other kits, modules, interfaces and phones are the most useful thing
+right now, including setups that don't work.
+
+### Report your hardware
+
+Open a [hardware report](https://github.com/andymantell/drum-module/issues/new?template=hardware-report.yml).
+The form asks for your kit, module, interface, phone, app build, and what worked and
+what didn't. Reports are added to the table above (you can also open a pull request
+adding a row yourself, linking your report). Only list what you actually tried.
+
+Useful extras: the text from Setup > Advanced > Probe and Start, and the Debug
+lines from the same page, especially for an interface that doesn't start.
+
+### Report a bug or suggest a feature
+
+- [Bug report](https://github.com/andymantell/drum-module/issues/new?template=bug-report.yml)
+- [Feature request](https://github.com/andymantell/drum-module/issues/new?template=feature-request.yml)
+
+### Suggest a kit or a module preset
+
+- Kits for the store must be free to download and allow redistribution or linking,
+  with a stated licence. The checklist for adding one is in
+  [docs/kit-store.md](docs/kit-store.md#adding-a-kit-to-the-store).
+- Module presets need a source: the manufacturer's published MIDI note map, or a
+  Learn my module result from a real module. See [docs/midi-presets.md](docs/midi-presets.md).
+
+### Code
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short: branch from `main`, keep pull
+requests focused, run the tests above, and say in the description what you tested on
+real hardware and what you didn't.
+
+## Licences and credits
+
+This project is under the [MIT licence](LICENSE).
+
+Third-party code:
+
+- [sfizz](https://github.com/sfztools/sfizz) (BSD 2-Clause), built from source at a
+  pinned commit, along with the libraries it bundles; see its repository for their
+  licences.
+- [Oboe](https://github.com/google/oboe) (Apache 2.0).
+- [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/)
+  (Apache 2.0), to unpack `.tar.bz2` kits.
+- Fonts: Archivo and IBM Plex Mono (SIL Open Font License, copies in
+  [docs/licenses/](docs/licenses/)).
+
+Drum kits are **not** part of this repository. The kit store downloads them from their
+authors' own sites or repositories when you ask it to, and each store card shows the
+author, licence and a link to the source. The kits and their licences:
+
+| Kit | Author / source | Licence |
+|---|---|---|
+| AVL Drumkits (Black Pearl, Red Zeppelin, Blonde Bop, Blonde Bop HR) | Glen MacArthur, [bandshed.net](https://www.bandshed.net/avldrumkits/) | CC BY-SA 3.0 |
+| Salamander Drumkit | Alexander Holm, via archive.org | CC BY-SA 3.0 |
+| Big Rusty, Swirly and Unruly Drums | Karoryfer Samples, via [sfzinstruments](https://github.com/sfzinstruments) | CC0 1.0 |
+| DrumGizmo MuldjordKit | Lars Muldjord / DrumGizmo team, SFZ by kinwie, via sfzinstruments | CC BY 4.0 |
+| Naked Drums | Wilkinson Audio, SFZ by kinwie, via sfzinstruments | CC BY 4.0 |
+| Sam's Sonor | Sam Greene, SFZ by kinwie, via sfzinstruments | CC BY-SA 4.0 |
+| Virtuosity Drums | Versilian Studios and Karoryfer Samples, via sfzinstruments | CC0 1.0 |
+| SM Drums | Scott McLean, Tod Stillwell, Suleiman Ali; SFZ by D. Smolken; via sfzinstruments | Free; the authors name no licence, sfzinstruments lists it as public domain |
+
+Full details, download sizes and what was checked: [docs/kit-store.md](docs/kit-store.md).
+Kits > Paid only links to the seller (Drumdrops); the app does not download or
+redistribute paid kits.
+
+The ATV, Roland, Alesis, Yamaha and other names are trademarks of their owners and
+are used only to describe compatibility. This project is not affiliated with any of
+them.
