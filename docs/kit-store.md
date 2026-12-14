@@ -38,6 +38,8 @@ before downloading more than 50 MB on a metered connection.
 | DrumGizmo MuldjordKit | snapshot zip of sfzinstruments/DrumGizmo.MuldjordKit at fc16571 | CC BY 4.0 | about 340 MB | sfizz load (from a git clone) |
 | Naked Drums | snapshot zip of sfzinstruments/WilkinsonAudio.NakedDrums at 407732a | CC BY 4.0 | about 1.2 GB | sfizz load (from a git clone) |
 | Sam's Sonor | snapshot zip of sfzinstruments/SamsSonor at ef3e320 | CC BY-SA 4.0 | about 36 MB | sfizz load (from a git clone) |
+| Virtuosity Drums | GitHub release zip, sfzinstruments/virtuosity_drums v0.925; copies `02-full-kit.sfz` to `02-full-kit-ekit.sfz` and edits it (see below) | CC0 1.0 (versilian-studios.com, LICENSE) | 1.14 GB, 1.4 GB unpacked | SHA-256, install test, sfizz load and ring times on the installed copy (2026-12-14) |
+| SM Drums | snapshot zip of sfzinstruments/SMDrums at 32cfbff (the authors' Sforzando version) | Free: the authors' site (smmdrums.wordpress.com) names no licence; sfzinstruments lists it as public domain | about 3.4 GB, 3.4 GB unpacked | install test from a `git archive` of that commit, sfizz load and ring times on the installed copy |
 
 "sfizz load" means the kit's listed `.sfz` files were loaded with the same sfizz commit
 the app uses (f9336e5), built for Linux: every file loaded with no parse errors, had
@@ -72,6 +74,8 @@ Checked by reading the sample file names each note plays in sfizz f9336e5 (2026-
 | Muldjord | 45->47, 43->45, 40->37 | Toms on 48/47/45/41; no rim on 40 (37 is the rimshot). 44 is a hi-hat choke with no sound. |
 | Naked Drums (GM) | none | Already matches. |
 | Sam's Sonor | 48->45, 50->45, 47->45, 41->43, 57->52 | Two toms (45, 43; 47 is stick clicks, 48 a snare). No second crash (52 is the crash tip). 37 is a snare hit; no cross-stick sample. |
+| Virtuosity Drums | 45->48, 43->41, 47->50, 37->88 | Two toms: 48 high, 41 low (43 and 45 are its off-centre and rimshot). 47 is a tom cross-stick, so tom 2's rim plays the high tom's off-centre (50). 37 is a stick shot; the cross-stick is on 88. |
+| SM Drums | 40->39, 45->47, 43->45, 41->43, 50->48, 44->50, 49->56, 51->62, 53->63 | Own layout: toms 48/47/45/43, 40 is a second snare (39 is the rimshot), 44 a loose hat (50 is the foot), 49 a foot-open hat, crashes 54-57, rides 60-63. |
 
 Hi-hat pedal (CC4): the app follows the e-kit convention, 127 = closed. Big Rusty and
 Unruly e-kit programs and Naked Drums already do. Swirly's keymap ships with the
@@ -85,12 +89,27 @@ Per-source quirks:
   `#include` paths only resolve from `Programs/` (loaded where they are, sfizz reports
   every include as missing and the kit is silent). The recipe copies them up as
   `Programs/*-ekit.sfz`.
+- **Virtuosity Drums** ships its e-drum hi-hat as a keymap (`keymaps/hihat_on_pedal`:
+  closed on 42, half / three-quarter / open on 46 by CC4) that no program uses, and for
+  the keyboard direction. The recipe copies `02-full-kit.sfz`, points the copy at that
+  keymap, flips the CC4 ranges (open 0-42, 3/4 43-84, half 85-127) and drops the mid,
+  room, vintage and "epic" mic includes (off by default, but sfizz still preloads them:
+  517 MB of RAM against 196 MB). It also changes `note_polyphony=0` to 16 above each
+  mic's `hh_silences_map.sfz`: ARIA reads 0 as unlimited, sfizz clamps it to 1, so the
+  choke "silence" region killed the closed hat started by the same hit and 42 was mute.
+  Checked on the installed copy: 46 rings 7.9 s at CC4 0, 1.6 s at 127, 0.6 s for 42, and
+  42 after an open hat chokes it within 0.9 s.
+- **SM Drums** has no CC4 hi-hat: separate keys for tight (42), loose (44), open (46),
+  foot (50), foot-open (49). The app's open/closed split picks 42 or 46. Sample paths use
+  backslashes, which sfizz handles. RAM after load: 312 MB. The authors' site gives no
+  licence beyond "free"; Andy accepted that (2026-12-14) as long as the kit is credited,
+  which the card does (authors plus a Source link to their page).
 - Kits installed by an older build are brought up to date on the next app start
   (`KitInstaller.upgradeInstalled`, keyed on `RECIPE_VERSION`), without downloading again.
 
 Not verified:
 
-- The three GitHub snapshot downloads (`codeload.github.com`) could not be fetched from the
+- The four GitHub snapshot downloads (`codeload.github.com`) could not be fetched from the
   build machine (its network proxy refuses that host), so their zip layout is inferred
   from the repos' file lists. If GitHub changes its snapshot layout, the install fails
   with a "doesn't contain the expected kit file(s)" message rather than installing a
