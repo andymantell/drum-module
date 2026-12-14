@@ -21,12 +21,31 @@ kits and effects, and as a backing drummer for guitar or bass practice.
   velocity changes.
 - The Play tab has a **Loop** card (what is playing, Play/Stop), and pads flash as the
   loop hits them.
-- Grooves use the app's internal pad notes (General MIDI), so each kit's note map applies.
-  Where a kit has no sample for a note, a close one is used (rim click -> snare, open hat
-  -> closed, crash 2 -> crash 1, bell -> ride); missing toms or hat pedal stay silent.
-- Loop notes are in a recorded take's drums audio, but not in its MIDI events, so a
-  re-rendered take or MIDI export has only what you played.
 
-All grooves and fills were written for this app as step patterns
-([Grooves.java](../app/src/main/java/dev/drummodule/proto/Grooves.java)); no third-party MIDI or
-loop libraries are used, so they are under this project's MIT licence.
+## Notes and kits
+
+Grooves use the app's internal pad notes (General MIDI drum notes), so each kit's note
+map applies. Where a kit has no sample for a note, a close one is used (rim click ->
+snare, open hat -> closed, crash 2 -> crash 1, bell -> ride); missing toms or hi-hat
+pedal stay silent.
+
+Loop notes are in a recorded take's drums audio, but not in its MIDI events, so a
+re-rendered take or MIDI export has only what you played.
+
+## How it works
+
+- `app/src/main/cpp/LoopPlayer.h`: plays a note sequence (beats, notes, velocities) at
+  the metronome's tempo. `DrumEngine::renderAudio` hands each note to sfizz with its
+  frame offset inside the block. New sequences take over at the next bar line. Host
+  test: `app/src/test/cpp/loop_player_test.cpp` (also checks loop notes land on the
+  metronome's click frames).
+- `Grooves.java`: the grooves and fills as step strings (`X` accent, `x` normal, `o`
+  soft, `g` ghost, `-` rest).
+- `LoopArranger.java`: builds the sequence for Loop mode or a song form, with fills and
+  crashes. Unit tests: `LoopArrangerTest`.
+- `LoopsTab.java`, `LoopSettings.java`: the tab, the Play card and saved settings.
+
+## Licence
+
+All grooves and fills were written for this app; no third-party MIDI or loop libraries
+are used, so they are under this project's MIT licence.
