@@ -114,11 +114,17 @@ final class PadStageView extends View {
     private final RectF dst = new RectF();
     private Listener listener;
     private LongPressListener longPressListener;
+    /** How long to hold a pad to open its sound picker. Fixed, not the system long-press delay, which a phone setting can stretch to 1.5 s. */
+    static final long HOLD_MS = 500;
+    /** The hold ring starts drawing after this, so a quick hit shows nothing. */
+    private static final long HOLD_RING_DELAY_MS = 120;
     private Pad pressPad;
     private float pressX, pressY;
+    private long pressAt;
+    private final Paint holdPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Runnable longPress = () -> {
         Pad p = pressPad;
-        pressPad = null;
+        cancelHold();
         if (p != null && longPressListener != null) {
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             longPressListener.onPadLongPressed(p);
@@ -159,6 +165,9 @@ final class PadStageView extends View {
         greyPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
         greyPaint.setAlpha(80);
         greyShadowPaint.setAlpha(60);
+        holdPaint.setStyle(Paint.Style.STROKE);
+        holdPaint.setStrokeCap(Paint.Cap.ROUND);
+        holdPaint.setColor(Skin.SIGNAL);
     }
 
     /**
@@ -324,6 +333,22 @@ final class PadStageView extends View {
             c.drawText(!p.available ? "NO SAMPLE" : p.swapped ? "SWAPPED" : p.notesLabel(), cx, noteBase, notePaint);
             c.restore();
         }
+        if (pressPad != null) {
+            // Hold ring: fills clockwise while a pad is held; full = the picker opens.
+            long held = now - pressAt;
+            if (held >= HOLD_RING_DELAY_MS) {
+                Pad p = pressPad;
+                float s = p.size * scale;
+                float cx = originX + (p.x + p.size / 2f) * scale;
+                float cy = originY + (p.y + p.size / 2f) * scale;
+                float r = p.pedal ? s * 0.32f : s / 2f + 4 * scale;
+                holdPaint.setStrokeWidth(5 * scale);
+                float sweep = 360f * Math.min(1f, (held - HOLD_RING_DELAY_MS) / (float) (HOLD_MS - HOLD_RING_DELAY_MS));
+                dst.set(cx - r, cy - r, cx + r, cy + r);
+                c.drawArc(dst, -90f, sweep, false, holdPaint);
+            }
+            animating = true;
+        }
         if (animating) postInvalidateOnAnimation();
     }
 
@@ -365,29 +390,43 @@ final class PadStageView extends View {
                 if (listener != null) listener.onPadTapped(p);
             }
             // Holding one pad (and nothing else) opens its sound picker.
-            removeCallbacks(longPress);
-            pressPad = action == MotionEvent.ACTION_DOWN ? p : null;
-            if (pressPad != null) {
+            cancelHold();
+            if (action == MotionEvent.ACTION_DOWN && p != null) {
+                pressPad = p;
                 pressX = e.getX();
                 pressY = e.getY();
-                postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout());
+                pressAt = SystemClock.uptimeMillis();
+                postDelayed(longPress, HOLD_MS);
+                // Keep the page's ScrollView from taking the touch (and cancelling
+                // the hold) when a finger pressing a pad rolls a little.
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                postInvalidateOnAnimation();
             }
             return true;
         }
         if (action == MotionEvent.ACTION_MOVE && pressPad != null) {
-            float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
-            if (Math.abs(e.getX() - pressX) > slop || Math.abs(e.getY() - pressY) > slop) cancelLongPress();
+            // Generous: a finger pressed on glass drifts. A real drag still scrolls the page.
+            float slop = 3 * android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            if (Math.abs(e.getX() - pressX) > slop || Math.abs(e.getY() - pressY) > slop) cancelHold();
         }
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) cancelLongPress();
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) cancelHold();
         if (action == MotionEvent.ACTION_UP) performClick();
         return true;
     }
 
-    @Override
-    public void cancelLongPress() {
-        super.cancelLongPress();
-        pressPad = null;
+    /** Stops a pad hold (lifted, dragged, second finger, or the picker opened). */
+    private void cancelHold() {
         removeCallbacks(longPress);
+        if (pressPad == null) return;
+        pressPad = null;
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+        invalidate();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelHold();
+        super.onDetachedFromWindow();
     }
 
     @Override
