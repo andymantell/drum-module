@@ -40,6 +40,11 @@ Verified (on a Linux build machine, December 2026):
   of a UMC1820 working with Android.
 - The actual latency. The app reports estimates (see below); the real number needs a
   measurement.
+- The tablet layout (1.6.2): on a screen at least 720 dp wide in landscape, the Play tab
+  puts the kit on the left, sized to the screen height, with the other Play cards in a
+  scrolling side panel. On tablets (smallest width 600 dp or more) the app follows the
+  device rotation instead of staying portrait. This has only been checked in Robolectric
+  renders at 1280x800 and 800x1280 dp, not on a real tablet.
 - Which MIDI note numbers the xD3 sends for each pad. The debug panel shows the last note
   received, so you can check them against the kit's mapping.
 
@@ -262,6 +267,8 @@ the automatic start on plug-in, and any other interface.
 - Only the first two output channels (UMC1820 outputs 1 and 2) are used.
 - One MIDI input at a time; all MIDI channels are passed to sfizz.
 - One pad mapping for all kits (it is not saved per kit yet).
+- Tablets: only the Play tab has a landscape layout. Kits, Mix and Setup still use the
+  phone layout stretched to the full width.
 - arm64 only (add `x86_64` to `abiFilters` in `app/build.gradle` for the emulator).
 - The APK is signed with a public throwaway key. Fine for sideloading, not for
   distribution.

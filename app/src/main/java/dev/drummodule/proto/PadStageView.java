@@ -237,9 +237,12 @@ final class PadStageView extends View {
         scale = Math.min(w / DESIGN_W, h / DESIGN_H);
         originX = (w - DESIGN_W * scale) / 2f;
         originY = (h - DESIGN_H * scale) / 2f;
-        namePaint.setTextSize(10 * scale * 1.05f);
-        notePaint.setTextSize(9 * scale * 1.05f);
-        float halo = Math.max(2f, 3 * scale);
+        // Labels grow with the stage up to 1.6x their phone size, then stop
+        // (on a tablet the stage is ~2x and the labels got huge).
+        float textScale = Math.min(scale, Skin.dpf(1.6f));
+        namePaint.setTextSize(10 * textScale * 1.05f);
+        notePaint.setTextSize(9 * textScale * 1.05f);
+        float halo = Math.max(2f, 3 * textScale);
         namePaint.setShadowLayer(halo, 0, 0, Skin.PAPER);
         notePaint.setShadowLayer(halo, 0, 0, Skin.PAPER);
         ringPaint.setStrokeWidth(4 * scale);
