@@ -852,26 +852,15 @@ public class MainActivity extends Activity {
         col.addView(quick);
         col.addView(fxTab.buildMasterRow());
 
-        LinearLayout pa = Skin.card(this);
+        // Capture controls and sources live in the play-along sheet, opened
+        // from the quick card's options button.
         playAlong = new PlayAlongPanel(this);
-        View paView = playAlong.view();
-        Skin.styleTree(paView);
-        pa.addView(paView);
-        playAlongSection = section("Play along (YouTube etc.)", pa);
-        col.addView(playAlongSection);
         return col;
     }
 
-    private View playAlongSection;
-
-    /** The quick strip's options button: scroll the Play tab to the full play-along panel. */
+    /** The quick strip's options button: the play-along sheet. */
     private void showPlayAlongOptions() {
-        View page = tabPages[TAB_PLAY];
-        if (page instanceof ScrollView && playAlongSection != null) {
-            int y = 0;
-            for (View v = playAlongSection; v != null && v != page; v = (View) v.getParent()) y += v.getTop();
-            ((ScrollView) page).smoothScrollTo(0, y);
-        }
+        playAlong.openSheet();
     }
 
     private void showLastHit(String text, long velocity) {

@@ -44,6 +44,7 @@ public class ShadowNativeEngine {
     @Implementation protected static void setCaptureGain(float g) {}
     @Implementation protected static void setCaptureTargetMs(int ms) {}
     @Implementation protected static String captureStats() { return ""; }
+    @Implementation protected static double[] captureInfo() { return new double[10]; }
     // Metronome: a running click on beat 2, so the screenshots show lit beats.
     @Implementation protected static void metronomeSetBpm(float bpm) {}
     @Implementation protected static void metronomeSetTimeSignature(int beats, int mask) {}

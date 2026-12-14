@@ -144,4 +144,10 @@ final class NativeEngine {
 
     /** Master volume: linear gain 0..1 on the whole output (drums, click, play-along). */
     static native void setMasterVolume(float gain);
+
+    /**
+     * {active, input rate, buffer ms, target ms, rate trim ppm, input peak, mixed peak,
+     * underruns, skips, dropped frames}. Peaks reset on each call: poll from one place.
+     */
+    static native double[] captureInfo();
 }
