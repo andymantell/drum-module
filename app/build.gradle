@@ -12,8 +12,8 @@ android {
         // 29 = Android 10, the first version with the native AMidi API.
         minSdk 29
         targetSdk 36
-        versionCode 35
-        versionName '1.1.0'
+        versionCode 37
+        versionName '1.2.1'
 
         ndk {
             // The Oppo Find X9 Pro (and nearly every current phone) is arm64.

@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
 
     private Spinner audioSpinner, burstSpinner, midiSpinner;
     private EditText noteField;
-    private TextView statusView, statsView, diagView, lastHitView, mappingsView;
+    private TextView statsView, diagView, lastHitView, mappingsView;
     private Spinner kitNoteSpinner;
     private long lastHitCount = -1;
     private int lastPadNote = -1;
@@ -241,7 +241,7 @@ public class MainActivity extends Activity {
             String midi = openMidiDevice == null ? "none"
                     : openMidiDevice.getInfo().getProperties().getString(MidiDeviceInfo.PROPERTY_NAME, "?");
             String stats = NativeEngine.stats();
-            statsView.setText("Background: " + DrumService.serviceStatus + "\nOutput: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + stats);
+            statsView.setText("Last message: " + lastStatus + "\nBackground: " + DrumService.serviceStatus + "\nOutput: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + stats);
             updateChip(stats);
             updateTopBar();
             ui.postDelayed(this, 250);
@@ -577,8 +577,16 @@ public class MainActivity extends Activity {
             ui.post(() -> status(s));
             return;
         }
-        statusView.setText(s);
+        // No status strip any more (Andy): the last message is in Setup >
+        // Advanced > Debug, and failures pop up briefly so they aren't missed.
+        lastStatus = s;
+        String l = s.toLowerCase(java.util.Locale.ROOT);
+        if (l.contains("fail") || l.contains("could not") || l.contains("error")) {
+            android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show();
+        }
     }
+
+    private String lastStatus = "";
 
     private ArrayAdapter<String> adapter(List<String> items) {
         ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items);
@@ -599,13 +607,6 @@ public class MainActivity extends Activity {
         FrameLayout content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        statusView = Skin.text(this, "", 11, Skin.mono, Skin.BODY2);
-        statusView.setMaxLines(2);
-        statusView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        statusView.setBackgroundColor(Skin.WELL);
-        statusView.setPadding(Skin.dp(16), Skin.dp(6), Skin.dp(16), Skin.dp(6));
-        root.addView(statusView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(Skin.rule(this, 1.5f, Skin.INK));
         root.addView(buildTabBar());
 
@@ -680,6 +681,11 @@ public class MainActivity extends Activity {
         Skin.ellipsize(titleView);
         titles.addView(subtitleView);
         titles.addView(titleView);
+        // Play: which kit (download or imported folder) the program comes from.
+        kitTagline = Skin.text(this, "", 12, Skin.regular, Skin.MUTED);
+        Skin.ellipsize(kitTagline);
+        kitTagline.setVisibility(View.GONE);
+        titles.addView(kitTagline);
         bar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         LinearLayout chip = Skin.row(this, 7);
@@ -767,7 +773,13 @@ public class MainActivity extends Activity {
         updateTopBar();
     }
 
+    private TextView kitTagline;
+
     private void updateTopBar() {
+        String kitPath = loadingKitPath != null ? loadingKitPath : loadedKitPath;
+        String tag = currentTab == TAB_PLAY && kitPath != null ? KitImporter.sourceName(new File(kitPath), kitsDir()) : null;
+        kitTagline.setText(tag == null ? "" : tag);
+        kitTagline.setVisibility(tag == null ? View.GONE : View.VISIBLE);
         String title;
         if (currentTab == TAB_PLAY) title = loadingKitPath != null ? KitImporter.displayName(new File(loadingKitPath)) : loadedKitName();
         else if (currentTab == TAB_SETUP) title = SETUP_TITLES[setupPage];
@@ -791,8 +803,7 @@ public class MainActivity extends Activity {
 
     private String loadedKitName() {
         if (loadedKitPath == null) return "No kit loaded";
-        String n = new File(loadedKitPath).getName();
-        return n.toLowerCase(java.util.Locale.ROOT).endsWith(".sfz") ? n.substring(0, n.length() - 4) : n;
+        return KitImporter.displayName(new File(loadedKitPath));
     }
 
     /** Status chip: where audio goes and the one latency number we can actually measure there. */
