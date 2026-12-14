@@ -117,6 +117,7 @@ final class PadStageView extends View {
     private float pressX, pressY;
     private long pressAt;
     private final Paint holdPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Rect inkBounds = new android.graphics.Rect();
     private final Paint letterPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Path arcPath = new Path();
     private final Runnable longPress = () -> {
@@ -258,12 +259,16 @@ final class PadStageView extends View {
                 letterPaint.setTextSize(15 * u);
                 letterPaint.setLetterSpacing(0.2f / 15f);
                 // Lower when a maker's name runs round the top edge above it.
-                drawOnArc(c, l.size, cx, cy, (l.top != null ? 18 : 22) * u, Path.Direction.CW);
+                drawOnArc(c, l.size, cx, cy, (l.top == null ? 22 : p.cymbal ? 18 : 14) * u, Path.Direction.CW);
             }
             letterPaint.setTypeface(Skin.bold);
             if (l.top != null) {
-                String t = fitArc(l.top, 37 * u, u);
-                drawOnArc(c, t, cx, cy, 37 * u, Path.Direction.CW);
+                // A drum head's hoop starts about 40 out of 50, so its top line sits
+                // inside the circle the bottom line's letters reach (radius 34), the
+                // same distance in from the hoop. Cymbals have room to the edge.
+                float rt = (p.cymbal ? 37 : 29.5f) * u;
+                String t = fitArc(l.top, rt, u);
+                drawOnArc(c, t, cx, cy, rt, Path.Direction.CW);
             }
             if (l.bottom != null) {
                 String t = fitArc(l.bottom, 34 * u, u);
@@ -316,20 +321,21 @@ final class PadStageView extends View {
         float w = letterPaint.measureText(text);
         if (w > len) letterPaint.setTextSize(s * 0.15f * len / w);
         float mid = -(letterPaint.ascent() + letterPaint.descent()) / 2f;
-        for (int pass = 0; pass < 2; pass++) {
-            boolean light = pass == 0;
-            letterPaint.setColor(light ? 0xFFFFFFFF : 0xFF111111);
-            letterPaint.setAlpha(Math.round((light ? 0.6f : 0.78f) * 255));
-            letterPaint.setBlendMode(light ? null : BlendMode.MULTIPLY);
-            c.save();
-            c.translate(bx, by);
-            c.rotate(-90);
-            if (light) c.translate(-0.004f * s, 0.004f * s);
-            letterPaint.setTextAlign(Paint.Align.CENTER);
-            c.drawText(text, 0, mid, letterPaint);
-            letterPaint.setTextAlign(Paint.Align.LEFT);
-            c.restore();
-        }
+        // A light halo round dark letters, so they read over the footboard's ribs.
+        c.save();
+        c.translate(bx, by);
+        c.rotate(-90);
+        letterPaint.setTextAlign(Paint.Align.CENTER);
+        letterPaint.setStyle(Paint.Style.STROKE);
+        letterPaint.setStrokeJoin(Paint.Join.ROUND);
+        letterPaint.setStrokeWidth(letterPaint.getTextSize() * 0.22f);
+        letterPaint.setColor(0xF2F4F4F2);
+        c.drawText(text, 0, mid, letterPaint);
+        letterPaint.setStyle(Paint.Style.FILL);
+        letterPaint.setColor(0xFF111111);
+        c.drawText(text, 0, mid, letterPaint);
+        letterPaint.setTextAlign(Paint.Align.LEFT);
+        c.restore();
         letterPaint.setBlendMode(null);
     }
 
@@ -342,8 +348,10 @@ final class PadStageView extends View {
         arcPath.reset();
         arcPath.addCircle(cx, cy, r, dir);
         float len = (float) (2 * Math.PI * r);
-        float w = letterPaint.measureText(text) - letterPaint.getLetterSpacing() * letterPaint.getTextSize();
-        c.drawTextOnPath(text, arcPath, len * 0.75f - w / 2f, 0, letterPaint);
+        // Centre the ink, not the advance: letter spacing pads the advance unevenly.
+        letterPaint.getTextBounds(text, 0, text.length(), inkBounds);
+        float mid = (inkBounds.left + inkBounds.right) / 2f;
+        c.drawTextOnPath(text, arcPath, len * 0.75f - mid, 0, letterPaint);
     }
 
     /** Splits text into at most two lines that fit maxWidth (empty text gives no lines). */
