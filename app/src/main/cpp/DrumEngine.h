@@ -102,12 +102,28 @@ public:
     void resetNoteMap();
     // Hi-hat split: incoming padNote plays openNote or closedNote depending on
     // the current hi-hat pedal position (CC4 after CC mapping, 0 = open,
-    // 127 = closed). Pass -1 for both notes to remove the split.
+    // 127 = closed; closed from setHiHatPedal's closedFrom, default 64).
+    // Pass -1 for both notes to remove the split.
     void setHiHatSplit(int padNote, int openNote, int closedNote);
     // CC mapping: incoming CC fromCc is passed on as toCc, optionally inverted
     // (value -> 127 - value). Used to turn a module's pedal CC into CC4.
     void setCcMap(int fromCc, int toCc, bool invert);
     void resetCcMap(); // also removes all hi-hat splits
+
+    // Hi-hat pedal calibration (Setup > Hi-hat pedal). When pedalCc >= 0,
+    // incoming CC pedalCc is turned into CC4 through lut (128 entries, raw
+    // value -> CC4, 0 = open, 127 = closed) instead of the CC map. pedalCc -1
+    // turns the calibration off. closedFrom is where hi-hat splits switch to
+    // the closed note (CC4 >= closedFrom), calibrated or not.
+    void setHiHatPedal(int pedalCc, const uint8_t* lut, int closedFrom);
+    // App-made foot splash: when CC4 reaches closedFrom and then drops back
+    // below closedFrom - kSplashDrop within windowMs, play kitNote. -1 = off.
+    void setFootSplash(int kitNote, int windowMs);
+    // {last raw value of the pedal CC (-1 none), last CC4, closedFrom, splashes played}.
+    void hiHatState(int out[4]) const;
+    // CC4 ranges (lo << 8 | hi) that the loaded kit's regions on kitNote are limited to.
+    std::vector<uint16_t> kitPedalZones(int kitNote);
+    static constexpr int kSplashDrop = 24;
     int ccValue(int cc) const { return ccIn_[cc & 0x7F].load(std::memory_order_relaxed); }
     void lastHit(int64_t& count, int& note, int& velocity) const;
 
@@ -115,7 +131,8 @@ public:
     // maps[padNote * 128 + v]. maps must hold 128 * 128 bytes; 0 entries mean 1.
     void setVelocityMaps(const uint8_t* maps);
     // Every pad hit since `since` (at most the last kHitLogSize), oldest first,
-    // packed as padNote << 16 | raw velocity << 8 | played velocity. Returns
+    // packed as CC4 at the hit << 24 | padNote << 16 | raw velocity << 8 |
+    // played velocity. Returns
     // the total hit count, to pass as `since` next time.
     int64_t hitsSince(int64_t since, std::vector<uint32_t>& out) const;
     static constexpr int kHitLogSize = 256;
@@ -179,12 +196,13 @@ private:
         const int n = note & 0x7F;
         const int open = hhOpen_[n].load(std::memory_order_relaxed);
         if (open < 128) {
-            return hhPedal_.load(std::memory_order_relaxed) >= kHiHatClosedFrom
+            return hhPedal_.load(std::memory_order_relaxed) >= hhClosedFrom_.load(std::memory_order_relaxed)
                 ? hhClosed_[n].load(std::memory_order_relaxed) : open;
         }
         return noteMap_[n].load(std::memory_order_relaxed);
     }
-    static constexpr int kHiHatClosedFrom = 64;
+    static constexpr int kHiHatClosedFrom = 64; // default for hhClosedFrom_
+    void footSplashCheck(int cc4);
 
     static constexpr int kMaxBlock = 1024;
 
@@ -234,6 +252,16 @@ private:
     std::mutex layersMutex_;
     std::array<std::vector<uint8_t>, 128> kitLayers_;
     std::atomic<int> hhPedal_ { 0 };                    // last CC4 value sent to sfizz
+    std::atomic<int> hhClosedFrom_ { kHiHatClosedFrom };
+    std::atomic<int> pedalCc_ { -1 };                   // calibrated pedal CC, -1 = off
+    std::atomic<int> pedalRaw_ { -1 };
+    std::array<std::atomic<uint8_t>, 128> pedalLut_ {};
+    std::atomic<int> splashNote_ { -1 };
+    std::atomic<int> splashWindowMs_ { 200 };
+    std::atomic<int64_t> splashes_ { 0 };
+    int64_t closedAtNs_ = -1;                           // audio thread: when CC4 last reached closed
+    bool splashArmed_ = false;
+    std::array<std::vector<uint16_t>, 128> kitZones_;   // guarded by layersMutex_
     std::atomic<int64_t> ccMessages_ { 0 };
     std::atomic<bool> clickMode_ { false };
     std::atomic<bool> pendingClick_ { false };

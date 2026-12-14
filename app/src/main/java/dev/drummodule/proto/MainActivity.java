@@ -267,6 +267,7 @@ public class MainActivity extends Activity {
             updateLastHit();
             updateLoadElapsed();
             if (currentTab == TAB_SETUP && setupPage == SETUP_VELOCITY) velocityPanel.tick();
+            if (currentTab == TAB_SETUP && setupPage == SETUP_HIHAT) hiHatPanel.tick();
             boolean lit = android.os.SystemClock.uptimeMillis() < midiDotUntil;
             if (lit != chipDotLit) {
                 chipDotLit = lit;
@@ -1359,19 +1360,29 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ Setup tab
 
-    private static final int SETUP_MAIN = 0, SETUP_MAPPING = 1, SETUP_LEARN = 2, SETUP_ADVANCED = 3, SETUP_VELOCITY = 4;
-    private static final String[] SETUP_TITLES = { "Setup", "Pad mapping", "Learn my module", "Advanced", "Velocity" };
-    private final View[] setupPages = new View[5];
+    private static final int SETUP_MAIN = 0, SETUP_MAPPING = 1, SETUP_LEARN = 2, SETUP_ADVANCED = 3, SETUP_VELOCITY = 4,
+            SETUP_HIHAT = 5;
+    private static final String[] SETUP_TITLES = { "Setup", "Pad mapping", "Learn my module", "Advanced", "Velocity",
+            "Hi-hat pedal" };
+    private final View[] setupPages = new View[6];
     private int setupPage = SETUP_MAIN;
     private TextView presetNavSub;
     private VelocitySettings velocitySettings;
     private VelocityPanel velocityPanel;
+    private HiHatSettings hiHatSettings;
+    private HiHatPanel hiHatPanel;
+
+    private HiHatSettings hiHat() {
+        if (hiHatSettings == null) hiHatSettings = new HiHatSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        return hiHatSettings;
+    }
 
     private void showSetupPage(int p) {
         setupPage = p;
         for (int i = 0; i < setupPages.length; i++) setupPages[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
         if (tabPages[TAB_SETUP] != null) tabPages[TAB_SETUP].scrollTo(0, 0);
         if (p == SETUP_VELOCITY) velocityPanel.onShown();
+        if (p == SETUP_HIHAT) hiHatPanel.onShown();
         updateTopBar();
     }
 
@@ -1382,6 +1393,7 @@ public class MainActivity extends Activity {
         setupPages[SETUP_LEARN] = buildSetupLearn();
         setupPages[SETUP_ADVANCED] = buildSetupAdvanced();
         setupPages[SETUP_VELOCITY] = buildSetupVelocity();
+        setupPages[SETUP_HIHAT] = buildSetupHiHat();
         for (View v : setupPages) frame.addView(v);
         for (int i = 0; i < setupPages.length; i++) setupPages[i].setVisibility(i == SETUP_MAIN ? View.VISIBLE : View.GONE);
         return frame;
@@ -1439,7 +1451,9 @@ public class MainActivity extends Activity {
                 Skin.navRow(this, "Learn my module", "Hit each pad when asked; the app records its notes", false,
                         v -> showSetupPage(SETUP_LEARN)),
                 Skin.navRow(this, "Velocity check", "Play soft to hard; see how your module's velocities fit the kit",
-                        false, v -> showSetupPage(SETUP_VELOCITY))));
+                        false, v -> showSetupPage(SETUP_VELOCITY)),
+                Skin.navRow(this, "Hi-hat pedal", "See where the hi-hat opens and closes; calibrate the pedal",
+                        false, v -> showSetupPage(SETUP_HIHAT))));
         col.addView(Skin.navRow(this, "Advanced: latency, phone audio, debug", null, true,
                 v -> showSetupPage(SETUP_ADVANCED)));
         return col;
@@ -1536,6 +1550,53 @@ public class MainActivity extends Activity {
             }
         }, velocitySettings);
         velocityPanel.buildPage(col);
+        return col;
+    }
+
+    private View buildSetupHiHat() {
+        LinearLayout col = pageColumn();
+        col.addView(Skin.backLink(this, "Setup", v -> showSetupPage(SETUP_MAIN)));
+        hiHatPanel = new HiHatPanel(this, new HiHatPanel.Host() {
+            @Override
+            public int mappedPedalCc() {
+                for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
+                    if (e.getValue()[0] == 4) return e.getKey();
+                return 4;
+            }
+
+            @Override
+            public boolean mappedPedalInverted() {
+                for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
+                    if (e.getValue()[0] == 4) return e.getValue()[1] != 0;
+                return false;
+            }
+
+            @Override
+            public java.util.Map<Integer, int[]> hiHatSplits() {
+                return hhSplits;
+            }
+
+            @Override
+            public int appNoteFor(int padNote) {
+                return noteMap[padNote & 0x7F];
+            }
+
+            @Override
+            public int kitNote(int appNote) {
+                return MainActivity.this.kitNote(appNote);
+            }
+
+            @Override
+            public void apply() {
+                hiHat().apply(MainActivity.this.kitNote(HiHatSettings.SPLASH_APP_NOTE));
+            }
+
+            @Override
+            public void status(String message) {
+                MainActivity.this.status(message);
+            }
+        }, hiHat());
+        hiHatPanel.buildPage(col);
         return col;
     }
 
@@ -1653,6 +1714,8 @@ public class MainActivity extends Activity {
             NativeEngine.setHiHatSplit(e.getKey(), kitNote(e.getValue()[0]), kitNote(e.getValue()[1]));
         for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
             NativeEngine.setCcMap(e.getKey(), e.getValue()[0], e.getValue()[1] != 0);
+        // Hi-hat pedal calibration and splash (Setup > Hi-hat pedal); the splash note follows the kit.
+        hiHat().apply(kitNote(HiHatSettings.SPLASH_APP_NOTE));
     }
 
     // ------------------------------------------------------------------ presets
