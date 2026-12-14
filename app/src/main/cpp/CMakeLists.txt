@@ -37,7 +37,10 @@ find_package(oboe REQUIRED CONFIG)
 
 add_library(drumengine SHARED
     DrumEngine.cpp
+    DrumFx.cpp
+    Metronome.cpp
     MidiParser.cpp
+    SfzGroupRouting.cpp
     jni_bridge.cpp
     usb/UacDescriptors.cpp
     usb/UsbAudioDriver.cpp
@@ -46,7 +49,12 @@ add_library(drumengine SHARED
 
 target_compile_options(drumengine PRIVATE -Wall -Wextra -O2)
 
+# SfzGroupRouting.cpp reads sfizz's internal region list (see its header),
+# so the target needs sfizz's internal include paths and the same defines the
+# library was compiled with (sfizz::compile_options).
 target_link_libraries(drumengine
+    sfizz::internal
+    sfizz::compile_options
     sfizz::static
     oboe::oboe
     amidi

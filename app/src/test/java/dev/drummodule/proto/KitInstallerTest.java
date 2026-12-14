@@ -1,0 +1,317 @@
+package dev.drummodule.proto;
+
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+/**
+ * The store's install recipes against a local HTTP server: download (with
+ * resume and redirects), checksum, zip and tar.bz2 unpacking, top-folder
+ * stripping, the manifest, and the Installed list honouring it.
+ *
+ * Set KITSTORE_REAL_DIR to a folder holding real catalogue archives (named as
+ * in their URLs) to also run each matching catalogue entry end to end.
+ */
+public class KitInstallerTest {
+    @Rule public TemporaryFolder tmp = new TemporaryFolder();
+
+    private final Map<String, byte[]> files = new ConcurrentHashMap<>();
+    private final Map<String, File> realFiles = new ConcurrentHashMap<>();
+    private final AtomicInteger rangeRequests = new AtomicInteger();
+    private volatile int truncateAt = -1; // simulate a dropped connection once
+
+    private java.net.ServerSocket socket;
+    private Thread serverThread;
+
+    /** A minimal HTTP/1.0 server (the JDK's HttpServer isn't on the Android test classpath). */
+    @Before
+    public void start() throws IOException {
+        socket = new java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"));
+        serverThread = new Thread(() -> {
+            while (!socket.isClosed()) {
+                try (java.net.Socket s = socket.accept()) {
+                    serve(s);
+                } catch (IOException ignored) {
+                }
+            }
+        });
+        serverThread.setDaemon(true);
+        serverThread.start();
+    }
+
+    private void serve(java.net.Socket s) throws IOException {
+        java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
+        String req = r.readLine();
+        if (req == null) return;
+        String path = req.split(" ")[1];
+        String range = null, line;
+        while ((line = r.readLine()) != null && !line.isEmpty()) {
+            if (line.toLowerCase(java.util.Locale.ROOT).startsWith("range:")) range = line.substring(6).trim();
+        }
+        OutputStream o = s.getOutputStream();
+        if (path.startsWith("/redirect/")) {
+            head(o, "302 Found", "Location: /" + path.substring("/redirect/".length()));
+            return;
+        }
+        File real = realFiles.get(path);
+        if (real != null) {
+            long from = range == null ? 0 : Long.parseLong(range.substring("bytes=".length(), range.indexOf('-')));
+            head(o, from > 0 ? "206 Partial Content" : "200 OK", "Content-Length: " + (real.length() - from));
+            try (java.io.InputStream in = new java.io.FileInputStream(real)) {
+                in.skip(from);
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+            }
+            o.flush();
+            return;
+        }
+        boolean chunked = path.startsWith("/chunked/");
+        byte[] body = files.get(chunked ? path.substring("/chunked".length()) : path);
+        if (body == null) {
+            head(o, "404 Not Found", "Content-Length: 0");
+            return;
+        }
+        int from = 0;
+        if (range != null && !chunked) {
+            rangeRequests.incrementAndGet();
+            from = Integer.parseInt(range.substring("bytes=".length(), range.indexOf('-')));
+            head(o, "206 Partial Content", "Content-Range: bytes " + from + "-" + (body.length - 1) + "/" + body.length
+                    + "\r\nContent-Length: " + (body.length - from));
+        } else if (chunked) {
+            head(o, "200 OK", "Connection: close"); // no length: body ends when the socket closes
+        } else {
+            head(o, "200 OK", "Content-Length: " + body.length);
+        }
+        int end = body.length;
+        if (truncateAt > 0 && from == 0) {
+            end = truncateAt;
+            truncateAt = -1;
+        }
+        o.write(body, from, end - from);
+        o.flush();
+    }
+
+    private static void head(OutputStream o, String status, String headers) throws IOException {
+        o.write(("HTTP/1.0 " + status + "\r\n" + headers + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    @After
+    public void stop() throws IOException {
+        socket.close();
+    }
+
+    private String url(String path) {
+        return "http://127.0.0.1:" + socket.getLocalPort() + path;
+    }
+
+    // ------------------------------------------------------------------ tests
+
+    @Test
+    public void zipWithTopFolderInstallsAndListsOnlyManifestEntries() throws Exception {
+        byte[] zip = zip("Kit_1/", "Kit_1/Kit One.sfz", "<region> sample=s/a.wav",
+                "Kit_1/s/a.wav", "RIFF....", "Kit_1/Programs/helper.sfz", "// helper");
+        files.put("/kit1.zip", zip);
+        KitCatalog.Kit k = kit("t1", url("/redirect/kit1.zip"), KitCatalog.Format.ZIP, true, zip.length, sha(zip),
+                new KitCatalog.Entry("Kit One.sfz", "Kit one"));
+        File kits = tmp.newFolder("kits");
+        File dest = new KitInstaller(kits).install(k, (s, d, t) -> {});
+
+        assertEquals(new File(kits, "store-t1"), dest);
+        assertTrue(new File(dest, "s/a.wav").isFile());
+        assertTrue(KitInstaller.isInstalled(kits, k));
+        assertFalse("download removed", KitInstaller.partFile(kits, k).exists());
+        List<File> listed = KitImporter.findSfzFiles(kits);
+        assertEquals(1, listed.size()); // helper.sfz is hidden
+        assertEquals("Kit one", KitImporter.displayName(listed.get(0)));
+    }
+
+    @Test
+    public void resumesAfterADroppedConnection() throws Exception {
+        byte[] zip = zip("a.sfz", "x", "big.wav", new String(new byte[300_000], StandardCharsets.ISO_8859_1));
+        files.put("/kit2.zip", zip);
+        KitCatalog.Kit k = kit("t2", url("/kit2.zip"), KitCatalog.Format.ZIP, false, zip.length, sha(zip),
+                new KitCatalog.Entry("a.sfz", "A"));
+        File kits = tmp.newFolder("kits");
+        truncateAt = zip.length / 2;
+        try {
+            new KitInstaller(kits).install(k, (s, d, t) -> {});
+            fail("expected the short download to fail");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("resume"));
+        }
+        assertTrue(KitInstaller.partFile(kits, k).length() > 0);
+        new KitInstaller(kits).install(k, (s, d, t) -> {});
+        assertEquals(1, rangeRequests.get());
+        assertTrue(KitInstaller.isInstalled(kits, k));
+    }
+
+    @Test
+    public void badChecksumIsRejectedAndDeleted() throws Exception {
+        byte[] zip = zip("a.sfz", "x");
+        files.put("/kit3.zip", zip);
+        KitCatalog.Kit k = kit("t3", url("/kit3.zip"), KitCatalog.Format.ZIP, false, zip.length,
+                "00" + sha(zip).substring(2), new KitCatalog.Entry("a.sfz", "A"));
+        File kits = tmp.newFolder("kits");
+        try {
+            new KitInstaller(kits).install(k, (s, d, t) -> {});
+            fail("expected checksum failure");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage().contains("checksum"));
+        }
+        assertFalse(KitInstaller.partFile(kits, k).exists());
+        assertFalse(KitInstaller.isInstalled(kits, k));
+    }
+
+    @Test
+    public void unknownSizeSnapshotZip() throws Exception {
+        byte[] zip = zip("Repo-abc123/", "Repo-abc123/Stereo/Kit.sfz", "x", "Repo-abc123/Data/k.flac", "fLaC");
+        files.put("/snap.zip", zip);
+        KitCatalog.Kit k = kit("t4", url("/chunked/snap.zip"), KitCatalog.Format.ZIP, true, 0, null,
+                new KitCatalog.Entry("Stereo/Kit.sfz", "Kit"));
+        File kits = tmp.newFolder("kits");
+        File dest = new KitInstaller(kits).install(k, (s, d, t) -> {});
+        assertTrue(new File(dest, "Data/k.flac").isFile());
+    }
+
+    @Test
+    public void tarBz2WithFilesAtRoot() throws Exception {
+        byte[] tbz = tarBz2("ALL.sfz", "<region> sample=OH\\kick_1.wav", "OH/kick_1.wav", "RIFF");
+        files.put("/sal.tar.bz2", tbz);
+        KitCatalog.Kit k = kit("t5", url("/sal.tar.bz2"), KitCatalog.Format.TAR_BZ2, false, tbz.length, sha(tbz),
+                new KitCatalog.Entry("ALL.sfz", "All"));
+        File kits = tmp.newFolder("kits");
+        File dest = new KitInstaller(kits).install(k, (s, d, t) -> {});
+        assertTrue(new File(dest, "OH/kick_1.wav").isFile());
+        assertEquals("All", KitImporter.displayName(new File(dest, "ALL.sfz")));
+    }
+
+    @Test
+    public void missingEntryFailsClearly() throws Exception {
+        byte[] zip = zip("other.sfz", "x");
+        files.put("/kit6.zip", zip);
+        KitCatalog.Kit k = kit("t6", url("/kit6.zip"), KitCatalog.Format.ZIP, false, zip.length, sha(zip),
+                new KitCatalog.Entry("expected.sfz", "E"));
+        File kits = tmp.newFolder("kits");
+        try {
+            new KitInstaller(kits).install(k, (s, d, t) -> {});
+            fail("expected failure");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage().contains("expected.sfz"));
+        }
+        assertFalse(new File(kits, "store-t6").exists());
+    }
+
+    @Test(expected = IOException.class)
+    public void refusesPathsThatEscape() throws Exception {
+        KitInstaller.target(tmp.newFolder("d"), "../../etc/evil", null);
+    }
+
+    @Test
+    public void catalogueIsWellFormed() {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (KitCatalog.Kit k : KitCatalog.KITS) {
+            assertTrue("duplicate id " + k.id, ids.add(k.id));
+            assertTrue(k.url, k.url.startsWith("https://"));
+            assertTrue(k.homepage, k.homepage.startsWith("https://"));
+            assertFalse(k.id + " has no entries", k.entries.isEmpty());
+            assertTrue(k.id + " needs a size", k.downloadBytes > 0 || k.installBytes > 0);
+            if (k.sha256 != null) assertEquals(64, k.sha256.length());
+            if (k.sha256 != null) assertTrue("checksummed downloads need an exact size", k.downloadBytes > 0);
+        }
+    }
+
+    /** Optional: real archives from the catalogue, served locally. */
+    @Test
+    public void realArchivesIfAvailable() throws Exception {
+        String dir = System.getenv("KITSTORE_REAL_DIR");
+        if (dir == null) return;
+        for (KitCatalog.Kit real : KitCatalog.KITS) {
+            String name = real.url.substring(real.url.lastIndexOf('/') + 1);
+            File f = new File(dir, name);
+            if (!f.isFile()) continue;
+            realFiles.put("/real/" + name, f);
+            KitCatalog.Kit k = new KitCatalog.Kit(real.id, real.name, real.source, real.author, real.licence,
+                    real.licenceUrl, real.homepage, real.desc, url("/real/" + name), real.format,
+                    real.stripTopFolder, real.downloadBytes, real.installBytes, real.sha256, real.recipe,
+                    real.entries.toArray(new KitCatalog.Entry[0])).withCopies(real.copies);
+            String keep = System.getenv("KITSTORE_KEEP_DIR"); // keep installs, e.g. to load them in sfizz
+            File kits = keep != null ? new File(keep) : tmp.newFolder("real-" + real.id);
+            kits.mkdirs();
+            long t0 = System.currentTimeMillis();
+            new KitInstaller(kits).install(k, (s, d, t) -> {});
+            List<File> listed = new java.util.ArrayList<>();
+            String prefix = KitInstaller.installDir(kits, k).getPath() + File.separator;
+            for (File s : KitImporter.findSfzFiles(kits)) if (s.getPath().startsWith(prefix)) listed.add(s);
+            assertEquals(real.id, real.entries.size(), listed.size());
+            System.out.println("real archive OK: " + real.id + " in " + (System.currentTimeMillis() - t0) + " ms -> " + listed);
+            if (keep == null) KitInstaller.deleteTree(kits);
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static KitCatalog.Kit kit(String id, String url, KitCatalog.Format f, boolean strip, long bytes,
+            String sha, KitCatalog.Entry... entries) {
+        return new KitCatalog.Kit(id, "Test " + id, "test", "me", "CC0", "https://x", "https://x", "d", url, f,
+                strip, bytes, 1 << 20, sha, "r", entries);
+    }
+
+    private static byte[] zip(String... nameThenContent) throws IOException {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(bo)) {
+            for (int i = 0; i < nameThenContent.length; ) {
+                String n = nameThenContent[i++];
+                z.putNextEntry(new ZipEntry(n));
+                if (!n.endsWith("/")) z.write(nameThenContent[i++].getBytes(StandardCharsets.ISO_8859_1));
+                z.closeEntry();
+            }
+        }
+        return bo.toByteArray();
+    }
+
+    private static byte[] tarBz2(String... nameThenContent) throws IOException {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        try (TarArchiveOutputStream t = new TarArchiveOutputStream(new BZip2CompressorOutputStream(bo))) {
+            for (int i = 0; i < nameThenContent.length; i += 2) {
+                byte[] b = nameThenContent[i + 1].getBytes(StandardCharsets.UTF_8);
+                TarArchiveEntry e = new TarArchiveEntry(nameThenContent[i]);
+                e.setSize(b.length);
+                t.putArchiveEntry(e);
+                t.write(b);
+                t.closeArchiveEntry();
+            }
+        }
+        return bo.toByteArray();
+    }
+
+    private static String sha(byte[] b) throws Exception {
+        StringBuilder s = new StringBuilder();
+        for (byte x : MessageDigest.getInstance("SHA-256").digest(b)) s.append(String.format("%02x", x));
+        return s.toString();
+    }
+}

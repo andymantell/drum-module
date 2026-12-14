@@ -2,6 +2,7 @@
 
 #include <amidi/AMidi.h>
 
+#include <ctime>
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -193,6 +194,63 @@ JNIEXPORT jstring JNICALL JNI_FN(stats)(JNIEnv* env, jclass)
     return env->NewStringUTF(engine().statsText().c_str());
 }
 
+// ---------------------------------------------------------------------------
+// Metronome
+// ---------------------------------------------------------------------------
+
+JNIEXPORT void JNICALL JNI_FN(metronomeSetBpm)(JNIEnv*, jclass, jfloat bpm)
+{
+    engine().metronome().setBpm(bpm);
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeSetTimeSignature)(JNIEnv*, jclass, jint beatsPerBar, jint accentMask)
+{
+    engine().metronome().setTimeSignature(beatsPerBar, uint32_t(accentMask));
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeSetSound)(JNIEnv*, jclass, jint sound)
+{
+    engine().metronome().setSound(sound);
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeSetLevel)(JNIEnv*, jclass, jfloat level)
+{
+    engine().metronome().setLevel(level);
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeStart)(JNIEnv*, jclass)
+{
+    engine().metronome().start();
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeStop)(JNIEnv*, jclass)
+{
+    engine().metronome().stop();
+}
+
+JNIEXPORT void JNICALL JNI_FN(metronomeCountIn)(JNIEnv*, jclass, jint bars, jboolean keepRunning)
+{
+    engine().metronome().countIn(bars, keepRunning);
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(metronomeTap)(JNIEnv*, jclass)
+{
+    timespec ts {};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return engine().metronome().tap(int64_t(ts.tv_sec) * 1000000000LL + ts.tv_nsec);
+}
+
+// Returns {running 0/1, beat in bar (-1 = none), total clicks, count-in clicks
+// left, count-ins finished, bpm x 100}.
+JNIEXPORT jlongArray JNICALL JNI_FN(metronomeState)(JNIEnv* env, jclass)
+{
+    const Metronome::State st = engine().metronome().state();
+    jlong vals[6] = { st.running ? 1 : 0, st.beat, st.beats, st.countInLeft, st.countInsDone,
+                      jlong(st.bpm * 100.0f + 0.5f) };
+    jlongArray arr = env->NewLongArray(6);
+    env->SetLongArrayRegion(arr, 0, 6, vals);
+    return arr;
+}
 
 // ---- Playback capture (other apps' audio mixed into the output) ----
 
@@ -227,9 +285,56 @@ JNIEXPORT void JNICALL JNI_FN(setCaptureTargetMs)(JNIEnv*, jclass, jint ms)
     engine().capture().setTargetMs(ms);
 }
 
+// {active, input rate, buffer ms, target ms, rate trim ppm, input peak, mixed
+//  peak, underruns, skips, dropped frames}. Peaks are since the last call, so
+// only one caller (the play-along panel) should poll this.
+JNIEXPORT jdoubleArray JNICALL JNI_FN(captureInfo)(JNIEnv* env, jclass)
+{
+    CaptureMixer& c = engine().capture();
+    const CaptureMixer::Stats st = c.takeStats();
+    const double rate = std::max(1, c.inputRate());
+    const jdouble v[10] = { c.active() ? 1.0 : 0.0, double(c.inputRate()), st.fillFrames * 1000.0 / rate,
+                            double(c.targetMs()), double(st.ratioPpm), double(st.inPeak), double(st.outPeak),
+                            double(st.underruns), double(st.skips), double(st.overflowFrames) };
+    jdoubleArray a = env->NewDoubleArray(10);
+    env->SetDoubleArrayRegion(a, 0, 10, v);
+    return a;
+}
+
 JNIEXPORT jstring JNICALL JNI_FN(captureStats)(JNIEnv* env, jclass)
 {
     return env->NewStringUTF(engine().captureStatsText().c_str());
+}
+
+// ---------------------------------------------------------------------------
+// Drum-bus FX and master volume
+// ---------------------------------------------------------------------------
+
+JNIEXPORT void JNICALL JNI_FN(fxSetCompressor)(JNIEnv*, jclass, jboolean on, jfloat thresholdDb, jfloat ratio,
+                                               jfloat attackMs, jfloat releaseMs, jfloat makeupDb)
+{
+    engine().fx().setCompressor(on, thresholdDb, ratio, attackMs, releaseMs, makeupDb);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetReverb)(JNIEnv*, jclass, jboolean on, jint type, jfloat size, jfloat decaySeconds,
+                                           jfloat mix)
+{
+    engine().fx().setReverb(on, type, size, decaySeconds, mix);
+}
+
+JNIEXPORT void JNICALL JNI_FN(fxSetSend)(JNIEnv*, jclass, jint group, jfloat level)
+{
+    engine().fx().setSend(group, level);
+}
+
+JNIEXPORT jfloat JNICALL JNI_FN(fxTakeGainReduction)(JNIEnv*, jclass)
+{
+    return engine().fx().takeGainReductionDb();
+}
+
+JNIEXPORT void JNICALL JNI_FN(setMasterVolume)(JNIEnv*, jclass, jfloat gain)
+{
+    engine().setMasterVolume(gain);
 }
 
 } // extern "C"

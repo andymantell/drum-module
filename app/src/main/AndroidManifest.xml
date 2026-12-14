@@ -7,6 +7,9 @@
 
     <!-- Keep running with YouTube in front (foreground service), and play-along:
          capture other apps' audio and mix it into the drums. -->
+    <!-- Kit store: download free kits. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />

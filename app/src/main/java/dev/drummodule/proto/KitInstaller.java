@@ -1,0 +1,447 @@
+package dev.drummodule.proto;
+
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Enumeration;
+import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
+
+/**
+ * Runs one catalogue kit's install recipe: download (resumable), verify,
+ * unpack into the kits folder, and write a small manifest naming the playable
+ * .sfz files. Plain Java (no Android classes) so it can be unit tested.
+ *
+ * Layout under kitsDir:
+ *   .store/&lt;id&gt;.part     the download in progress (kept on cancel, resumed later)
+ *   .store/&lt;id&gt;.unpack/  unpacking happens here, then it is renamed into place
+ *   store-&lt;id&gt;/          the installed kit, with MANIFEST inside
+ */
+final class KitInstaller {
+    static final String MANIFEST = ".kitstore";
+
+    enum Stage { DOWNLOADING, VERIFYING, UNPACKING, DONE }
+
+    interface Listener {
+        /** done/total in bytes; total is 0 when unknown. */
+        void onProgress(Stage stage, long done, long total);
+    }
+
+    /** The user stopped the install (not a network timeout). */
+    static final class CancelledException extends IOException {
+        CancelledException() {
+            super("Cancelled");
+        }
+    }
+
+    private final File kitsDir;
+    private final AtomicBoolean cancelled = new AtomicBoolean();
+
+    KitInstaller(File kitsDir) {
+        this.kitsDir = kitsDir;
+    }
+
+    void cancel() {
+        cancelled.set(true);
+    }
+
+    static File installDir(File kitsDir, KitCatalog.Kit kit) {
+        return new File(kitsDir, kit.folder());
+    }
+
+    static boolean isInstalled(File kitsDir, KitCatalog.Kit kit) {
+        return new File(installDir(kitsDir, kit), MANIFEST).isFile();
+    }
+
+    static File partFile(File kitsDir, KitCatalog.Kit kit) {
+        return new File(new File(kitsDir, ".store"), kit.id + ".part");
+    }
+
+    /** Bytes still free where kits live, minus what this kit needs (negative = not enough). */
+    static long spareBytes(File kitsDir, KitCatalog.Kit kit) {
+        File part = partFile(kitsDir, kit);
+        long have = part.isFile() ? part.length() : 0;
+        long download = Math.max(kit.downloadBytes, kit.installBytes) - have;
+        long margin = 200L << 20;
+        return kitsDir.getUsableSpace() - download - kit.installBytes - margin;
+    }
+
+    /** Runs the whole recipe. Throws CancelledException when cancelled. */
+    File install(KitCatalog.Kit kit, Listener l) throws IOException {
+        File work = new File(kitsDir, ".store");
+        if (!work.isDirectory() && !work.mkdirs()) throw new IOException("Could not create " + work);
+        File part = partFile(kitsDir, kit);
+        download(kit, part, l);
+        verify(kit, part, l);
+
+        File unpack = new File(work, kit.id + ".unpack");
+        deleteTree(unpack);
+        if (!unpack.mkdirs()) throw new IOException("Could not create " + unpack);
+        if (kit.format == KitCatalog.Format.ZIP) unzip(part, unpack, kit.stripTopFolder, l);
+        else untarBz2(part, unpack, kit.stripTopFolder, l);
+
+        for (String[] c : kit.copies) {
+            File from = target(unpack, c[0], null), to = target(unpack, c[1], null);
+            if (from == null || to == null || !from.isFile()) continue; // reported as missing below
+            java.nio.file.Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        StringBuilder missing = new StringBuilder();
+        for (KitCatalog.Entry e : kit.entries) {
+            if (!new File(unpack, e.path).isFile()) missing.append(missing.length() > 0 ? ", " : "").append(e.path);
+        }
+        if (missing.length() > 0) {
+            deleteTree(unpack);
+            throw new IOException("The download doesn't contain the expected kit file(s): " + missing
+                    + ". The source may have changed; the store entry needs updating.");
+        }
+        writeManifest(kit, unpack);
+
+        File dest = installDir(kitsDir, kit);
+        deleteTree(dest);
+        if (!unpack.renameTo(dest)) throw new IOException("Could not move the kit into " + dest);
+        if (!part.delete()) part.deleteOnExit();
+        l.onProgress(Stage.DONE, 1, 1);
+        return dest;
+    }
+
+    /** Removes an installed kit and any half-finished download of it. */
+    static void uninstall(File kitsDir, KitCatalog.Kit kit) {
+        deleteTree(installDir(kitsDir, kit));
+        deleteTree(new File(new File(kitsDir, ".store"), kit.id + ".unpack"));
+        //noinspection ResultOfMethodCallIgnored
+        partFile(kitsDir, kit).delete();
+    }
+
+    // ------------------------------------------------------------------ download
+
+    private void download(KitCatalog.Kit kit, File part, Listener l) throws IOException {
+        long have = part.isFile() ? part.length() : 0;
+        if (kit.downloadBytes > 0 && have == kit.downloadBytes) return; // finished earlier
+        if (kit.downloadBytes > 0 && have > kit.downloadBytes) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+            have = 0;
+        }
+        // GitHub snapshot zips are generated on the fly and can't be resumed.
+        if (kit.downloadBytes == 0 && have > 0) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+            have = 0;
+        }
+
+        HttpURLConnection c = open(kit.url, have);
+        try {
+            int code = c.getResponseCode();
+            boolean append;
+            if (code == HttpURLConnection.HTTP_PARTIAL && have > 0) {
+                append = true;
+            } else if (code == HttpURLConnection.HTTP_OK) {
+                append = false;
+                have = 0;
+            } else if (code == 416 && kit.downloadBytes > 0 && have == kit.downloadBytes) {
+                return;
+            } else {
+                throw new IOException("Download failed: HTTP " + code + " from " + c.getURL().getHost());
+            }
+            long total = kit.downloadBytes;
+            if (total == 0) {
+                long len = c.getContentLengthLong();
+                if (len > 0) total = len;
+            }
+            byte[] buf = new byte[1 << 16];
+            long done = have, lastReport = 0;
+            try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part, append)) {
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (cancelled.get()) throw new CancelledException();
+                    out.write(buf, 0, n);
+                    done += n;
+                    if (done - lastReport >= (256 << 10)) {
+                        lastReport = done;
+                        l.onProgress(Stage.DOWNLOADING, done, total);
+                    }
+                }
+            } catch (CancelledException e) {
+                throw e;
+            } catch (IOException e) {
+                throw new IOException("Download interrupted at " + (done >> 20) + " MB ("
+                        + e.getMessage() + "). Tap again to resume.", e);
+            }
+            l.onProgress(Stage.DOWNLOADING, done, total);
+            if (kit.downloadBytes > 0 && done != kit.downloadBytes) {
+                throw new IOException("Download stopped early (" + (done >> 20) + " of "
+                        + (kit.downloadBytes >> 20) + " MB). Tap again to resume.");
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static HttpURLConnection open(String url, long from) throws IOException {
+        // Follow redirects by hand: GitHub releases and archive.org both redirect
+        // to another host, and we want to keep the Range header on each hop.
+        String u = url;
+        for (int hop = 0; hop < 8; hop++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+            c.setRequestProperty("User-Agent", "DrumModule-KitStore/1");
+            c.setRequestProperty("Accept-Encoding", "identity");
+            if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
+            int code = c.getResponseCode();
+            if (code >= 300 && code < 400 && code != 304) {
+                String loc = c.getHeaderField("Location");
+                c.disconnect();
+                if (loc == null) throw new IOException("Redirect without a location from " + u);
+                u = new URL(new URL(u), loc).toString();
+                continue;
+            }
+            return c;
+        }
+        throw new IOException("Too many redirects for " + url);
+    }
+
+    private void verify(KitCatalog.Kit kit, File part, Listener l) throws IOException {
+        if (kit.sha256 == null) return;
+        MessageDigest md;
+        try {
+            md = MessageDigest.getInstance("SHA-256");
+        } catch (Exception e) {
+            throw new IOException(e);
+        }
+        long total = part.length(), done = 0, lastReport = 0;
+        byte[] buf = new byte[1 << 16];
+        try (InputStream in = new FileInputStream(part)) {
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                if (cancelled.get()) throw new CancelledException();
+                md.update(buf, 0, n);
+                done += n;
+                if (done - lastReport >= (4 << 20)) {
+                    lastReport = done;
+                    l.onProgress(Stage.VERIFYING, done, total);
+                }
+            }
+        }
+        String got = hex(md.digest());
+        if (!got.equalsIgnoreCase(kit.sha256)) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+            throw new IOException("The download is corrupt or has changed upstream (checksum mismatch). "
+                    + "It has been deleted; try again.");
+        }
+    }
+
+    private static String hex(byte[] b) {
+        StringBuilder s = new StringBuilder(b.length * 2);
+        for (byte x : b) s.append(String.format("%02x", x));
+        return s.toString();
+    }
+
+    // ------------------------------------------------------------------ unpack
+
+    void unzip(File zip, File dest, boolean stripTop, Listener l) throws IOException {
+        ZipFile zf;
+        try {
+            zf = new ZipFile(zip, StandardCharsets.UTF_8);
+        } catch (ZipException | IllegalArgumentException e) {
+            // Older zips store names in the DOS code page; UTF-8 decoding then fails.
+            zf = new ZipFile(zip, Charset.forName("IBM437"));
+        }
+        try {
+            long total = 0, done = 0;
+            for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+                long s = en.nextElement().getSize();
+                if (s > 0) total += s;
+            }
+            String top = stripTop ? commonTop(zf) : null;
+            byte[] buf = new byte[1 << 16];
+            long lastReport = 0;
+            for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+                if (cancelled.get()) throw new CancelledException();
+                ZipEntry e = en.nextElement();
+                File out = target(dest, e.getName(), top);
+                if (out == null) continue;
+                if (e.isDirectory()) {
+                    mkdirs(out);
+                    continue;
+                }
+                mkdirs(out.getParentFile());
+                try (InputStream in = zf.getInputStream(e); OutputStream o = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        o.write(buf, 0, n);
+                        done += n;
+                        if (done - lastReport >= (1 << 20)) {
+                            lastReport = done;
+                            l.onProgress(Stage.UNPACKING, done, total);
+                        }
+                    }
+                }
+            }
+            l.onProgress(Stage.UNPACKING, total, total);
+        } finally {
+            zf.close();
+        }
+    }
+
+    private static String commonTop(ZipFile zf) {
+        String top = null;
+        for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+            String n = en.nextElement().getName().replace('\\', '/');
+            int slash = n.indexOf('/');
+            if (slash <= 0) return null; // a file at the root: nothing to strip
+            String t = n.substring(0, slash);
+            if (top == null) top = t;
+            else if (!top.equals(t)) return null;
+        }
+        return top;
+    }
+
+    void untarBz2(File archive, File dest, boolean stripTop, Listener l) throws IOException {
+        long total = archive.length();
+        CountingInputStream counted = new CountingInputStream(new FileInputStream(archive));
+        byte[] buf = new byte[1 << 16];
+        long lastReport = 0;
+        try (TarArchiveInputStream tar = new TarArchiveInputStream(
+                new BZip2CompressorInputStream(new BufferedInputStream(counted, 1 << 16), true))) {
+            TarArchiveEntry e;
+            while ((e = tar.getNextEntry()) != null) {
+                if (cancelled.get()) throw new CancelledException();
+                String name = e.getName();
+                if (stripTop) {
+                    int slash = name.indexOf('/');
+                    if (slash < 0) continue;
+                    name = name.substring(slash + 1);
+                }
+                File out = target(dest, name, null);
+                if (out == null) continue;
+                if (e.isDirectory()) {
+                    mkdirs(out);
+                    continue;
+                }
+                if (!e.isFile()) continue; // links, devices: not used by kits
+                mkdirs(out.getParentFile());
+                try (OutputStream o = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = tar.read(buf)) > 0) {
+                        o.write(buf, 0, n);
+                        if (counted.count - lastReport >= (1 << 20)) {
+                            lastReport = counted.count;
+                            l.onProgress(Stage.UNPACKING, counted.count, total);
+                        }
+                    }
+                }
+            }
+        }
+        l.onProgress(Stage.UNPACKING, total, total);
+    }
+
+    /** Where an archive entry goes, or null to skip it. Refuses paths that escape dest. */
+    static File target(File dest, String name, String stripTop) throws IOException {
+        String n = name.replace('\\', '/');
+        if (stripTop != null) {
+            if (!n.startsWith(stripTop + "/")) return null;
+            n = n.substring(stripTop.length() + 1);
+        }
+        while (n.startsWith("./")) n = n.substring(2);
+        if (n.isEmpty() || n.equals(".")) return null;
+        if (n.startsWith("__MACOSX/")) return null;
+        File out = new File(dest, n);
+        String root = dest.getCanonicalPath() + File.separator;
+        if (!out.getCanonicalPath().startsWith(root)) throw new IOException("Unsafe path in archive: " + name);
+        return out;
+    }
+
+    private static void mkdirs(File d) throws IOException {
+        if (d != null && !d.isDirectory() && !d.mkdirs()) throw new IOException("Could not create " + d);
+    }
+
+    // ------------------------------------------------------------------ manifest
+
+    private static void writeManifest(KitCatalog.Kit kit, File dir) throws IOException {
+        Properties p = new Properties();
+        p.setProperty("id", kit.id);
+        p.setProperty("name", kit.name);
+        p.setProperty("licence", kit.licence);
+        p.setProperty("author", kit.author);
+        p.setProperty("source", kit.url);
+        p.setProperty("count", Integer.toString(kit.entries.size()));
+        for (int i = 0; i < kit.entries.size(); i++) {
+            p.setProperty("entry." + i, kit.entries.get(i).path);
+            p.setProperty("label." + i, kit.entries.get(i).label);
+        }
+        try (OutputStream o = new FileOutputStream(new File(dir, MANIFEST))) {
+            p.store(o, "Installed by the Drum module kit store");
+        }
+    }
+
+    /** Reads a manifest; null when the folder isn't a store kit. */
+    static Properties readManifest(File dir) {
+        File f = new File(dir, MANIFEST);
+        if (!f.isFile()) return null;
+        Properties p = new Properties();
+        try (InputStream in = new FileInputStream(f)) {
+            p.load(in);
+            return p;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        File[] kids = f.isDirectory() ? f.listFiles() : null;
+        if (kids != null) for (File k : kids) deleteTree(k);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    private static final class CountingInputStream extends FilterInputStream {
+        volatile long count;
+
+        CountingInputStream(InputStream in) {
+            super(in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0) count++;
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = super.read(b, off, len);
+            if (n > 0) count += n;
+            return n;
+        }
+
+        @Override
+        public long skip(long n) throws IOException {
+            long s = super.skip(n);
+            count += s;
+            return s;
+        }
+    }
+}

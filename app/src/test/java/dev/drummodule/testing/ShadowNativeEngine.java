@@ -44,4 +44,21 @@ public class ShadowNativeEngine {
     @Implementation protected static void setCaptureGain(float g) {}
     @Implementation protected static void setCaptureTargetMs(int ms) {}
     @Implementation protected static String captureStats() { return ""; }
+    @Implementation protected static double[] captureInfo() { return new double[10]; }
+    // Metronome: a running click on beat 2, so the screenshots show lit beats.
+    @Implementation protected static void metronomeSetBpm(float bpm) {}
+    @Implementation protected static void metronomeSetTimeSignature(int beats, int mask) {}
+    @Implementation protected static void metronomeSetSound(int sound) {}
+    @Implementation protected static void metronomeSetLevel(float level) {}
+    @Implementation protected static void metronomeStart() {}
+    @Implementation protected static void metronomeStop() {}
+    @Implementation protected static void metronomeCountIn(int bars, boolean keep) {}
+    @Implementation protected static float metronomeTap() { return 0f; }
+    @Implementation protected static long[] metronomeState() { return new long[] { 1, 1, 6, 0, 0, 9600 }; }
+    // Drum FX: a little gain reduction so the meter shows in screenshots.
+    @Implementation protected static void fxSetCompressor(boolean on, float t, float r, float a, float rel, float m) {}
+    @Implementation protected static void fxSetReverb(boolean on, int type, float size, float decay, float mix) {}
+    @Implementation protected static void fxSetSend(int group, float level) {}
+    @Implementation protected static float fxTakeGainReduction() { return 4.5f; }
+    @Implementation protected static void setMasterVolume(float gain) {}
 }

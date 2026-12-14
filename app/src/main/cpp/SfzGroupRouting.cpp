@@ -1,0 +1,100 @@
+#include "SfzGroupRouting.h"
+
+// sfizz internals: the region list and its `output` field. Kept to this one
+// file so the rest of the app only uses sfizz's public API.
+#include "sfizz/Effects.h"
+#include "sfizz/Region.h"
+#include "sfizz/Synth.h"
+#include "sfizz/sfizz_private.hpp"
+
+#include <cstdio>
+
+#include "DrumFx.h"
+
+namespace {
+constexpr int kPlaceholderOutput = DrumFx::kNumGroups - 1;
+
+bool isPlaceholder(const sfz::Region& r)
+{
+    return r.output == kPlaceholderOutput && r.keyRange.getStart() == 0 && r.keyRange.getEnd() == 0;
+}
+} // namespace
+
+std::string groupRoutingWrapper(const std::string& sfzPath)
+{
+    // Refuse paths the #include directive can't carry.
+    if (sfzPath.find_first_of("\"\r\n$") != std::string::npos)
+        return "";
+    // The placeholder region comes first so it inherits no opcodes from the
+    // kit's own headers. It is silent and only answers note 0 at velocity 1
+    // (never sent: kit notes come from the pad map). Its only job is to make
+    // sfizz create DrumFx::kNumGroups outputs, since sfizz sizes its outputs
+    // from the highest `output=` it sees while loading.
+    char head[160];
+    std::snprintf(head, sizeof(head),
+                  "<region> sample=*silence lokey=0 hikey=0 lovel=1 hivel=1 volume=-144 output=%d\n",
+                  kPlaceholderOutput);
+    return std::string(head) + "#include \"" + sfzPath + "\"\n";
+}
+
+int routeRegionsByGroup(sfz::Sfizz& synth, std::string& why)
+{
+    sfz::Synth& s = synth.handle()->synth;
+    const int n = s.getNumRegions();
+    // Sanity check that this file sees sfizz's Region layout the way the
+    // library was built (same headers and defines): exactly one placeholder,
+    // and every key range valid. Otherwise write nothing.
+    int placeholders = 0;
+    for (int i = 0; i < n; ++i) {
+        const sfz::Region* r = s.getRegionView(i);
+        if (!r || r->keyRange.getStart() > r->keyRange.getEnd() || r->keyRange.getEnd() > 127) {
+            why = "unexpected sfizz region data";
+            return -1;
+        }
+        if (isPlaceholder(*r))
+            ++placeholders;
+    }
+    if (placeholders != 1) {
+        why = "unexpected sfizz region data";
+        return -1;
+    }
+    // Leave kits that route their own outputs, or have their own <effect>
+    // sections (which sit on output 0 and would be bypassed by moved
+    // regions), exactly as they are.
+    for (int i = 0; i < n; ++i) {
+        const sfz::Region* r = s.getRegionView(i);
+        if (r->output != 0 && !isPlaceholder(*r)) {
+            why = "kit routes its own outputs";
+            return -1;
+        }
+    }
+    for (int b = 0; b < 8; ++b) {
+        const sfz::EffectBus* bus = s.getEffectBusView(b, 0);
+        if (bus && bus->numEffects() > 0) {
+            why = "kit has its own effects";
+            return -1;
+        }
+    }
+    int routed = 0;
+    for (int i = 0; i < n; ++i) {
+        const sfz::Region* r = s.getRegionView(i);
+        if (!r || r->output != 0)
+            continue;
+        // A region normally covers one kit note. If it spans notes of
+        // different groups it stays on Other.
+        const int lo = r->keyRange.getStart(), hi = r->keyRange.getEnd();
+        int group = DrumFx::groupForKitNote(lo);
+        for (int k = lo + 1; k <= hi && group != DrumFx::Other; ++k) {
+            if (DrumFx::groupForKitNote(k) != group)
+                group = DrumFx::Other;
+        }
+        if (group == DrumFx::Other)
+            continue;
+        // The Region objects are owned (non-const) by the synth; getRegionView
+        // only hands out const pointers. Safe here: called with the synth
+        // locked, before any voice can start.
+        const_cast<sfz::Region*>(r)->output = uint16_t(group);
+        ++routed;
+    }
+    return routed;
+}

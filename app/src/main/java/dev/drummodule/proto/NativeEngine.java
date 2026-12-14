@@ -79,6 +79,41 @@ final class NativeEngine {
 
     static native String stats();
 
+    // --- Metronome (sample-accurate click, mixed after the drums; works on both
+    //     Oboe and the direct USB driver). Settings apply from the next buffer. ---
+
+    /** Clicks per minute (one click per beat of the time signature), 20..300. */
+    static native void metronomeSetBpm(float bpm);
+
+    /** beatsPerBar 1..16; accentMask bit i = secondary accent on beat i (0-based). */
+    static native void metronomeSetTimeSignature(int beatsPerBar, int accentMask);
+
+    /** 0 woodblock, 1 beep, 2 cowbell. */
+    static native void metronomeSetSound(int sound);
+
+    /** 0..1. */
+    static native void metronomeSetLevel(float level);
+
+    /** Starts on beat 1 (restarts if already running). */
+    static native void metronomeStart();
+
+    static native void metronomeStop();
+
+    /**
+     * Plays {@code bars} bars from beat 1. When they end, count-ins finished (see
+     * metronomeState) goes up at the frame where the next bar starts; the click then
+     * stops unless keepRunning.
+     */
+    static native void metronomeCountIn(int bars, boolean keepRunning);
+
+    /** Tap tempo: call on each tap. Returns the new BPM, or 0 if more taps are needed. */
+    static native float metronomeTap();
+
+    /**
+     * {running 0/1, beat in bar (-1 none), total clicks, count-in clicks left,
+     * count-ins finished, bpm x 100}.
+     */
+    static native long[] metronomeState();
     // ---- Play-along: other apps' audio (playback capture) mixed into the output ----
 
     /** Call with true (and the capture rate) before the first push, false after the last. */
@@ -93,4 +128,26 @@ final class NativeEngine {
     static native void setCaptureTargetMs(int ms);
 
     static native String captureStats();
+
+    // Drum-bus FX (see DrumFx.h). Settings take effect at the next buffer.
+    static native void fxSetCompressor(boolean on, float thresholdDb, float ratio, float attackMs, float releaseMs,
+            float makeupDb);
+
+    /** type: 0 Room, 1 Studio, 2 Hall, 3 Plate. size 0..1, decay = RT60 seconds, mix 0..1. */
+    static native void fxSetReverb(boolean on, int type, float size, float decaySeconds, float mix);
+
+    /** group: 1 kick, 2 snare, 3 toms, 4 cymbals. level 0..1. */
+    static native void fxSetSend(int group, float level);
+
+    /** Largest compressor gain reduction (dB, positive) since the last call. */
+    static native float fxTakeGainReduction();
+
+    /** Master volume: linear gain 0..1 on the whole output (drums, click, play-along). */
+    static native void setMasterVolume(float gain);
+
+    /**
+     * {active, input rate, buffer ms, target ms, rate trim ppm, input peak, mixed peak,
+     * underruns, skips, dropped frames}. Peaks reset on each call: poll from one place.
+     */
+    static native double[] captureInfo();
 }
