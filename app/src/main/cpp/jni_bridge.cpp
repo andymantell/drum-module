@@ -185,6 +185,41 @@ JNIEXPORT jlongArray JNICALL JNI_FN(lastHit)(JNIEnv* env, jclass)
     return arr;
 }
 
+// maps: 128 * 128 bytes, [pad note * 128 + raw velocity] -> played velocity.
+JNIEXPORT void JNICALL JNI_FN(setVelocityMaps)(JNIEnv* env, jclass, jbyteArray maps)
+{
+    if (!maps || env->GetArrayLength(maps) < 128 * 128)
+        return;
+    std::vector<uint8_t> buf(128 * 128);
+    env->GetByteArrayRegion(maps, 0, 128 * 128, reinterpret_cast<jbyte*>(buf.data()));
+    engine().setVelocityMaps(buf.data());
+}
+
+// Returns {total hit count, packed hits since `since`...}; see DrumEngine::hitsSince.
+JNIEXPORT jlongArray JNICALL JNI_FN(hitsSince)(JNIEnv* env, jclass, jlong since)
+{
+    std::vector<uint32_t> hits;
+    const int64_t count = engine().hitsSince(since, hits);
+    std::vector<jlong> vals;
+    vals.reserve(hits.size() + 1);
+    vals.push_back(count);
+    for (uint32_t h : hits)
+        vals.push_back(jlong(h));
+    jlongArray arr = env->NewLongArray(jsize(vals.size()));
+    env->SetLongArrayRegion(arr, 0, jsize(vals.size()), vals.data());
+    return arr;
+}
+
+JNIEXPORT jintArray JNICALL JNI_FN(kitVelocityLayers)(JNIEnv* env, jclass, jint kitNote)
+{
+    const std::vector<uint8_t> layers = engine().kitVelocityLayers(kitNote);
+    std::vector<jint> vals(layers.begin(), layers.end());
+    jintArray arr = env->NewIntArray(jsize(vals.size()));
+    if (!vals.empty())
+        env->SetIntArrayRegion(arr, 0, jsize(vals.size()), vals.data());
+    return arr;
+}
+
 // Returns {CC message count, last CC number (-1 if none), last CC value}.
 JNIEXPORT jlongArray JNICALL JNI_FN(lastCc)(JNIEnv* env, jclass)
 {
