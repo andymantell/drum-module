@@ -23,3 +23,8 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -g -fsanitize=address,undefined -I"$SRC" \
 ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
     drum_fx_test.cpp "$SRC/DrumFx.cpp" -o "$OUT/drum_fx_test"
 "$OUT/drum_fx_test"
+
+# Kit mixer (per-pad levels and output routing).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    kit_mixer_test.cpp "$SRC/KitMixer.cpp" "$SRC/DrumFx.cpp" -o "$OUT/kit_mixer_test"
+"$OUT/kit_mixer_test"

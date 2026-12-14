@@ -43,6 +43,13 @@ DrumEngine::DrumEngine()
 {
     for (auto& b : groupBufs_)
         b.assign(kMaxBlock, 0.0f);
+    for (auto& b : padBufs_)
+        b.assign(kMaxBlock, 0.0f);
+    sourceBuf_.assign(size_t(2 * kMaxBlock), 0.0f);
+    for (int n = 0; n < 128; ++n)
+        noteChannel_[size_t(n)].store(uint8_t(KitMixer::channelForGmNote(n)), std::memory_order_relaxed);
+    for (auto& t : tuneCents_)
+        t.store(0.0f, std::memory_order_relaxed);
     synth_.setSamplesPerBlock(kMaxBlock);
     synth_.setSampleRate(48000.0f);
     synth_.setNumVoices(64);
@@ -134,6 +141,7 @@ void DrumEngine::stopAudio()
 {
     std::lock_guard<std::mutex> lock(streamMutex_);
     wantAudio_ = false;
+    outputChannels_.store(0, std::memory_order_relaxed);
     if (stream_) {
         stream_->stop();
         stream_->close();
@@ -205,49 +213,71 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
     }
     directMidiCount_ = 0;
 
-    // 2. Render. sfizz renders one stereo output per drum group (see
-    //    SfzGroupRouting.h); DrumFx sends each group to the reverb at its
-    //    own level and compresses the sum. Everything mixed in after this
-    //    (metronome, latency click, play-along) never goes through the FX.
-    if (!synthReady) {
-        std::fill(out, out + size_t(numFrames) * channels, 0.0f);
-    } else {
+    outputChannels_.store(channels, std::memory_order_relaxed);
+    if (synthReady && regionsDirty_.exchange(false, std::memory_order_acq_rel))
+        applyRegionsLocked();
+
+    // 2. Render. sfizz renders one stereo output per mixer channel (pad, see
+    //    SfzGroupRouting.h). KitMixer applies each pad's volume, pan and
+    //    mute/solo, sends separately routed pads straight to their own
+    //    interface outputs (dry), and sums the rest by drum group for DrumFx,
+    //    which sends each group to the reverb at its own level and compresses
+    //    the sum. Everything mixed in after this (metronome, latency click,
+    //    play-along) never goes through the FX.
+    std::fill(out, out + size_t(numFrames) * channels, 0.0f);
+    if (synthReady) {
         int done = 0;
         while (done < numFrames) {
             const int n = std::min(kMaxBlock, numFrames - done);
-            float* bufs[2 * DrumFx::kNumGroups];
+            float* bufs[2 * KitMixer::kNumChannels];
+            const float* pl[KitMixer::kNumChannels];
+            const float* pr[KitMixer::kNumChannels];
+            for (int c = 0; c < KitMixer::kNumChannels; ++c) {
+                bufs[2 * c] = padBufs_[size_t(2 * c)].data();
+                bufs[2 * c + 1] = padBufs_[size_t(2 * c + 1)].data();
+                pl[c] = bufs[2 * c];
+                pr[c] = bufs[2 * c + 1];
+            }
+            float* gbl[DrumFx::kNumGroups];
+            float* gbr[DrumFx::kNumGroups];
             const float* gl[DrumFx::kNumGroups];
             const float* gr[DrumFx::kNumGroups];
             for (int g = 0; g < DrumFx::kNumGroups; ++g) {
-                bufs[2 * g] = groupBufs_[size_t(2 * g)].data();
-                bufs[2 * g + 1] = groupBufs_[size_t(2 * g + 1)].data();
-                gl[g] = bufs[2 * g];
-                gr[g] = bufs[2 * g + 1];
+                gbl[g] = groupBufs_[size_t(2 * g)].data();
+                gbr[g] = groupBufs_[size_t(2 * g + 1)].data();
+                gl[g] = gbl[g];
+                gr[g] = gbr[g];
             }
-            synth_.renderBlock(bufs, size_t(n), DrumFx::kNumGroups);
-            fx_.process(gl, gr, left_.data(), right_.data(), n, sampleRate);
+            synth_.renderBlock(bufs, size_t(n), KitMixer::kNumChannels);
             float* dst = out + size_t(done) * channels;
-            for (int i = 0; i < n; ++i) {
-                dst[0] = left_[i];
-                if (channels > 1)
-                    dst[1] = right_[i];
-                for (int c = 2; c < channels; ++c)
-                    dst[c] = 0.0f;
-                dst += channels;
-            }
+            mixer_.mixPads(pl, pr, n, gbl, gbr, dst, channels);
+            fx_.process(gl, gr, left_.data(), right_.data(), n, sampleRate);
+            mixer_.addMain(left_.data(), right_.data(), n, dst, channels);
             done += n;
         }
         activeVoices_.store(synth_.getNumActiveVoices(), std::memory_order_relaxed);
     }
 
-    // 2a. Metronome, after the drums (so drum-bus FX never touch it) and also
-    //     while a kit is loading. Beats land on their exact frame.
-    metronome_.render(out, numFrames, channels, sampleRate);
-
-    // 2b. Other apps' audio (YouTube etc.), when playback capture is on.
-    //     Added after the drums on purpose: the drum FX above never touch the
-    //     play-along audio, which has its own volume (CaptureMixer::setGain).
-    capture_.mixInto(out, numFrames, channels, sampleRate);
+    // 2a. Metronome and 2b. other apps' audio (YouTube etc., when playback
+    //     capture is on), after the drums so the drum FX never touch them,
+    //     and also while a kit is loading. Each is rendered to stereo and
+    //     routed on its own (main outputs and/or a separate output, e.g. the
+    //     click to headphones only). Beats land on their exact frame.
+    for (int done = 0; done < numFrames;) {
+        const int n = std::min(kMaxBlock, numFrames - done);
+        float* dst = out + size_t(done) * channels;
+        std::fill(sourceBuf_.begin(), sourceBuf_.begin() + 2 * n, 0.0f);
+        metronome_.render(sourceBuf_.data(), n, 2, sampleRate);
+        mixer_.routeSource(KitMixer::Click, sourceBuf_.data(), n, dst, channels);
+        if (capture_.active()) {
+            std::fill(sourceBuf_.begin(), sourceBuf_.begin() + 2 * n, 0.0f);
+            capture_.mixInto(sourceBuf_.data(), n, 2, sampleRate);
+            mixer_.routeSource(KitMixer::PlayAlong, sourceBuf_.data(), n, dst, channels);
+        } else {
+            capture_.mixInto(sourceBuf_.data(), 0, 2, sampleRate); // still honours resets
+        }
+        done += n;
+    }
 
     // 2c. Master volume: the whole output (drums, click, play-along), ramped
     //     across the buffer so slider moves don't click.
@@ -273,9 +303,10 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
     //     Last, so neither FX nor master volume change it.
     if (pendingClick_.exchange(false, std::memory_order_relaxed)) {
         const int clickFrames = std::min(numFrames, sampleRate / 500);
+        const int m = mixer_.mainChannel(channels);
         for (int i = 0; i < clickFrames; ++i) {
             const float v = ((i / 12) & 1) ? -0.9f : 0.9f;
-            for (int c = 0; c < channels; ++c)
+            for (int c = m; c < std::min(channels, m + 2); ++c)
                 out[size_t(i) * channels + c] = v;
         }
     }
@@ -309,7 +340,7 @@ bool DrumEngine::startUsbAudio(int fd, std::vector<uint8_t> descriptors, const U
     UsbAudioDriver* drv = usb_.get();
 
     UsbAudioDriver::Callbacks cb;
-    cb.render = [this, drv](float* stereo, int frames) {
+    cb.render = [this, drv](float* buf, int frames, int channels) {
         if (!usbRateApplied_) {
             // First call comes from start() itself, before the audio thread
             // exists, so blocking on the synth lock here is fine.
@@ -317,7 +348,7 @@ bool DrumEngine::startUsbAudio(int fd, std::vector<uint8_t> descriptors, const U
             synth_.setSampleRate(float(drv->sampleRate()));
             usbRateApplied_ = true;
         }
-        renderAudio(stereo, frames, 2, drv->sampleRate());
+        renderAudio(buf, frames, channels, drv->sampleRate());
     };
     cb.midi = [this](uint8_t status, uint8_t d1, uint8_t d2) {
         if (directMidiCount_ < int(directMidi_.size()))
@@ -337,6 +368,7 @@ void DrumEngine::stopUsbAudio()
         usb_->stop();
         usbLastReport_ = usb_->report();
         usb_.reset();
+        outputChannels_.store(0, std::memory_order_relaxed);
     }
 }
 
@@ -459,6 +491,47 @@ void DrumEngine::handleMidi(const MidiMessage& m)
 }
 
 // ---------------------------------------------------------------------------
+// Kit mixer: region routing and tuning
+// ---------------------------------------------------------------------------
+
+void DrumEngine::setKitNoteChannels(const uint8_t channels[128])
+{
+    for (int n = 0; n < 128; ++n) {
+        const uint8_t c = channels[n] < KitMixer::kNumChannels ? channels[n] : 0;
+        noteChannel_[size_t(n)].store(c, std::memory_order_relaxed);
+    }
+    regionsDirty_.store(true, std::memory_order_release);
+}
+
+void DrumEngine::setChannelTune(int channel, float cents)
+{
+    if (channel < 0 || channel >= KitMixer::kNumChannels)
+        return;
+    tuneCents_[size_t(channel)].store(std::max(-2400.0f, std::min(cents, 2400.0f)), std::memory_order_relaxed);
+    regionsDirty_.store(true, std::memory_order_release);
+}
+
+int DrumEngine::mixerState(std::string& why)
+{
+    std::lock_guard<std::mutex> lock(synthMutex_);
+    why = kitRegions_.why;
+    return kitRegions_.routable ? 1 : kitRegions_.layoutOk ? 0 : -1;
+}
+
+// Caller holds synthMutex_. Runs on the audio thread (or while loading), so
+// no allocation: applyRegionSettings only walks the region list.
+int DrumEngine::applyRegionsLocked()
+{
+    uint8_t table[128];
+    for (int n = 0; n < 128; ++n)
+        table[n] = noteChannel_[size_t(n)].load(std::memory_order_relaxed);
+    float tune[KitMixer::kNumChannels];
+    for (int c = 0; c < KitMixer::kNumChannels; ++c)
+        tune[c] = tuneCents_[size_t(c)].load(std::memory_order_relaxed);
+    return applyRegionSettings(kitRegions_, table, tune, KitMixer::kNumChannels);
+}
+
+// ---------------------------------------------------------------------------
 // Kit loading
 // ---------------------------------------------------------------------------
 
@@ -483,16 +556,20 @@ std::string DrumEngine::loadSfz(const std::string& path)
     }
     if (!wrapped) {
         ok = synth_.loadSfzFile(path);
-        routing = "per-group sends off (kit loaded directly)";
+        kitRegions_ = KitRegions {};
+        routing = "mixer channels off (kit loaded directly)";
     } else {
-        std::string why;
-        const int routed = routeRegionsByGroup(synth_, why);
-        routing = routed >= 0 ? "per-group reverb sends on (" + std::to_string(routed) + " regions routed)"
-                              : "per-group sends off (" + why + ")";
+        kitRegions_ = collectKitRegions(synth_);
+        regionsDirty_.store(false, std::memory_order_relaxed);
+        const int routed = applyRegionsLocked();
+        routing = kitRegions_.routable ? "mixer channels on (" + std::to_string(routed) + " regions routed)"
+            : kitRegions_.layoutOk ? "mixer channels off (" + kitRegions_.why + "), tuning on"
+                                   : "mixer channels off (" + kitRegions_.why + ")";
     }
     const int64_t ms = (monotonicNs() - t0) / 1000000;
     const int regions = synth_.getNumRegions() - (wrapped ? 1 : 0);
     if (!ok || regions <= 0) {
+        kitRegions_ = KitRegions {};
         {
             std::lock_guard<std::mutex> l(layersMutex_);
             for (auto& v : kitLayers_)

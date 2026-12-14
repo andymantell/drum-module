@@ -28,7 +28,7 @@ struct UsbAudioOptions {
     int preferredRate = 48000;
     int urbMicros = 1000;    // audio per URB (one wake-up of the audio thread)
     int urbCount = 4;        // URBs kept queued; latency ~ urbCount * urbMicros
-    int firstChannel = 0;    // stereo pair goes to this channel and the next
+    int minChannels = 2;     // output channels the app wants (picks a format with at least this many)
     bool directMidi = false; // also claim the MIDI interface and read it here
     bool probeOnly = false;  // parse and report, claim nothing
 };
@@ -36,8 +36,9 @@ struct UsbAudioOptions {
 class UsbAudioDriver {
 public:
     struct Callbacks {
-        // Fill `frames` interleaved stereo float frames. Audio thread.
-        std::function<void(float* stereo, int frames)> render;
+        // Fill `frames` interleaved float frames, `channels` wide (all of the
+        // playback format's channels). Audio thread.
+        std::function<void(float* buf, int frames, int channels)> render;
         // A channel voice message from the MIDI interface. Audio thread,
         // always called before the render that follows it.
         std::function<void(uint8_t status, uint8_t data1, uint8_t data2)> midi;
@@ -59,6 +60,8 @@ public:
     // True while the driver itself is reading the device's MIDI input.
     bool midiActive() const { return midiReading_.load(); }
     int sampleRate() const { return rate_; }
+    // Channels of the playback format in use (0 before start()).
+    int outputChannels() const { return out_.channels; }
     std::string report() const;
     std::string statsText() const;
     void resetStats()
@@ -74,8 +77,7 @@ public:
     // value is implausible.
     static uint32_t decodeFeedback(const uint8_t* data, int length, double nominalFramesPerPacket,
                                    int& shift);
-    static void convertSamples(const float* stereo, int frames, uint8_t* dst, int channels,
-                               int subslotBytes, int firstChannel);
+    static void convertSamples(const float* src, int frames, uint8_t* dst, int channels, int subslotBytes);
     struct Counters {
         int64_t outPackets = 0, outFrames = 0, outUrbs = 0;
         int64_t underruns = 0, packetErrors = 0, submitErrors = 0;
@@ -132,7 +134,6 @@ private:
     int packetsPerSecond_ = 0;
     int packetsPerUrb_ = 0;
     int maxFramesPerPacket_ = 0;
-    int firstChannel_ = 0;
     double nominalFramesPerPacket_ = 0;
     std::vector<int> claimed_;        // interfaces we hold
     std::vector<int> reattach_;       // of those, the ones a kernel driver had
@@ -142,7 +143,7 @@ private:
     std::vector<std::unique_ptr<Urb>> urbs_;
     std::deque<Urb*> pendingOut_;     // implicit feedback: waiting for capture data
     std::deque<int> captureSizes_;    // implicit feedback: frames per capture packet
-    std::vector<float> stereo_;
+    std::vector<float> render_;       // interleaved, out_.channels wide
     uint32_t rateQ16_ = 0;            // frames per packet, Q16.16
     uint32_t acc_ = 0;
     uint32_t captureAcc_ = 0;

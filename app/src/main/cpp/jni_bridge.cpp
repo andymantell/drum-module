@@ -41,7 +41,7 @@ JNIEXPORT jboolean JNICALL JNI_FN(startAudio)(JNIEnv*, jclass, jint deviceId, ji
 // Returns the setup report; usbActive() says whether it worked.
 JNIEXPORT jstring JNICALL JNI_FN(startUsbAudio)(JNIEnv* env, jclass, jint fd, jbyteArray descriptors,
                                                jint rate, jint urbMicros, jint urbCount,
-                                               jint firstChannel, jboolean directMidi,
+                                               jint minChannels, jboolean directMidi,
                                                jboolean probeOnly)
 {
     std::vector<uint8_t> desc;
@@ -54,7 +54,7 @@ JNIEXPORT jstring JNICALL JNI_FN(startUsbAudio)(JNIEnv* env, jclass, jint fd, jb
     opt.preferredRate = rate;
     opt.urbMicros = urbMicros;
     opt.urbCount = urbCount;
-    opt.firstChannel = firstChannel;
+    opt.minChannels = minChannels;
     opt.directMidi = directMidi;
     opt.probeOnly = probeOnly;
     engine().startUsbAudio(fd, std::move(desc), opt);
@@ -383,6 +383,72 @@ JNIEXPORT jfloat JNICALL JNI_FN(fxTakeGainReduction)(JNIEnv*, jclass)
 JNIEXPORT void JNICALL JNI_FN(setMasterVolume)(JNIEnv*, jclass, jfloat gain)
 {
     engine().setMasterVolume(gain);
+}
+
+// ---- Kit mixer and output routing ----
+
+JNIEXPORT void JNICALL JNI_FN(mixSetChannel)(JNIEnv*, jclass, jint channel, jfloat gain, jfloat pan,
+                                             jboolean mute, jboolean solo)
+{
+    engine().mixer().setChannel(channel, gain, pan, mute, solo);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetTune)(JNIEnv*, jclass, jint channel, jfloat cents)
+{
+    engine().setChannelTune(channel, cents);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetRoute)(JNIEnv*, jclass, jint channel, jint dest, jboolean alsoMain)
+{
+    engine().mixer().setRoute(channel, dest, alsoMain);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetSourceRoute)(JNIEnv*, jclass, jint source, jint dest, jboolean alsoMain)
+{
+    engine().mixer().setSourceRoute(source, dest, alsoMain);
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixSetMainOutput)(JNIEnv*, jclass, jint firstChannel)
+{
+    engine().mixer().setMainOutput(firstChannel);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(mixChannelsNeeded)(JNIEnv*, jclass)
+{
+    return engine().mixer().channelsNeeded();
+}
+
+JNIEXPORT void JNICALL JNI_FN(mixTakePeaks)(JNIEnv* env, jclass, jfloatArray out)
+{
+    if (!out)
+        return;
+    const jsize n = std::min<jsize>(env->GetArrayLength(out), KitMixer::kNumChannels);
+    float v[KitMixer::kNumChannels];
+    for (int c = 0; c < n; ++c)
+        v[c] = engine().mixer().takePeak(c);
+    env->SetFloatArrayRegion(out, 0, n, v);
+}
+
+JNIEXPORT void JNICALL JNI_FN(setKitNoteChannels)(JNIEnv* env, jclass, jbyteArray channels)
+{
+    if (!channels || env->GetArrayLength(channels) < 128)
+        return;
+    uint8_t t[128];
+    env->GetByteArrayRegion(channels, 0, 128, reinterpret_cast<jbyte*>(t));
+    engine().setKitNoteChannels(t);
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(mixerState)(JNIEnv* env, jclass)
+{
+    std::string why;
+    const int s = engine().mixerState(why);
+    const std::string text = std::to_string(s) + ":" + why;
+    return env->NewStringUTF(text.c_str());
+}
+
+JNIEXPORT jint JNICALL JNI_FN(outputChannels)(JNIEnv*, jclass)
+{
+    return engine().outputChannels();
 }
 
 } // extern "C"

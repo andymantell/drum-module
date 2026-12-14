@@ -88,10 +88,11 @@ struct Device {
 // returned by Android's UsbDeviceConnection.getRawDescriptors().
 Device parse(const uint8_t* raw, size_t size);
 
-// Picks the playback alt setting: PCM, at least 2 channels, preferring 24-bit,
-// then 32, then 16, and the fewest channels that still cover the requested
-// output pair. Returns nullptr if nothing fits.
-const StreamAlt* choosePlaybackAlt(const Device& dev, int firstChannel);
+// Picks the playback alt setting: PCM, at least minChannels channels,
+// preferring 24-bit, then 32, then 16, and the fewest channels that cover
+// minChannels (or the most channels, with widest). Returns nullptr if nothing
+// fits.
+const StreamAlt* choosePlaybackAlt(const Device& dev, int minChannels, bool widest = false);
 
 // For implicit feedback: a capture alt sharing the playback alt's clock.
 const StreamAlt* chooseCaptureAlt(const Device& dev, const StreamAlt& playback);

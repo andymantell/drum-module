@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
     private PlayAlongPanel playAlong;
     private ClickTab clickTab;
     private FxTab fxTab;
+    private MixTab mixTab;
+    private int lastOutputChannels = -1;
     private PlayAlongTransport playAlongTransport;
 
     private Spinner audioSpinner, burstSpinner, midiSpinner;
@@ -223,7 +225,7 @@ public class MainActivity extends Activity {
         usbPanel.shutdown();
         playAlong.shutdown();
         clickTab.shutdown();
-        fxTab.shutdown();
+        mixTab.shutdown();
         playAlongTransport.shutdown();
         if (kitStore != null) kitStore.shutdown();
         // Leaving the app (Back, or Quit in the notification) stops everything,
@@ -244,6 +246,11 @@ public class MainActivity extends Activity {
             statsView.setText("Last message: " + lastStatus + "\nBackground: " + DrumService.serviceStatus + "\nOutput: " + actualOutputLabel() + "\nMIDI in: " + midi + "\n" + stats);
             updateChip(stats);
             updateTopBar();
+            int outCh = NativeEngine.outputChannels();
+            if (outCh != lastOutputChannels) {
+                lastOutputChannels = outCh;
+                mixTab.onOutputChanged();
+            }
             ui.postDelayed(this, 250);
         }
     };
@@ -532,6 +539,8 @@ public class MainActivity extends Activity {
                     kitNoteMap = KitInstaller.noteMapFor(sfz);
                     pushMappingsToEngine();
                     fxTab.onKitLoaded(loadedKitPath);
+                    NativeEngine.setKitNoteChannels(MixerSettings.noteChannels(kitNoteMap));
+                    mixTab.onKitLoaded(loadedKitPath);
                     status("Loaded " + sfz.getName());
                 } else {
                     // The engine has no kit after a failed load.
@@ -619,6 +628,33 @@ public class MainActivity extends Activity {
         FxSettings fxSettings = new FxSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         fxSettings.apply();
         fxTab = new FxTab(this, fxSettings);
+        // Kit mixer (per kit, loaded with each kit) and output routing (global).
+        MixerSettings mixerSettings = new MixerSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        mixerSettings.apply();
+        RoutingSettings routingSettings = new RoutingSettings(getSharedPreferences(PREFS, MODE_PRIVATE));
+        routingSettings.apply();
+        mixTab = new MixTab(this, mixerSettings, routingSettings, fxTab, new MixTab.Host() {
+            @Override
+            public boolean usbRunning() {
+                return usbPanel != null && usbPanel.isActive();
+            }
+
+            @Override
+            public int usbStartedFor() {
+                return usbPanel == null ? 0 : usbPanel.startedFor();
+            }
+
+            @Override
+            public void restartUsb() {
+                if (usbPanel != null) usbPanel.restart();
+                mixTab.onOutputChanged();
+            }
+
+            @Override
+            public void onMixPageChanged() {
+                if (titleView != null) updateTopBar();
+            }
+        });
         // Velocity scaling (Setup > Velocity), pushed before MIDI connects.
         velocitySettings = new VelocitySettings(getSharedPreferences(PREFS, MODE_PRIVATE));
         velocitySettings.apply();
@@ -634,9 +670,18 @@ public class MainActivity extends Activity {
         kitsFrame.addView(kitsSegBar);
         kitsFrame.addView(kitsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         tabPages[TAB_KITS] = kitsFrame;
-        LinearLayout fxCol = pageColumn();
-        fxTab.buildPage(fxCol);
-        tabPages[TAB_FX] = page(fxCol);
+        // Mix: Mixer / Effects / Outputs bar stays put while the page scrolls.
+        LinearLayout mixCol = pageColumn();
+        mixTab.buildPages(mixCol);
+        LinearLayout mixFrame = new LinearLayout(this);
+        mixFrame.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout mixSegBar = new FrameLayout(this);
+        mixSegBar.setBackgroundColor(Skin.PAPER);
+        mixSegBar.setPadding(Skin.dp(16), Skin.dp(12), Skin.dp(16), Skin.dp(2));
+        mixSegBar.addView(mixTab.buildSegBar());
+        mixFrame.addView(mixSegBar);
+        mixFrame.addView(page(mixCol), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        tabPages[TAB_FX] = mixFrame;
         LinearLayout clickCol = pageColumn();
         clickTab.buildPage(clickCol);
         tabPages[TAB_CLICK] = page(clickCol);
@@ -658,7 +703,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ shell
 
     private static final int TAB_PLAY = 0, TAB_KITS = 1, TAB_FX = 2, TAB_CLICK = 3, TAB_SETUP = 4;
-    private static final String[] TAB_NAMES = { "Play", "Kits", "FX", "Click", "Setup" };
+    private static final String[] TAB_NAMES = { "Play", "Kits", "Mix", "Click", "Setup" };
     private static final String[] TAB_TITLES = { "", "Kits", "Effects", "Metronome", "Setup" };
     private final View[] tabPages = new View[5];
     private final View[] tabMarks = new View[5];
@@ -769,7 +814,7 @@ public class MainActivity extends Activity {
             tabNums[i].setTextColor(on ? Skin.INK : Skin.MUTED);
             tabLabels[i].setSelected(on);
         }
-        fxTab.setVisible(tab == TAB_FX);
+        mixTab.setVisible(tab == TAB_FX);
         updateTopBar();
     }
 
@@ -783,6 +828,7 @@ public class MainActivity extends Activity {
         String title;
         if (currentTab == TAB_PLAY) title = loadingKitPath != null ? KitImporter.displayName(new File(loadingKitPath)) : loadedKitName();
         else if (currentTab == TAB_SETUP) title = SETUP_TITLES[setupPage];
+        else if (currentTab == TAB_FX) title = mixTab.title();
         else title = TAB_TITLES[currentTab];
         titleView.setText(title);
         if (currentTab == TAB_PLAY && loadingKitPath != null) {
@@ -1002,6 +1048,7 @@ public class MainActivity extends Activity {
         // A loaded kit whose regions all span every key tells us nothing: show all pads.
         kitKeys = any || loadedKitPath == null ? keys : null;
         stage.setKitKeys(kitKeys, kitNoteMap);
+        if (mixTab != null) mixTab.refreshAvailability();
     }
 
     private View buildPlayTab() {

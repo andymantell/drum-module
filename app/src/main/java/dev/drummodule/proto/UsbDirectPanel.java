@@ -63,7 +63,7 @@ final class UsbDirectPanel {
     private static final int[][] LATENCY = {{1000, 2}, {1000, 4}, {2000, 4}, {4000, 4}};
     private static final int LATENCY_DEFAULT = 1;
     private static final String PREF_AUTO = "usbAuto", PREF_LATENCY = "usbLatency", PREF_RATE = "usbRate",
-            PREF_PAIR = "usbPair", PREF_MIDI = "usbMidi";
+            PREF_MIDI = "usbMidi";
 
     private final Activity activity;
     private final Host host;
@@ -73,7 +73,9 @@ final class UsbDirectPanel {
     private final LinearLayout root, summary;
     private final TextView summaryText;
     private final Button summaryButton;
-    private final Spinner deviceSpinner, rateSpinner, latencySpinner, pairSpinner;
+    private final Spinner deviceSpinner, rateSpinner, latencySpinner;
+    /** Channels asked for when the running stream started (0 when not running). */
+    private int startedFor;
     private final CheckBox autoBox, directMidiBox;
     private final TextView reportView;
     private final List<UsbDevice> devices = new ArrayList<>();
@@ -201,12 +203,11 @@ final class UsbDirectPanel {
         row2.addView(label("Rate "));
         rateSpinner = spinner(new String[] {"48000", "44100", "96000"}, clamp(prefs.getInt(PREF_RATE, 0), RATES.length));
         row2.addView(rateSpinner);
-        row2.addView(label(" Outputs "));
-        String[] pairs = new String[16];
-        for (int i = 0; i < pairs.length; i++) pairs[i] = (i * 2 + 1) + "-" + (i * 2 + 2);
-        pairSpinner = spinner(pairs, clamp(prefs.getInt(PREF_PAIR, 0), pairs.length));
-        row2.addView(pairSpinner);
         root.addView(row2);
+        TextView outputsHint = new TextView(activity);
+        outputsHint.setText("Which outputs the drums, click and play-along use is set in Mix > Outputs.");
+        outputsHint.setTextSize(12);
+        root.addView(outputsHint);
 
         directMidiBox = new CheckBox(activity);
         directMidiBox.setText("Read the interface's MIDI input in the driver (untick to use the "
@@ -413,6 +414,16 @@ final class UsbDirectPanel {
         activity.registerReceiver(receiver, filter);
     }
 
+    /** Channels the running stream was opened for (0 when not running). */
+    int startedFor() {
+        return connection != null ? startedFor : 0;
+    }
+
+    /** Restarts the running stream, e.g. so it opens more outputs for new routing. */
+    void restart() {
+        if (connection != null && activeDevice != null) open(activeDevice, false);
+    }
+
     /** The USB device whose MIDI the driver is reading (Android must not open it), or null. */
     UsbDevice midiOwnerDevice() {
         return connection != null && tookMidi ? activeDevice : null;
@@ -440,14 +451,15 @@ final class UsbDirectPanel {
         }
         int latency = latencySpinner.getSelectedItemPosition();
         int rate = RATES[rateSpinner.getSelectedItemPosition()];
-        int firstChannel = pairSpinner.getSelectedItemPosition() * 2;
+        // Open a playback format wide enough for the Mix > Outputs routing.
+        int channels = NativeEngine.mixChannelsNeeded();
         prefs.edit().putInt(PREF_LATENCY, latency).putInt(PREF_RATE, rateSpinner.getSelectedItemPosition())
-                .putInt(PREF_PAIR, pairSpinner.getSelectedItemPosition())
                 .putBoolean(PREF_MIDI, directMidiBox.isChecked()).apply();
         String report = NativeEngine.startUsbAudio(conn.getFileDescriptor(), conn.getRawDescriptors(),
-                rate, LATENCY[latency][0], LATENCY[latency][1], firstChannel, wantMidi, probeOnly);
+                rate, LATENCY[latency][0], LATENCY[latency][1], channels, wantMidi, probeOnly);
         reportView.setText(report);
         if (NativeEngine.usbActive()) {
+            startedFor = channels;
             connection = conn;
             activeDevice = device;
             activeName = name(device);
@@ -480,6 +492,7 @@ final class UsbDirectPanel {
      * MIDI. Returns true if the driver had been reading MIDI.
      */
     private boolean closeStream() {
+        startedFor = 0;
         NativeEngine.stopUsbAudio();
         reportView.setText(NativeEngine.usbReport());
         connection.close();

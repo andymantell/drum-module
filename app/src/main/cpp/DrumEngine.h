@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "DrumFx.h"
+#include "KitMixer.h"
+#include "SfzGroupRouting.h"
 #include "Metronome.h"
 #include "CaptureMixer.h"
 #include "MidiParser.h"
@@ -124,6 +126,21 @@ public:
     // Drum-bus effects (compressor, reverb with per-group sends). Setters are
     // thread-safe; see DrumFx.h.
     DrumFx& fx() { return fx_; }
+    // Kit mixer (per-pad volume, pan, mute/solo) and output routing of pads,
+    // click and play-along. Setters are thread-safe; see KitMixer.h.
+    KitMixer& mixer() { return mixer_; }
+    // Which mixer channel each kit note (the note the loaded kit plays, after
+    // the kit's note map) belongs to. 128 entries. Takes effect on the next
+    // audio block.
+    void setKitNoteChannels(const uint8_t channels[128]);
+    // Per-channel tuning in cents (applies to hits that start afterwards).
+    void setChannelTune(int channel, float cents);
+    // Whether the loaded kit's pads have their own mixer channels (1), can
+    // only be retuned (0), or neither (-1), with the reason.
+    int mixerState(std::string& why);
+    // Interface channels of the running output (2 for phone audio, the
+    // interface's channel count for direct USB, 0 when stopped).
+    int outputChannels() const { return outputChannels_.load(std::memory_order_relaxed); }
     // Master volume, 0..1 linear gain on the whole output. Thread-safe.
     void setMasterVolume(float gain) { masterGain_.store(std::max(0.0f, std::min(gain, 1.0f)), std::memory_order_relaxed); }
     // Audio captured from other apps (playback capture), mixed into the output.
@@ -210,7 +227,19 @@ private:
     std::atomic<bool> clickMode_ { false };
     std::atomic<bool> pendingClick_ { false };
     std::vector<float> left_, right_;
+    std::array<std::vector<float>, 2 * KitMixer::kNumChannels> padBufs_;
     std::array<std::vector<float>, 2 * DrumFx::kNumGroups> groupBufs_;
+    std::vector<float> sourceBuf_; // interleaved stereo, kMaxBlock frames
+    KitMixer mixer_;
+    // Region routing/tuning. kitRegions_ is guarded by synthMutex_; the
+    // tables are atomics written by the UI and applied by whoever holds the
+    // synth lock when regionsDirty_ is set.
+    KitRegions kitRegions_;
+    std::array<std::atomic<uint8_t>, 128> noteChannel_ {};
+    std::array<std::atomic<float>, KitMixer::kNumChannels> tuneCents_ {};
+    std::atomic<bool> regionsDirty_ { false };
+    int applyRegionsLocked(); // returns the regions not on channel 0
+    std::atomic<int> outputChannels_ { 0 };
     DrumFx fx_;
     std::atomic<float> masterGain_ { 1.0f };
     float masterNow_ = 1.0f; // audio thread

@@ -99,6 +99,51 @@ public class ScreenshotTest {
         c.pause().stop().destroy();
     }
 
+    /** Mix tab: mixer, effects and outputs (with a kick on its own output and the click on 3-4). */
+    @Test
+    public void renderMix() throws Exception {
+        outDir.mkdirs();
+        android.content.Context ctx = androidx_test_context();
+        ctx.getSharedPreferences("drum", 0).edit()
+                .putString("mix:default", "{\"volume\":[0,2,-1.5,0,0,0,-3,0,0,0,0],\"pan\":[0,0,0,-30,-10,25,-40,-40,-50,50,40],"
+                        + "\"tune\":[0,-1,0.5,0,0,0,0,0,0,0,0],\"mute\":[false,false,false,false,false,false,false,false,false,true,false]}")
+                .putString("routing", "{\"main\":0,\"pads\":[{},{\"dest\":258,\"alsoMain\":false}],"
+                        + "\"sources\":[{\"dest\":2,\"alsoMain\":false},{\"dest\":-1}]}")
+                .putInt("usbOutputsSeen", 10)
+                .commit();
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity a = c.get();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        call(a, "showTab", 2);
+        ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+        shot(a, "18-mix-mixer");
+        Field pages = MainActivity.class.getDeclaredField("tabPages");
+        pages.setAccessible(true);
+        View mixFrame = ((View[]) pages.get(a))[2];
+        View scroll = ((android.view.ViewGroup) mixFrame).getChildAt(1);
+        scroll.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "19-mix-mixer-end");
+        scroll.scrollTo(0, 0);
+        Field mt = MainActivity.class.getDeclaredField("mixTab");
+        mt.setAccessible(true);
+        MixTab mix = (MixTab) mt.get(a);
+        mix.showPage(MixTab.PAGE_FX);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "20-mix-effects");
+        mix.showPage(MixTab.PAGE_OUTPUTS);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "21-mix-outputs");
+        scroll.scrollTo(0, 100000);
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        shot(a, "22-mix-outputs-end");
+        c.pause().stop().destroy();
+    }
+
+    private static android.content.Context androidx_test_context() {
+        return org.robolectric.RuntimeEnvironment.getApplication();
+    }
+
     /** Kit loading display and greyed-out pads (a kit with no tom 1, like Big Rusty). */
     @Test
     public void renderKitLoading() throws Exception {

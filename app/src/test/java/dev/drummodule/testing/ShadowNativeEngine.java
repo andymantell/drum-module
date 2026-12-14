@@ -14,7 +14,7 @@ public class ShadowNativeEngine {
     @Implementation protected static void __staticInitializer__() {}
     @Implementation protected static boolean startAudio(int deviceId, int bufferBursts) { return true; }
     @Implementation protected static void stopAudio() {}
-    @Implementation protected static String startUsbAudio(int fd, byte[] raw, int rate, int urbMicros, int urbCount, int first, boolean midi, boolean probe) { return "stub"; }
+    @Implementation protected static String startUsbAudio(int fd, byte[] raw, int rate, int urbMicros, int urbCount, int minChannels, boolean midi, boolean probe) { return "stub"; }
     @Implementation protected static void stopUsbAudio() {}
     @Implementation protected static boolean usbActive() { return false; }
     @Implementation protected static boolean usbGone() { return false; }
@@ -76,4 +76,18 @@ public class ShadowNativeEngine {
     @Implementation protected static void fxSetSend(int group, float level) {}
     @Implementation protected static float fxTakeGainReduction() { return 4.5f; }
     @Implementation protected static void setMasterVolume(float gain) {}
+    // Kit mixer and routing: some level on the drums so the meters show.
+    @Implementation protected static void mixSetChannel(int ch, float gain, float pan, boolean mute, boolean solo) {}
+    @Implementation protected static void mixSetTune(int ch, float cents) {}
+    @Implementation protected static void mixSetRoute(int ch, int dest, boolean alsoMain) {}
+    @Implementation protected static void mixSetSourceRoute(int src, int dest, boolean alsoMain) {}
+    @Implementation protected static void mixSetMainOutput(int first) {}
+    @Implementation protected static int mixChannelsNeeded() { return 4; }
+    @Implementation protected static void mixTakePeaks(float[] out) {
+        float[] v = { 0.02f, 0.7f, 0.5f, 0.3f, 0.25f, 0.35f, 0.2f, 0.08f, 0.15f, 0f, 0.12f };
+        for (int i = 0; i < out.length && i < v.length; i++) out[i] = v[i];
+    }
+    @Implementation protected static void setKitNoteChannels(byte[] t) {}
+    @Implementation protected static String mixerState() { return "1:"; }
+    @Implementation protected static int outputChannels() { return 2; }
 }

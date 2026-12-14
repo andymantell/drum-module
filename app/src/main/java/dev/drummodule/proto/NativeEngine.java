@@ -21,7 +21,7 @@ final class NativeEngine {
      * probeOnly. Returns the setup report; usbActive() says whether it is streaming.
      */
     static native String startUsbAudio(int fd, byte[] rawDescriptors, int sampleRate, int urbMicros,
-            int urbCount, int firstChannel, boolean directMidi, boolean probeOnly);
+            int urbCount, int minChannels, boolean directMidi, boolean probeOnly);
 
     static native void stopUsbAudio();
 
@@ -167,4 +167,40 @@ final class NativeEngine {
      * underruns, skips, dropped frames}. Peaks reset on each call: poll from one place.
      */
     static native double[] captureInfo();
+
+    // ---- Kit mixer and output routing (see KitMixer.h) ----
+
+    /** Volume (linear gain, 1 = unity), pan (-1..1), mute and solo of a mixer channel. */
+    static native void mixSetChannel(int channel, float gain, float pan, boolean mute, boolean solo);
+
+    /** Tuning of a mixer channel in cents; applies to hits that start afterwards. */
+    static native void mixSetTune(int channel, float cents);
+
+    /**
+     * Where a mixer channel goes: -1 = main mix, else a 0-based interface
+     * channel (stereo pair from there), | 0x100 for that one output alone.
+     * alsoMain keeps it in the main mix too.
+     */
+    static native void mixSetRoute(int channel, int dest, boolean alsoMain);
+
+    /** Same, for the click (0) and the play-along audio (1). */
+    static native void mixSetSourceRoute(int source, int dest, boolean alsoMain);
+
+    /** First interface channel of the main mix (0 = outputs 1-2). */
+    static native void mixSetMainOutput(int firstChannel);
+
+    /** Interface channels the current routing needs. */
+    static native int mixChannelsNeeded();
+
+    /** Post-fader peak per mixer channel since the last call (linear). */
+    static native void mixTakePeaks(float[] out);
+
+    /** Mixer channel of each kit note (128 entries). */
+    static native void setKitNoteChannels(byte[] channels);
+
+    /** "1:", "0:reason" (tuning only) or "-1:reason" (no per-pad control) for the loaded kit. */
+    static native String mixerState();
+
+    /** Channels of the running output (0 when stopped). */
+    static native int outputChannels();
 }

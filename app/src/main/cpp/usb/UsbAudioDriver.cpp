@@ -284,12 +284,11 @@ bool UsbAudioDriver::setup(const UsbAudioOptions& options)
         return false;
     }
 
-    firstChannel_ = std::max(0, options.firstChannel);
-    const uac::StreamAlt* out = uac::choosePlaybackAlt(dev_, firstChannel_);
-    if (!out && firstChannel_ > 0) {
-        log("No playback format has outputs %d-%d; using outputs 1-2.", firstChannel_ + 1, firstChannel_ + 2);
-        firstChannel_ = 0;
-        out = uac::choosePlaybackAlt(dev_, 0);
+    const int wantChannels = std::max(2, options.minChannels);
+    const uac::StreamAlt* out = uac::choosePlaybackAlt(dev_, wantChannels);
+    if (!out && wantChannels > 2) {
+        log("No playback format has %d outputs; using the widest one there is.", wantChannels);
+        out = uac::choosePlaybackAlt(dev_, 2, true);
     }
     if (!out) {
         log("No usable PCM playback format (need 16/24/32-bit integer PCM with 2 or more channels).");
@@ -402,7 +401,7 @@ bool UsbAudioDriver::setup(const UsbAudioOptions& options)
     }
 
     // --- URBs ---
-    stereo_.assign(size_t(packetsPerUrb_) * maxFramesPerPacket_ * 2, 0.0f);
+    render_.assign(size_t(packetsPerUrb_) * maxFramesPerPacket_ * size_t(out_.channels), 0.0f);
     std::vector<Urb*> outs;
     for (int i = 0; i < urbCount; ++i)
         outs.push_back(makeUrb(Kind::Out, USBDEVFS_URB_TYPE_ISO, out_.data.address, packetsPerUrb_,
@@ -638,11 +637,11 @@ void UsbAudioDriver::submitOut(Urb* urb, bool mirrorCapture)
     }
     const int64_t t0 = nowNs();
     if (cb_.render)
-        cb_.render(stereo_.data(), total);
+        cb_.render(render_.data(), total, out_.channels);
     else
-        std::fill(stereo_.begin(), stereo_.begin() + size_t(total) * 2, 0.0f);
+        std::fill(render_.begin(), render_.begin() + size_t(total) * size_t(out_.channels), 0.0f);
     atomicMax(renderMaxUs_, int((nowNs() - t0) / 1000));
-    convertSamples(stereo_.data(), total, urb->buffer.data(), out_.channels, out_.subslotBytes, firstChannel_);
+    convertSamples(render_.data(), total, urb->buffer.data(), out_.channels, out_.subslotBytes);
     u->buffer_length = total * out_.frameBytes();
     u->number_of_packets = urb->packets;
     if (submit(urb)) {
@@ -831,36 +830,29 @@ uint32_t UsbAudioDriver::decodeFeedback(const uint8_t* d, int length, double nom
     return uint32_t(std::lround(v));
 }
 
-void UsbAudioDriver::convertSamples(const float* stereo, int frames, uint8_t* dst, int channels,
-                                    int subslotBytes, int firstChannel)
+void UsbAudioDriver::convertSamples(const float* src, int frames, uint8_t* dst, int channels, int subslotBytes)
 {
-    const int frameBytes = channels * subslotBytes;
-    memset(dst, 0, size_t(frames) * frameBytes);
-    for (int ch = 0; ch < 2; ++ch) {
-        if (firstChannel + ch >= channels)
-            break;
-        uint8_t* p = dst + (firstChannel + ch) * subslotBytes;
-        const float* src = stereo + ch;
-        for (int i = 0; i < frames; ++i, p += frameBytes, src += 2) {
-            const float x = std::clamp(*src, -1.0f, 1.0f);
-            if (subslotBytes == 2) {
-                const int32_t v = int32_t(std::lrintf(x * 32767.0f));
-                p[0] = uint8_t(v);
-                p[1] = uint8_t(v >> 8);
-            } else if (subslotBytes == 3) {
-                const int32_t v = int32_t(std::lrintf(x * 8388607.0f));
-                p[0] = uint8_t(v);
-                p[1] = uint8_t(v >> 8);
-                p[2] = uint8_t(v >> 16);
-            } else {
-                // 4-byte slots carry the sample left-justified, whatever the
-                // bit resolution.
-                const int32_t v = int32_t(std::lrint(double(x) * 2147483647.0));
-                p[0] = uint8_t(v);
-                p[1] = uint8_t(v >> 8);
-                p[2] = uint8_t(v >> 16);
-                p[3] = uint8_t(v >> 24);
-            }
+    const size_t count = size_t(frames) * size_t(channels);
+    uint8_t* p = dst;
+    for (size_t i = 0; i < count; ++i, p += subslotBytes) {
+        const float x = std::clamp(src[i], -1.0f, 1.0f);
+        if (subslotBytes == 2) {
+            const int32_t v = int32_t(std::lrintf(x * 32767.0f));
+            p[0] = uint8_t(v);
+            p[1] = uint8_t(v >> 8);
+        } else if (subslotBytes == 3) {
+            const int32_t v = int32_t(std::lrintf(x * 8388607.0f));
+            p[0] = uint8_t(v);
+            p[1] = uint8_t(v >> 8);
+            p[2] = uint8_t(v >> 16);
+        } else {
+            // 4-byte slots carry the sample left-justified, whatever the
+            // bit resolution.
+            const int32_t v = int32_t(std::lrint(double(x) * 2147483647.0));
+            p[0] = uint8_t(v);
+            p[1] = uint8_t(v >> 8);
+            p[2] = uint8_t(v >> 16);
+            p[3] = uint8_t(v >> 24);
         }
     }
 }
@@ -891,9 +883,8 @@ std::string UsbAudioDriver::statsText() const
     const double urbMs = 1000.0 * packetsPerUrb_ / std::max(1, packetsPerSecond_);
     const int urbCount = int(std::count_if(urbs_.begin(), urbs_.end(),
                                            [](const std::unique_ptr<Urb>& u) { return u->kind == Kind::Out; }));
-    snprintf(line, sizeof(line), "Audio: direct USB (%s), %d Hz, %d ch %d-bit, outputs %d-%d\n",
-             dev_.version == 2 ? "UAC2" : "UAC1", rate_, out_.channels, out_.bitResolution,
-             firstChannel_ + 1, firstChannel_ + 2);
+    snprintf(line, sizeof(line), "Audio: direct USB (%s), %d Hz, %d ch %d-bit\n",
+             dev_.version == 2 ? "UAC2" : "UAC1", rate_, out_.channels, out_.bitResolution);
     s += line;
     snprintf(line, sizeof(line), "URB %.2f ms x %d queued = %.1f ms output buffer (plus the device's own)\n",
              urbMs, urbCount, urbMs * urbCount);
