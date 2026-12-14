@@ -1072,9 +1072,9 @@ public class MainActivity extends Activity {
     private String loadedKitPath, loadingKitPath;
 
     private KitStorePanel kitStore;
-    private final View[] kitsPages = new View[3];
-    private final Button[] kitsChips = new Button[3];
-    private static final int KITS_INSTALLED = 0, KITS_STORE = 1, KITS_IMPORT = 2;
+    private final View[] kitsPages = new View[4];
+    private final Button[] kitsChips = new Button[4];
+    private static final int KITS_INSTALLED = 0, KITS_STORE = 1, KITS_PAID = 2, KITS_IMPORT = 3;
 
     private FrameLayout kitsSegBar;
     private ScrollView kitsScroll;
@@ -1082,13 +1082,13 @@ public class MainActivity extends Activity {
     private View buildKitsTab() {
         LinearLayout col = pageColumn();
 
-        // Installed / Store / Import, as on the mockup.
+        // Installed / Store / Paid / Import.
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setBackground(Skin.rounded(Skin.CARD, Skin.CARD, 0, 6));
         seg.setPadding(Skin.dp(4), Skin.dp(4), Skin.dp(4), Skin.dp(4));
-        String[] names = { "Installed", "Store", "Import" };
-        for (int i = 0; i < 3; i++) {
+        String[] names = { "Installed", "Store", "Paid", "Import" };
+        for (int i = 0; i < names.length; i++) {
             final int page = i;
             Button b = new Button(this);
             b.setText(names[i]);
@@ -1114,7 +1114,7 @@ public class MainActivity extends Activity {
         installed.addView(Skin.hint(this, "Tap a kit to load it (audio is muted while it loads). Long-press a kit to remove it."));
         kitsPages[KITS_INSTALLED] = installed;
 
-        kitStore = new KitStorePanel(this, new KitStorePanel.Host() {
+        KitStorePanel.Host storeHost = new KitStorePanel.Host() {
             @Override public File kitsDir() { return MainActivity.this.kitsDir(); }
             @Override public String loadedKitPath() { return loadedKitPath; }
             @Override public void kitsChanged() { refreshKits(); }
@@ -1123,8 +1123,10 @@ public class MainActivity extends Activity {
                 showTab(TAB_PLAY);
             }
             @Override public void status(String message) { MainActivity.this.status(message); }
-        });
+        };
+        kitStore = new KitStorePanel(this, storeHost);
         kitsPages[KITS_STORE] = kitStore.view();
+        kitsPages[KITS_PAID] = new PaidKitsPanel(this, storeHost).view();
         kitStore.upgradeInstalled();
 
         LinearLayout imp = Skin.column(this, 8);
@@ -1141,7 +1143,7 @@ public class MainActivity extends Activity {
     }
 
     private void showKitsPage(int p) {
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < kitsPages.length; i++) {
             boolean on = i == p;
             kitsPages[i].setVisibility(on ? View.VISIBLE : View.GONE);
             kitsChips[i].setBackground(Skin.rounded(on ? Skin.INK : 0, 0, 0, 5));
