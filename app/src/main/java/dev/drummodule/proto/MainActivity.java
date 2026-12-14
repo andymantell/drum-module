@@ -121,6 +121,12 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         audioManager = getSystemService(AudioManager.class);
         midiManager = getSystemService(MidiManager.class);
+        // Phones stay portrait (manifest). Tablets and unfolded foldables may
+        // rotate; Play has a landscape layout for them. (Android 16+ ignores the
+        // portrait lock on these screens anyway for apps targeting API 36.)
+        if (getResources().getConfiguration().smallestScreenWidthDp >= 600) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        }
         buildUi();
 
         audioManager.registerAudioDeviceCallback(new AudioDeviceCallback() {
@@ -677,7 +683,7 @@ public class MainActivity extends Activity {
 
         // Panels other tabs need are created first, in the order the old screen made them.
         tabPages[TAB_SETUP] = page(buildSetupTab());
-        tabPages[TAB_PLAY] = page(buildPlayTab());
+        tabPages[TAB_PLAY] = buildPlayTab();
         // Kits' Installed / Store / Import bar stays put while the list scrolls.
         kitsScroll = page(buildKitsTab());
         LinearLayout kitsFrame = new LinearLayout(this);
@@ -1067,8 +1073,56 @@ public class MainActivity extends Activity {
         if (mixTab != null) mixTab.refreshAvailability();
     }
 
+    // Play is laid out two ways: phone (and tablet portrait) stacks the kit over
+    // the cards and scrolls; a wide landscape screen puts the kit, sized to the
+    // height, on the left and the cards in a side panel on the right.
+    private FrameLayout playHost;
+    private View playStage;
+    private LinearLayout playCards;
+    private Boolean playWide;
+
+    /** Wide landscape: a tablet or unfolded foldable held sideways. */
+    private boolean playShouldBeWide(android.content.res.Configuration c) {
+        return c.screenWidthDp > c.screenHeightDp && c.screenWidthDp >= 720;
+    }
+
+    private void applyPlayLayout(boolean wide) {
+        if (playWide != null && playWide == wide) return;
+        playWide = wide;
+        playHost.removeAllViews();
+        for (View v : new View[] { playStage, playCards }) {
+            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
+        }
+        if (wide) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(Skin.dp(16), Skin.dp(12), Skin.dp(8), Skin.dp(12));
+            // The stage keeps its 358:332 shape and fits the height; it centres itself.
+            row.addView(playStage, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            playCards.setPadding(Skin.dp(8), 0, Skin.dp(8), Skin.dp(8));
+            ScrollView side = page(playCards);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(Skin.dp(340), ViewGroup.LayoutParams.MATCH_PARENT);
+            sp.leftMargin = Skin.dp(8);
+            row.addView(side, sp);
+            playHost.addView(row);
+        } else {
+            LinearLayout col = pageColumn();
+            col.addView(playStage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            playCards.setPadding(0, 0, 0, 0);
+            col.addView(playCards);
+            playHost.addView(page(col));
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (playHost != null) applyPlayLayout(playShouldBeWide(c));
+    }
+
     private View buildPlayTab() {
-        LinearLayout col = pageColumn();
+        LinearLayout col = Skin.column(this, 14);
         stage = new PadStageView(this);
         stage.setListener(p -> {
             if (!p.available) {
@@ -1082,12 +1136,11 @@ public class MainActivity extends Activity {
         });
         FrameLayout stageFrame = new FrameLayout(this);
         stageFrame.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         stageOverlay = buildStageOverlay();
         stageFrame.addView(stageOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        col.addView(stageFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        playStage = stageFrame;
 
         LinearLayout strip = Skin.row(this, 12);
         strip.setBackground(Skin.rounded(Skin.CARD, Skin.RULE, 1, 8));
@@ -1122,7 +1175,10 @@ public class MainActivity extends Activity {
         // Capture controls and sources live in the play-along sheet, opened
         // from the quick card's options button.
         playAlong = new PlayAlongPanel(this, songPlayer);
-        return col;
+        playCards = col;
+        playHost = new FrameLayout(this);
+        applyPlayLayout(playShouldBeWide(getResources().getConfiguration()));
+        return playHost;
     }
 
     /** The quick strip's options button: the play-along sheet. */

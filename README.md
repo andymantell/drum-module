@@ -59,6 +59,7 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | Play-along: files | Load a song or video file; slow down (0.5x to 1.25x), A-B loop, count-in | Tests |
 | Record takes | Records drums, click and track separately; play back, re-render through another kit, export as WAV, FLAC or MIDI, and share | Tests |
 | Latency readouts | Setup > Advanced > Debug shows the output path, buffer, underruns, CPU load and an estimated MIDI-in to sound-out time | Tests |
+| Tablet landscape | On screens at least 720 dp wide in landscape, the Play tab puts the kit on the left, sized to the screen height, with the other Play cards in a scrolling side panel. Tablets follow the device rotation; phones stay portrait. | Tests (screenshot renders at 1280x800 and 800x1280 dp) |
 
 ## What has been verified
 
@@ -74,8 +75,8 @@ Being exact matters here, because this is tested on one setup by one person.
 **Not yet on real hardware:** MIDI read by the direct USB driver, auto-start on
 plug-in, multi-channel outputs, the kit store downloads on a phone, velocity check,
 hi-hat pedal, cymbal choke, mixer, effects, metronome, file play-along, recording,
-any other interface, module or phone, the reverb and compressor CPU cost on a phone,
-and the real end-to-end latency.
+any other interface, module or phone, any tablet (the tablet layout), the reverb and
+compressor CPU cost on a phone, and the real end-to-end latency.
 
 **Automatically tested** (in CI on every pull request): the USB driver's descriptor
 parsing, sample formats, feedback handling and stream loop against a simulated
@@ -182,6 +183,8 @@ sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
   trigger-to-MIDI time or 5-pin MIDI transmission. Nobody has measured the real
   end-to-end latency yet.
 - The USB driver only covers class-compliant interfaces with no special setup needs.
+- Tablets: only the Play tab has a landscape layout. Kits, Mix and Setup use the phone
+  layout stretched to the full width.
 - One pad mapping is shared by all kits (store kits add their own note maps on top).
 - Play-along capture only works for apps that allow it (YouTube does on the tested
   phone; apps that block capture stay silent).
