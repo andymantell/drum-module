@@ -52,6 +52,9 @@ public class ScreenshotTest {
 
         call(a, "showTab", 1);
         shot(a, "3-kits");
+        call(a, "showKitsPage", 1);
+        shot(a, "3b-kits-store");
+        call(a, "showKitsPage", 0);
         call(a, "showTab", 2);
         shot(a, "4-fx");
         call(a, "showTab", 3);

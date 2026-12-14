@@ -115,6 +115,10 @@ in the Files app and allow "Install unknown apps" for that app when asked.
 
 ## Getting a test kit
 
+The easiest way: **Kits > Store** downloads and installs free kits for you (AVL, Salamander,
+Karoryfer, DrumGizmo and more). See [docs/kit-store.md](docs/kit-store.md) for the sources,
+licences and what was checked.
+
 The app loads any `.sfz` file whose samples sit next to it in the same folder tree.
 Free kits that use velocity layers and round robins:
 

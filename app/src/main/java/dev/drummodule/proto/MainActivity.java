@@ -200,6 +200,7 @@ public class MainActivity extends Activity {
         disconnectMidi();
         usbPanel.shutdown();
         playAlong.shutdown();
+        if (kitStore != null) kitStore.shutdown();
         // Leaving the app (Back, or Quit in the notification) stops everything,
         // including play-along capture and the background service.
         DrumService.onQuit = null;
@@ -465,8 +466,9 @@ public class MainActivity extends Activity {
         if (root != null) kits.addAll(KitImporter.findSfzFiles(root));
         kitList.removeAllViews();
         for (File f : kits) kitList.addView(kitRow(f, root.toURI().relativize(f.toURI()).getPath()));
+        if (kitStore != null) kitStore.refresh();
         if (kits.isEmpty()) {
-            TextView empty = Skin.hint(this, "No .sfz files yet: import a kit folder.");
+            TextView empty = Skin.hint(this, "No kits yet: get one from the Store, or import a kit folder.");
             empty.setBackground(Skin.rounded(Skin.CARD, Skin.RULE, 1, 8));
             empty.setPadding(Skin.dp(14), Skin.dp(14), Skin.dp(14), Skin.dp(14));
             kitList.addView(empty);
@@ -841,11 +843,55 @@ public class MainActivity extends Activity {
     private LinearLayout kitList;
     private String loadedKitPath, loadingKitPath;
 
+    private KitStorePanel kitStore;
+    private final View[] kitsPages = new View[3];
+    private final Button[] kitsChips = new Button[3];
+    private static final int KITS_INSTALLED = 0, KITS_STORE = 1, KITS_IMPORT = 2;
+
     private View buildKitsTab() {
         LinearLayout col = pageColumn();
+
+        // Installed / Store / Import, as on the mockup.
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(Skin.rounded(Skin.CARD, Skin.CARD, 0, 6));
+        seg.setPadding(Skin.dp(4), Skin.dp(4), Skin.dp(4), Skin.dp(4));
+        String[] names = { "Installed", "Store", "Import" };
+        for (int i = 0; i < 3; i++) {
+            final int page = i;
+            Button b = new Button(this);
+            b.setText(names[i]);
+            b.setAllCaps(false);
+            b.setTypeface(Skin.semi);
+            b.setTextSize(14);
+            b.setMinHeight(Skin.dp(40));
+            b.setMinimumHeight(Skin.dp(40));
+            b.setStateListAnimator(null);
+            b.setOnClickListener(v -> showKitsPage(page));
+            kitsChips[i] = b;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Skin.dp(40), 1);
+            if (i > 0) lp.leftMargin = Skin.dp(4);
+            seg.addView(b, lp);
+        }
+        col.addView(seg);
+
         kitList = Skin.column(this, 8);
-        col.addView(section("Installed", kitList,
-                Skin.hint(this, "Tap a kit to load it. Audio is muted while a kit loads.")));
+        LinearLayout installed = Skin.column(this, 8);
+        installed.addView(kitList);
+        installed.addView(Skin.hint(this, "Tap a kit to load it. Audio is muted while a kit loads."));
+        kitsPages[KITS_INSTALLED] = installed;
+
+        kitStore = new KitStorePanel(this, new KitStorePanel.Host() {
+            @Override public File kitsDir() { return MainActivity.this.kitsDir(); }
+            @Override public String loadedKitPath() { return loadedKitPath; }
+            @Override public void kitsChanged() { refreshKits(); }
+            @Override public void loadAndPlay(File sfz) {
+                loadKit(sfz);
+                showTab(TAB_PLAY);
+            }
+            @Override public void status(String message) { MainActivity.this.status(message); }
+        });
+        kitsPages[KITS_STORE] = kitStore.view();
 
         LinearLayout imp = Skin.column(this, 8);
         imp.addView(Skin.navRow(this, "Import from phone storage",
@@ -853,8 +899,22 @@ public class MainActivity extends Activity {
         imp.addView(Skin.button(this, "Rescan kits folder", v -> refreshKits()),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         imp.addView(Skin.hint(this, "Kits live in " + kitsDir() + " (you can also adb push there)."));
-        col.addView(section("Import", imp));
+        kitsPages[KITS_IMPORT] = imp;
+
+        for (View p : kitsPages) col.addView(p);
+        showKitsPage(KITS_INSTALLED);
         return col;
+    }
+
+    private void showKitsPage(int p) {
+        for (int i = 0; i < 3; i++) {
+            boolean on = i == p;
+            kitsPages[i].setVisibility(on ? View.VISIBLE : View.GONE);
+            kitsChips[i].setBackground(Skin.rounded(on ? Skin.INK : 0, 0, 0, 5));
+            kitsChips[i].setTextColor(on ? Skin.PAPER : Skin.INK);
+        }
+        if (p == KITS_STORE && kitStore != null) kitStore.refresh();
+        if (tabPages[TAB_KITS] != null) tabPages[TAB_KITS].scrollTo(0, 0);
     }
 
     private View kitRow(File sfz, String relPath) {
@@ -870,8 +930,7 @@ public class MainActivity extends Activity {
         r.setClickable(true);
         r.setOnClickListener(v -> loadKit(sfz));
         LinearLayout texts = Skin.column(this, 2);
-        String name = sfz.getName();
-        if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".sfz")) name = name.substring(0, name.length() - 4);
+        String name = KitImporter.displayName(sfz);
         TextView n = Skin.text(this, name, 14, Skin.semi, Skin.INK);
         Skin.ellipsize(n);
         TextView m = Skin.hint(this, relPath);
