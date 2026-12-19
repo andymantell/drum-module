@@ -28,7 +28,8 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   is refused: it means the foot wasn't down yet, and taking it made every hit but a
   fully open one play closed (seen on the xD3: CLOSED FROM 1). A refused Next says why
   under the step. "Open and closed are backwards: flip" swaps the two stops. The xD3
-  sends the pedal on CC1, 0 open to about 111 closed.
+  sends the pedal on CC1 and only with hi-hat hits, not as the pedal moves (from
+  1.8.15 every step asks for a hit, and steps 2 to 4 won't move on without one).
 - **Curve.** Linear, Stays open longer (t²), Closes sooner (1 − (1 − t)²).
 - **Foot.** Lists every foot note (pads mapped to app note 44) with velocity and
   pedal position, so you can see whether the module sends anything for a splash.

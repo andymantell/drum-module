@@ -55,6 +55,13 @@ final class HiHatPanel {
     private static final int STEP_IDLE = 0, STEP_PUMP = 1, STEP_OPEN = 2, STEP_CLOSED_STOP = 3, STEP_CLOSED_POINT = 4;
     /** Raw pedal value read at the "Foot off" step. */
     private int footOffRaw = -1;
+    /**
+     * Hi-hat hits since the current calibration step started. The xD3 sends its
+     * pedal CC (CC1) with hi-hat hits rather than as the pedal moves (2026-12-19:
+     * foot off and fully down both read the last value, 127), so each step asks
+     * for a hit and takes the pedal value from it.
+     */
+    private int stepHits;
     /** Why Next didn't move on, shown under the step until the next step or tap. */
     private String stepError;
 
@@ -92,7 +99,8 @@ final class HiHatPanel {
     // ------------------------------------------------------------------ view
 
     void buildPage(LinearLayout col) {
-        col.addView(Skin.hint(ctx, "Move the pedal and watch the red needle. Line it up with what your foot feels."));
+        col.addView(Skin.hint(ctx, "Move the pedal and watch the red needle. Line it up with what your foot feels. "
+                + "Some modules (the xD3) only send the pedal with a hit: if the needle doesn't move, hit the hi-hat."));
 
         LinearLayout live = Skin.card(ctx);
         nowText = Skin.heading(ctx, "", 20);
@@ -262,6 +270,7 @@ final class HiHatPanel {
                 int note = (int) (h[i] >> 16) & 0x7F;
                 int vel = (int) (h[i] >> 8) & 0x7F;
                 if (isHiHatPad(note)) {
+                    if (step != STEP_IDLE) stepHits++;
                     dots.add(new int[] { pedal, pedal >= s.closedFrom ? 1 : 0 });
                     while (dots.size() > MAX_DOTS) dots.remove(0);
                     pushDots();
@@ -443,6 +452,7 @@ final class HiHatPanel {
         detectedCc = -1;
         footOffRaw = -1;
         stepError = null;
+        stepHits = 0;
         step = STEP_PUMP;
         trackAllCcs();
         refresh();
@@ -475,7 +485,14 @@ final class HiHatPanel {
                 return;
             }
             step = STEP_OPEN;
+            stepHits = 0;
         } else if (step == STEP_OPEN) {
+            if (stepHits == 0) {
+                stepError = "Hit the hi-hat once with your foot off first: the module only sends the pedal "
+                        + "position with a hit.";
+                refresh();
+                return;
+            }
             footOffRaw = NativeEngine.ccValue(detectedCc);
             if (footOffRaw < 0) {
                 stepError = "Nothing read from CC" + detectedCc + " yet. Move the pedal, then take your foot off.";
@@ -483,14 +500,20 @@ final class HiHatPanel {
                 return;
             }
             step = STEP_CLOSED_STOP;
+            stepHits = 0;
         } else if (step == STEP_CLOSED_STOP) {
+            if (stepHits == 0) {
+                stepError = "Hit the hi-hat once with the pedal held all the way down first.";
+                refresh();
+                return;
+            }
             // Both stops are read with the pedal held still, so the direction comes from
             // the player's own two positions, not from the range seen while rocking it
             // (the screen samples the CC a few times a second and can miss the ends).
             int closed = NativeEngine.ccValue(detectedCc);
             if (Math.abs(closed - footOffRaw) < 16) {
                 stepError = "That reads " + closed + ", almost the same as foot off (" + footOffRaw
-                        + "). Press the pedal all the way down, hold it, and tap Next.";
+                        + "). Hold the pedal all the way down, hit the hi-hat, then tap Next.";
                 refresh();
                 return;
             }
@@ -500,7 +523,13 @@ final class HiHatPanel {
             if (s.closedFrom < MIN_CLOSED_FROM) s.closedFrom = HiHatSettings.DEFAULT_CLOSED_FROM;
             changed(true);
             step = STEP_CLOSED_POINT;
+            stepHits = 0;
         } else if (step == STEP_CLOSED_POINT) {
+            if (stepHits == 0) {
+                stepError = "Hit the hi-hat once with the cymbals just meeting first. Or tap Skip.";
+                refresh();
+                return;
+            }
             int raw = NativeEngine.ccValue(s.cc);
             int at = s.map(raw);
             // A reading at (or next to) the open stop means the foot wasn't down yet: taking
@@ -569,22 +598,22 @@ final class HiHatPanel {
         switch (step) {
             case STEP_PUMP:
                 stepPrompt.setText("1 of 4: Rock the pedal");
-                stepSub.setText("Move the pedal fully open to fully closed a few times. "
+                stepSub.setText("Hit the hi-hat a few times at different pedal positions, from fully open to fully closed. "
                         + (detectedCc >= 0 ? "Found CC" + detectedCc + ". Tap Next." : "Nothing seen yet."));
                 break;
             case STEP_OPEN:
                 stepPrompt.setText("2 of 4: Foot off");
-                stepSub.setText("Take your foot right off the pedal, then tap Next. Now: CC"
+                stepSub.setText("Take your foot right off the pedal, hit the hi-hat once, then tap Next. Now: CC"
                         + detectedCc + " = " + NativeEngine.ccValue(detectedCc) + ".");
                 break;
             case STEP_CLOSED_STOP:
                 stepPrompt.setText("3 of 4: Fully closed");
-                stepSub.setText("Press the pedal all the way down, hold it, and tap Next. Foot off read "
+                stepSub.setText("Hold the pedal all the way down, hit the hi-hat once, then tap Next. Foot off read "
                         + footOffRaw + ". Now: CC" + detectedCc + " = " + NativeEngine.ccValue(detectedCc) + ".");
                 break;
             case STEP_CLOSED_POINT:
                 stepPrompt.setText("4 of 4: Where does it close?");
-                stepSub.setText("Press down until the cymbals just meet, hold, and tap Next. Skip keeps CC4 "
+                stepSub.setText("Press down until the cymbals just meet, hold, hit the hi-hat once, then tap Next. Skip keeps CC4 "
                         + s.closedFrom + ". Now: "
                         + percentClosed(s.map(Math.max(0, NativeEngine.ccValue(s.cc)))) + "% closed.");
                 break;
