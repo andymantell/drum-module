@@ -86,6 +86,8 @@ public class MainActivity extends Activity {
     private java.util.TreeMap<Integer, Integer> kitSwaps = new java.util.TreeMap<>();
     /** The loaded store kit's half-open hi-hat note (KitCatalog.Kit.halfOpenHat), -1 = none. */
     private int kitHalfOpenHat = -1;
+    /** The loaded store kit's crossfaded hi-hat key (KitCatalog.Kit.xfadeHat), -1 = none. */
+    private int kitXfadeHat = -1;
     // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
     private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
     // CC maps: incoming CC -> {target CC, invert 0/1}.
@@ -566,6 +568,7 @@ public class MainActivity extends Activity {
                     loadedKitPath = sfz.getAbsolutePath();
                     kitDefaultNoteMap = KitInstaller.noteMapFor(sfz);
                     kitHalfOpenHat = KitInstaller.halfOpenHatFor(sfz);
+                    kitXfadeHat = KitInstaller.xfadeHatFor(sfz);
                     kitSwaps = KitSwaps.load(getSharedPreferences(PREFS, MODE_PRIVATE), loadedKitPath);
                     kitNoteMap = KitSwaps.apply(kitDefaultNoteMap, kitSwaps);
                     pushMappingsToEngine();
@@ -1680,7 +1683,12 @@ public class MainActivity extends Activity {
 
             @Override
             public int halfOpenKitNote() {
-                return hiHatHalfNote();
+                return hiHatXfadeKey() >= 0 ? -1 : hiHatHalfNote();
+            }
+
+            @Override
+            public int xfadeKitNote() {
+                return hiHatXfadeKey();
             }
 
             @Override
@@ -1854,6 +1862,18 @@ public class MainActivity extends Activity {
      * kits that name one (SM Drums' loose hat), and not once the player has
      * swapped the hi-hat's open or closed sound for something else.
      */
+    /**
+     * The crossfaded hi-hat key the splits play, or -1: only for kits that have
+     * one (SM Drums' e-kit key), when it loaded (an install from before the
+     * recipe added it won't have it until it is upgraded), and not once the
+     * player has swapped the hi-hat's open or closed sound.
+     */
+    private int hiHatXfadeKey() {
+        if (kitXfadeHat < 0 || kitSwaps.containsKey(42) || kitSwaps.containsKey(46)) return -1;
+        boolean[] keys = NativeEngine.kitKeys();
+        return keys != null && kitXfadeHat < keys.length && keys[kitXfadeHat] ? kitXfadeHat : -1;
+    }
+
     private int hiHatHalfNote() {
         if (kitSwaps.containsKey(42) || kitSwaps.containsKey(46)) return -1;
         return kitHalfOpenHat;
@@ -1885,9 +1905,13 @@ public class MainActivity extends Activity {
                 if (group != 0) NativeEngine.setChokeGroup(i, group);
             }
         }
-        for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet())
-            NativeEngine.setHiHatSplit(e.getKey(), kitNote(e.getValue()[0]), kitNote(e.getValue()[1]));
-        NativeEngine.setHiHatHalfNote(hiHatHalfNote());
+        int xf = hiHatXfadeKey();
+        for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet()) {
+            if (xf >= 0) NativeEngine.setHiHatSplit(e.getKey(), xf, xf);
+            else NativeEngine.setHiHatSplit(e.getKey(), kitNote(e.getValue()[0]), kitNote(e.getValue()[1]));
+        }
+        NativeEngine.setHiHatHalfNote(xf >= 0 ? -1 : hiHatHalfNote());
+        NativeEngine.setHiHatXfade(xf >= 0);
         for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
             NativeEngine.setCcMap(e.getKey(), e.getValue()[0], e.getValue()[1] != 0);
         // Hi-hat pedal calibration and splash (Setup > Hi-hat pedal); the splash note follows the kit.

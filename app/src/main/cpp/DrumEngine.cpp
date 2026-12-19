@@ -492,6 +492,17 @@ void DrumEngine::handleMidi(const MidiMessage& m)
                 pendingClick_.store(true, std::memory_order_relaxed);
             else {
                 const int kitNote = mapNote(m.data1);
+                if (hhXfade_.load(std::memory_order_relaxed) && hhOpen_[pad].load(std::memory_order_relaxed) < 128) {
+                    // One hi-hat, one ring: each hit hands over from the last one (each starts
+                    // three crossfaded voices, and an open hat rings 10 s). Quickly if the hat
+                    // closed since, so a closed hit stops an open ring as off_by would.
+                    const int pedal = hhPedal_.load(std::memory_order_relaxed);
+                    const bool closing = hhXfadeLastPedal_ >= 0 && pedal > hhXfadeLastPedal_ + kXfadeChokeMargin;
+                    std::array<bool, 128> notes {};
+                    notes[size_t(kitNote & 0x7F)] = true;
+                    chokeKitNotes(synth_, notes, closing ? kXfadeChokeSeconds : kXfadeHandOverSeconds);
+                    hhXfadeLastPedal_ = pedal;
+                }
                 synth_.noteOn(0, kitNote, played);
                 recorder_.midi(0x90, uint8_t(kitNote), uint8_t(played));
             }
@@ -536,6 +547,8 @@ void DrumEngine::handleMidi(const MidiMessage& m)
             hhPedal_.store(value, std::memory_order_relaxed);
             footSplashCheck(value);
         }
+        if (cc == 4 && hhXfade_.load(std::memory_order_relaxed))
+            value = xfadeCc4(value);
         if (cc >= 0) {
             synth_.cc(0, cc, value);
             recorder_.midi(0xB0, uint8_t(cc), uint8_t(value));
@@ -786,6 +799,11 @@ void DrumEngine::setHiHatSplit(int padNote, int openNote, int closedNote)
 void DrumEngine::setHiHatHalfNote(int halfNote)
 {
     hhHalf_.store(halfNote >= 0 && halfNote < 128 ? halfNote : -1, std::memory_order_relaxed);
+}
+
+void DrumEngine::setHiHatXfade(bool on)
+{
+    hhXfade_.store(on, std::memory_order_relaxed);
 }
 
 void DrumEngine::setCcMap(int fromCc, int toCc, bool invert)

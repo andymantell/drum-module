@@ -49,6 +49,11 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   `closedFrom / 2` up to `closedFrom`, so the pedal gives three sounds, not two.
   Turned off (-1) for other kits and once the player swaps the hi-hat's open or
   closed sound.
+- `setHiHatXfade(on)`: for a kit with a crossfaded hi-hat key (SM Drums' e-kit key 66,
+  docs/kit-store.md), the splits play that key at every position, CC4 to sfizz is
+  rescaled so CLOSED FROM is 112 (fully tight in that key), and each hat hit fades the
+  previous one (0.15 s, 0.05 s when the hat closed since). Setup > Hi-hat pedal then
+  shows Open / Open to loose / Loose to tight / Tight bands.
 - The hit log packs CC4 at the hit into bits 24-30 (`hitsSince`).
 - `kitPedalZones(kitNote)`: the CC4 ranges of the kit's attack regions on that key,
   read from sfizz at load (`pedalZonesByKey`). sfizz stores `hicc N` just below

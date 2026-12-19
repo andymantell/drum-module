@@ -138,7 +138,20 @@ Per-source quirks:
   foot (50), foot-open (49). The app's hi-hat split steps through three of them by
   pedal: tight (42) from CLOSED FROM up, loose (44) from half of CLOSED FROM, open (46)
   below that (`Kit.withHalfOpenHat(44)`; before 1.8.11 only 42 or 46, so there was no
-  in-between sound). Sample paths use
+  in-between sound). From 1.8.16 (recipe 3) the hi-hat splits instead play an e-kit key,
+  66, that crossfades all three by CC4 (`Kit.withXfadeHat`, `KitCatalog.SM_XF_EDITS`):
+  open below 24, open to loose 24-64, loose to tight 64-112, tight from 112, equal-power.
+  The program includes copies of the three hat mapping files again after redefining
+  their keys to 66, each under a `<master>` with its `xfin`/`xfout` CC4 range (sfizz
+  skips an include path it has already read, hence the copies). The three layers share
+  group 3, and sfizz doesn't let one key choke itself, so they don't cut each other, and
+  the foot chick (50) and the original keys still choke them. The engine rescales CC4 so
+  CLOSED FROM lands on 112 and fades the last hat on each new hat hit (0.15 s, or 0.05 s
+  if the hat closed since). Checked with sfizz f9336e5 on the build machine with
+  stand-in samples (sine at a different level per opening): CC4 0 and 24 play the open
+  level only, 64 loose only, 112 and 127 tight only, between them both; 3 voices per hit,
+  and with the hand-over a run of open hits stays at 6 voices. Not yet heard with the real
+  samples. Swapping the hi-hat's open or closed sound goes back to the separate keys. Sample paths use
   backslashes, which sfizz handles. RAM after load: 312 MB. The authors' site gives no
   licence beyond "free"; Andy accepted that (2026-12-14) as long as the kit is credited,
   which the card does (authors plus a Source link to their page).

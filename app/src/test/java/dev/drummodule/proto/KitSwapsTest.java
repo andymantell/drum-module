@@ -96,4 +96,15 @@ public class KitSwapsTest {
         for (KitCatalog.Kit k : KitCatalog.KITS)
             if (!k.id.equals("sm-drums")) assertEquals(k.id, -1, k.halfOpenHat);
     }
+
+    @Test
+    public void smDrumsCrossfadedHatKeyIsFreeAndOnlySmHasOne() {
+        KitCatalog.Kit sm = KitCatalog.byId("sm-drums");
+        assertEquals(66, sm.xfadeHat);
+        assertTrue(sm.edits[0][2].contains("#define $HHOPENKEY 66"));
+        assertTrue(sm.edits[0][2].startsWith(sm.edits[0][1]));
+        for (int[] p : sm.notes) assertFalse(p[1] == 66); // no pad note lands on it by default
+        for (KitCatalog.Kit k : KitCatalog.KITS)
+            if (!k.id.equals("sm-drums")) assertEquals(k.id, -1, k.xfadeHat);
+    }
 }

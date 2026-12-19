@@ -117,6 +117,12 @@ public:
     // tight / loose / open samples and no CC4 openness, e.g. SM Drums):
     // CC4 from half closedFrom up to closedFrom plays it. -1 = no band.
     void setHiHatHalfNote(int halfNote);
+    // Crossfaded hi-hat (SM Drums' e-kit key, which blends tight, loose and
+    // open by CC4): CC4 to sfizz is rescaled so closedFrom lands where the kit
+    // is fully tight (kXfadeTight), and each hi-hat hit fades out the one still
+    // ringing on that key, fast if the hat closed since (one key can't choke
+    // itself through off_by).
+    void setHiHatXfade(bool on);
     // CC mapping: incoming CC fromCc is passed on as toCc, optionally inverted
     // (value -> 127 - value). Used to turn a module's pedal CC into CC4.
     void setCcMap(int fromCc, int toCc, bool invert);
@@ -283,6 +289,17 @@ private:
     std::atomic<int> hhPedal_ { 0 };                    // last CC4 value sent to sfizz
     std::atomic<int> hhClosedFrom_ { kHiHatClosedFrom };
     std::atomic<int> hhHalf_ { -1 };                    // half-open kit note, -1 = none
+    std::atomic<bool> hhXfade_ { false };
+    int hhXfadeLastPedal_ = -1;                         // audio thread only
+    static constexpr int kXfadeTight = 112;             // CC4 where the e-kit key is all tight
+    static constexpr int kXfadeChokeMargin = 8;
+    static constexpr float kXfadeChokeSeconds = 0.05f;
+    static constexpr float kXfadeHandOverSeconds = 0.15f;
+    int xfadeCc4(int cc4) const
+    {
+        const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
+        return cc4 >= closedFrom ? 127 : cc4 * kXfadeTight / std::max(1, closedFrom);
+    }
     std::atomic<int> pedalCc_ { -1 };                   // calibrated pedal CC, -1 = off
     std::atomic<int> pedalRaw_ { -1 };
     std::array<std::atomic<uint8_t>, 128> pedalLut_ {};

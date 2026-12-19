@@ -200,6 +200,11 @@ JNIEXPORT void JNICALL JNI_FN(setHiHatHalfNote)(JNIEnv*, jclass, jint halfNote)
     engine().setHiHatHalfNote(halfNote);
 }
 
+JNIEXPORT void JNICALL JNI_FN(setHiHatXfade)(JNIEnv*, jclass, jboolean on)
+{
+    engine().setHiHatXfade(on);
+}
+
 JNIEXPORT void JNICALL JNI_FN(setCcMap)(JNIEnv*, jclass, jint fromCc, jint toCc, jboolean invert)
 {
     engine().setCcMap(fromCc, toCc, invert);
