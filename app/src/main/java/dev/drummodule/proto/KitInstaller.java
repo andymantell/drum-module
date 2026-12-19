@@ -601,6 +601,19 @@ final class KitInstaller {
         return -1;
     }
 
+    /** "Hi-hat: N openings (...)" for a store kit, or "" for an imported kit. */
+    static String hatLabelFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
+                return kit != null ? kit.hatLabel() : "";
+            }
+        }
+        return "";
+    }
+
     /** Reads a manifest; null when the folder isn't a store kit. */
     static Properties readManifest(File dir) {
         File f = new File(dir, MANIFEST);

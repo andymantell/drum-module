@@ -107,4 +107,13 @@ public class KitSwapsTest {
         for (KitCatalog.Kit k : KitCatalog.KITS)
             if (!k.id.equals("sm-drums")) assertEquals(k.id, -1, k.xfadeHat);
     }
+
+    @Test
+    public void everyStoreKitShowsItsHiHatOpenings() {
+        for (KitCatalog.Kit k : KitCatalog.KITS) {
+            assertTrue(k.id, k.hatOpenings >= 2);
+            assertTrue(k.id, k.hatLabel().startsWith("Hi-hat: " + k.hatOpenings + " openings ("));
+        }
+        assertEquals(6, KitCatalog.byId("big-rusty").hatOpenings);
+    }
 }

@@ -1443,6 +1443,12 @@ public class MainActivity extends Activity {
         TextView m = Skin.hint(this, relPath);
         Skin.ellipsize(m);
         texts.addView(n);
+        String hat = KitInstaller.hatLabelFor(sfz);
+        if (!hat.isEmpty()) {
+            TextView h = Skin.text(this, hat, 12, Skin.regular, Skin.BODY2);
+            Skin.ellipsize(h);
+            texts.addView(h);
+        }
         texts.addView(m);
         if (loading) {
             Skin.SweepBar bar = new Skin.SweepBar(this, Skin.TRACK);

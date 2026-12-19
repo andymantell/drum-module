@@ -105,6 +105,28 @@ final class KitCatalog {
             return this;
         }
 
+        /**
+         * How many hi-hat openings the kit recorded for a stick hit on the bow
+         * (tight or closed through to open), and what they are, from an audit of
+         * its sample names in sfizz (docs/kit-store.md, 2026-12-19). 0 = not
+         * audited. Shown on the store card and the installed kit's row.
+         */
+        int hatOpenings;
+        String hatDetail = "";
+
+        Kit withHatOpenings(int n, String detail) {
+            hatOpenings = n;
+            hatDetail = detail;
+            return this;
+        }
+
+        /** "Hi-hat: 6 openings (tight, closed, ...)" or "" when not audited. */
+        String hatLabel() {
+            if (hatOpenings <= 0) return "";
+            return "Hi-hat: " + hatOpenings + (hatOpenings == 1 ? " opening" : " openings")
+                    + (hatDetail.isEmpty() ? "" : " (" + hatDetail + ")");
+        }
+
         /** The full map, index = app note, value = kit note. */
         int[] noteMap() {
             int[] m = new int[128];
@@ -264,22 +286,22 @@ final class KitCatalog {
                 AVL_HOME, "Pearl 22\" kick, 14\" snare, 12\" and 16\" toms, Sabian cymbals. 5 velocity layers.",
                 AVL_DIR + "BLACK_PEARL_2023_repack.zip", Format.ZIP, true,
                 14176289L, 21 * MB, "1ab43270ce4ea5d8794e98b158210a566e431d7e76646ef778ebabafba807609", AVL_RECIPE,
-                new Entry("Black_Pearl_2023_repack.sfz", "AVL Black Pearl")).withNotes(AVL_NOTES),
+                new Entry("Black_Pearl_2023_repack.sfz", "AVL Black Pearl")).withNotes(AVL_NOTES).withHatOpenings(2, "closed, semi-open"),
         new Kit("avl-red-zeppelin", "AVL Red Zeppelin", "AVL Drumkits", "Glen MacArthur", "CC BY-SA 3.0", CC_BY_SA_3,
                 AVL_HOME, "Ludwig 26\" kick, 14\" snare and toms, Zildjian cymbals. 5 velocity layers.",
                 AVL_DIR + "RED_ZEPPELIN_2023_repack.zip", Format.ZIP, true,
                 17853157L, 28 * MB, "9f5c5e5a76decae7eb63b2242f91a51210e91f7e5bb57587352c544721b1012f", AVL_RECIPE,
-                new Entry("Red_Zeppelin_2023_repack.sfz", "AVL Red Zeppelin")).withNotes(AVL_NOTES),
+                new Entry("Red_Zeppelin_2023_repack.sfz", "AVL Red Zeppelin")).withNotes(AVL_NOTES).withHatOpenings(2, "closed, semi-open"),
         new Kit("avl-blonde-bop", "AVL Blonde Bop", "AVL Drumkits", "Glen MacArthur", "CC BY-SA 3.0", CC_BY_SA_3,
                 AVL_HOME, "TAMA 18\" kick, 13\" snare, 10\" and 14\" toms. Played with sticks.",
                 AVL_DIR + "BLONDE_BOP_SFZ.zip", Format.ZIP, true,
                 18894879L, 30 * MB, "a89629acd89a888e628bc790e1d3406bb03f6b9ad9b7f634298b23d79c8c5d2d", AVL_RECIPE,
-                new Entry("BLONDE_BOP.sfz", "AVL Blonde Bop")).withNotes(AVL_NOTES),
+                new Entry("BLONDE_BOP.sfz", "AVL Blonde Bop")).withNotes(AVL_NOTES).withHatOpenings(2, "closed, semi-open"),
         new Kit("avl-blonde-bop-hr", "AVL Blonde Bop HR", "AVL Drumkits", "Glen MacArthur", "CC BY-SA 3.0", CC_BY_SA_3,
                 AVL_HOME, "The Blonde Bop kit played with Hot Rods instead of sticks.",
                 AVL_DIR + "BLONDE_BOP_HR_SFZ.zip", Format.ZIP, true,
                 16892964L, 30 * MB, "761c2b7492d2793662d76b6f2b89a72ac48fb547d6e5d4d0561bbdea28aa1468", AVL_RECIPE,
-                new Entry("BLONDE_BOP_HR.sfz", "AVL Blonde Bop HR")).withNotes(AVL_NOTES),
+                new Entry("BLONDE_BOP_HR.sfz", "AVL Blonde Bop HR")).withNotes(AVL_NOTES).withHatOpenings(2, "closed, semi-open"),
 
         // ---- Salamander Drumkit (Alexander Holm), Internet Archive copy.
         new Kit("salamander", "Salamander Drumkit", "Internet Archive", "Alexander Holm", "CC BY-SA 3.0", CC_BY_SA_3,
@@ -289,7 +311,8 @@ final class KitCatalog {
                 387611727L, 479 * MB, "34e746ec1721bb530b1caf5b17443ae3cde45a2cce1a80e2637e4c11d6f1e3f5",
                 "Download the .tar.bz2 from archive.org, check its SHA-256, unpack (bzip2 + tar), load ALL.sfz. The per-instrument .sfz files are listed too.",
                 new Entry("ALL.sfz", "Salamander Drumkit")).withNotes(new int[][] {
-                    { 37, 41 }, { 41, 43 }, { 47, 45 }, { 48, 45 }, { 50, 45 }, { 49, 55 }, { 51, 52 } }),
+                    { 37, 41 }, { 41, 43 }, { 47, 45 }, { 48, 45 }, { 50, 45 }, { 49, 55 }, { 51, 52 } })
+                .withHatOpenings(9, "closed, 7 semi-open, open; the pedal can't reach the semi-opens yet"),
 
         // ---- Karoryfer Samples (CC0), GitHub release zips via sfzinstruments.
         new Kit("big-rusty", "Big Rusty Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
@@ -300,7 +323,8 @@ final class KitCatalog {
                 "d4a9990acd19376d91ce446dae415c81428728b5adebb6a88eddbb3a6aac8744", KARO_RECIPE,
                 new Entry("Programs/01-full-ekit.sfz", "Big Rusty Drums")).withNotes(new int[][] {
                     { 48, 47 }, { 50, 47 }, { 47, 45 } }).withCopies(new String[][] {
-                    { "Programs/ekit/01-full.sfz", "Programs/01-full-ekit.sfz" } }),
+                    { "Programs/ekit/01-full.sfz", "Programs/01-full-ekit.sfz" } })
+                .withHatOpenings(6, "tight, closed, loose, quarter, half, open"),
         new Kit("swirly", "Swirly Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
                 "https://karoryfer-samples.myshopify.com/pages/free-swirly-drums",
                 "Played with brushes: 20\" marching kick, five toms, six cymbals, plus cajon, djembe, bongos and darbouka.",
@@ -309,7 +333,8 @@ final class KitCatalog {
                 "dbeb1ad04052da1bada490ced8cc7d9fdd3b21ea90f7c6020269968b70f836c3",
                 "Download the release .zip from GitHub (sfzinstruments), check its SHA-256, unpack, switch the hi-hat to e-kit pedal values, list Programs/Full_kit.sfz.",
                 new Entry("Programs/Full_kit.sfz", "Swirly Drums")).withNotes(new int[][] {
-                    { 37, 40 }, { 53, 51 } }).withEdits(SWIRLY_EKIT_HATS),
+                    { 37, 40 }, { 53, 51 } }).withEdits(SWIRLY_EKIT_HATS)
+                .withHatOpenings(6, "tight, closed, sizzling, quarter, half, open"),
         new Kit("unruly", "Unruly Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
                 "https://karoryfer-samples.myshopify.com/pages/free-unruly-drums",
                 "Every drum is a snare: 20\" marching kick with snare wires, 14\" snare, 13\" and 22\" snares as toms. "
@@ -321,7 +346,8 @@ final class KitCatalog {
                 new Entry("Programs/02-kit-brushes-ekit.sfz", "Unruly Drums (brushes)")).withNotes(new int[][] {
                     { 48, 47 }, { 50, 47 }, { 47, 45 }, { 43, 41 } }).withCopies(new String[][] {
                     { "Programs/ekit/01-kit-sticks.sfz", "Programs/01-kit-sticks-ekit.sfz" },
-                    { "Programs/ekit/02-kit-brushes.sfz", "Programs/02-kit-brushes-ekit.sfz" } }),
+                    { "Programs/ekit/02-kit-brushes.sfz", "Programs/02-kit-brushes-ekit.sfz" } })
+                .withHatOpenings(6, "tight, closed, loose, quarter, half, open"),
 
         // ---- SFZ conversions kept as plain GitHub repos (no release files).
         new Kit("muldjord", "DrumGizmo MuldjordKit", "sfzinstruments (GitHub)", "Lars Muldjord / DrumGizmo team, SFZ by kinwie",
@@ -329,18 +355,20 @@ final class KitCatalog {
                 "Tama Superstar metal/rock kit: 2 kicks, 4 toms, china.",
                 snapshot("DrumGizmo.MuldjordKit", MULDJORD_COMMIT), Format.ZIP, true, 0, 340 * MB, null, SNAPSHOT_RECIPE,
                 new Entry("DrumGizmo/MuldjordKit/Stereo/DrumGizmo MuldjordKit.sfz", "DrumGizmo MuldjordKit")).withNotes(new int[][] {
-                    { 45, 47 }, { 43, 45 }, { 40, 37 } }),
+                    { 45, 47 }, { 43, 45 }, { 40, 37 } }).withHatOpenings(2, "closed, open"),
         new Kit("naked", "Naked Drums", "sfzinstruments (GitHub)", "Wilkinson Audio, SFZ by kinwie",
                 "CC BY 4.0", CC_BY_4, "https://sfzinstruments.github.io/drums/naked_drums",
                 "Yamaha Recording Custom, 10 round robins, up to 5 velocity layers.",
                 snapshot("WilkinsonAudio.NakedDrums", NAKED_COMMIT), Format.ZIP, true, 0, 1235 * MB, null, SNAPSHOT_RECIPE,
-                new Entry("Wilkinson Audio/Naked Drums/User/Naked Drums GM.sfz", "Naked Drums")),
+                new Entry("Wilkinson Audio/Naked Drums/User/Naked Drums GM.sfz", "Naked Drums"))
+                .withHatOpenings(4, "tight, closed, half, open"),
         new Kit("sams-sonor", "Sam's Sonor", "sfzinstruments (GitHub)", "Sam Greene, SFZ by kinwie",
                 "CC BY-SA 4.0", CC_BY_SA_4, "https://sfzinstruments.github.io/drums/sams_sonor",
                 "Sonor Force 3001, at least 4 velocity layers per sound.",
                 snapshot("SamsSonor", SONOR_COMMIT), Format.ZIP, true, 0, 36 * MB, null, SNAPSHOT_RECIPE,
                 new Entry("SamsSonor.sfz", "Sam's Sonor")).withNotes(new int[][] {
-                    { 48, 45 }, { 50, 45 }, { 47, 45 }, { 41, 43 }, { 57, 52 } }),
+                    { 48, 45 }, { 50, 45 }, { 47, 45 }, { 41, 43 }, { 57, 52 } })
+                .withHatOpenings(3, "closed, half, open"),
         // SM Drums: the authors' Sforzando version (SFZ by D. Smolken), mirrored on
         // GitHub by sfzinstruments. The authors' site says it is free; it names no
         // licence. Hi-hat has separate keys (no CC4): the app's open/closed split
@@ -355,7 +383,8 @@ final class KitCatalog {
                 SNAPSHOT_RECIPE, new Entry("Programs/SM_Drums_kit.sfz", "SM Drums")).withNotes(new int[][] {
                     { 40, 39 }, { 45, 47 }, { 43, 45 }, { 41, 43 }, { 50, 48 }, { 44, 50 },
                     { 49, 56 }, { 51, 62 }, { 53, 63 } }).withHalfOpenHat(44)
-                    .withCopies(SM_XF_COPIES).withEdits(SM_XF_EDITS).withXfadeHat(SM_XF_KEY),
+                    .withCopies(SM_XF_COPIES).withEdits(SM_XF_EDITS).withXfadeHat(SM_XF_KEY)
+                    .withHatOpenings(3, "tight, loose, open"),
 
         // ---- Versilian Studios and Karoryfer (CC0), GitHub release zip.
         new Kit("virtuosity", "Virtuosity Drums", "Versilian Studios", "Versilian Studios and Karoryfer Samples",
@@ -368,6 +397,7 @@ final class KitCatalog {
                 new Entry(VD_PROGRAM, "Virtuosity Drums")).withCopies(new String[][] {
                     { "Programs/02-full-kit.sfz", VD_PROGRAM } }).withEdits(virtuosityEdits()).withNotes(new int[][] {
                     { 45, 48 }, { 43, 41 }, { 47, 50 }, { 37, 88 } })
+                    .withHatOpenings(4, "closed, half, three-quarter, open")
     ));
 
     static Kit byId(String id) {

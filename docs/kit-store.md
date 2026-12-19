@@ -68,6 +68,23 @@ regions, and produced sound when notes 35 to 59 were played. "Install test" mean
 `KitInstallerTest.realArchivesIfAvailable` installed the real archive through the app's
 installer code (served from a local web server).
 
+## Hi-hat openings per kit (audited 2026-12-19)
+
+The Kits screen shows each store kit's hi-hat openings (`KitCatalog.Kit.withHatOpenings`), so kits with few can be dropped. The counts come from listing every hi-hat region of the installed program in sfizz f9336e5 by sample name: stick hits on the bow only, from tight or closed through to open. Pedal chicks, splashes, edge and shank hits are not counted.
+
+| Kit | Openings | What they are and how they are reached |
+|---|---|---|
+| Big Rusty | 6 | tight on 42; closed, loose, quarter, half, open as CC4 zones on 46 |
+| Swirly | 6 | tight on 42; closed, sizzling, quarter, half, open as CC4 zones on 46 |
+| Unruly | 6 | tight on 42; closed, loose, quarter, half, open as CC4 zones on 46 |
+| Virtuosity | 4 | closed on 42; half, three-quarter, open as CC4 zones on 46 |
+| Naked Drums | 4 | tight on 42; closed, half, open as CC4 zones on 46 |
+| Sam's Sonor | 3 | closed 42, half 56, open 46 (separate keys, no CC4) |
+| SM Drums | 3 | tight 42, loose 44, open 46 (separate keys); the installer adds a crossfaded key 66 |
+| Salamander | 9 | closed 42, seven semi-opens on 42 chosen by CC64, open 46. The app drives CC4, not CC64, so the semi-opens can't be reached from the pedal yet |
+| MuldjordKit | 2 | closed, open |
+| AVL Black Pearl, Red Zeppelin, Blonde Bop, Blonde Bop HR | 2 | closed 42, semi-open 46 |
+
 ## One program per kit, and note maps
 
 The store lists one program per download (two for Unruly: sticks and brushes), the one
