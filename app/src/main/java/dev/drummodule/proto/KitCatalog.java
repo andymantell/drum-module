@@ -110,7 +110,7 @@ final class KitCatalog {
         /**
          * Synthesised hi-hat model measured from this kit's own hi-hat
          * (assets/hats/<name>.hat, made by tools/hihat-model), or null.
-         * Setup > Hi-hat pedal offers it as a tick box (docs/synth-hihat.md).
+         * The hi-hat pad's sound picker (long-press on Play) offers it as a tick box (docs/synth-hihat.md).
          */
         String synthHat;
 

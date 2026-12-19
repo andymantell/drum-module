@@ -1,6 +1,6 @@
 # Synthesised hi-hat
 
-Setup > Hi-hat pedal > **Synthesised hi-hat** plays a hi-hat rebuilt from measurements
+Long-press the hi-hat pad on Play: the sound picker's **Synthesised hi-hat** tick box plays a hi-hat rebuilt from measurements
 of the loaded kit's own hi-hat, instead of the kit's recordings. Shown only for kits
 with a model (Salamander so far). Off by default; saved per kit.
 

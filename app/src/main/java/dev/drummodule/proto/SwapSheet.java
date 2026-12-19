@@ -9,6 +9,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -34,6 +35,14 @@ final class SwapSheet {
         void swapsChanged();
 
         String kitName();
+
+        /** Whether the loaded kit has a synthesised hi-hat model (docs/synth-hihat.md). */
+        boolean synthHatAvailable();
+
+        /** Whether the loaded kit plays its synthesised hi-hat. */
+        boolean synthHatOn();
+
+        void setSynthHatOn(boolean on);
     }
 
     private final Activity activity;
@@ -112,6 +121,24 @@ final class SwapSheet {
 
         col.addView(Skin.hint(activity, "Tap a sound to hear it and use it. If another pad has it, the two swap. "
                 + "Saved for " + host.kitName() + "."));
+
+        if ("hh".equals(pad.id) && host.synthHatAvailable()) {
+            LinearLayout synth = Skin.card(activity);
+            CheckBox box = new CheckBox(activity);
+            box.setText("Synthesised hi-hat");
+            box.setChecked(host.synthHatOn());
+            box.setOnCheckedChangeListener((b, on) -> {
+                host.setSynthHatOn(on);
+                note.setText(on ? "Synthesised hi-hat on: the sounds below are not used while it is."
+                        : "Back to the kit's hi-hat samples below.");
+            });
+            Skin.styleTree(box);
+            synth.addView(box);
+            synth.addView(Skin.hint(activity, "A hi-hat rebuilt from measurements of this kit's own hi-hat, so every "
+                    + "pedal position is its own hat, from tight to fully open. The foot chick still plays the kit's "
+                    + "sample."));
+            col.addView(synth);
+        }
 
         if (slots.length > 1) {
             slotRow = Skin.row(activity, 6);

@@ -1733,23 +1733,6 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public boolean synthHatAvailable() {
-                return kitSynthHat != null;
-            }
-
-            @Override
-            public boolean synthHatOn() {
-                return MainActivity.this.synthHatOn();
-            }
-
-            @Override
-            public void setSynthHatOn(boolean on) {
-                if (loadedKitPath == null) return;
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_SYNTH_HAT + loadedKitPath, on).apply();
-                applySynthHat();
-            }
-
-            @Override
             public void status(String message) {
                 MainActivity.this.status(message);
             }
@@ -1895,6 +1878,23 @@ public class MainActivity extends Activity {
             @Override
             public String kitName() {
                 return KitImporter.displayName(new File(loadedKitPath));
+            }
+
+            @Override
+            public boolean synthHatAvailable() {
+                return kitSynthHat != null;
+            }
+
+            @Override
+            public boolean synthHatOn() {
+                return MainActivity.this.synthHatOn();
+            }
+
+            @Override
+            public void setSynthHatOn(boolean on) {
+                if (loadedKitPath == null) return;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_SYNTH_HAT + loadedKitPath, on).apply();
+                applySynthHat();
             }
         }, pad);
         if (d == null) android.widget.Toast.makeText(this, "This kit has no separate sounds to swap",
