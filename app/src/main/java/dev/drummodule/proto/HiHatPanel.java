@@ -52,7 +52,11 @@ final class HiHatPanel {
     private static final int MAX_DOTS = 24;
     /** Lowest CLOSED FROM calibration step 3 accepts (about 10% of the travel). */
     static final int MIN_CLOSED_FROM = 13;
-    private static final int STEP_IDLE = 0, STEP_PUMP = 1, STEP_OPEN = 2, STEP_CLOSED_POINT = 3;
+    private static final int STEP_IDLE = 0, STEP_PUMP = 1, STEP_OPEN = 2, STEP_CLOSED_STOP = 3, STEP_CLOSED_POINT = 4;
+    /** Raw pedal value read at the "Foot off" step. */
+    private int footOffRaw = -1;
+    /** Why Next didn't move on, shown under the step until the next step or tap. */
+    private String stepError;
 
     private final Context ctx;
     private final Host host;
@@ -427,7 +431,7 @@ final class HiHatPanel {
 
     /** The CC currently treated as the pedal: the calibrated one, else the mapped one. */
     private int currentPedalCc() {
-        if (step == STEP_OPEN || step == STEP_CLOSED_POINT) return detectedCc;
+        if (step == STEP_OPEN || step == STEP_CLOSED_STOP || step == STEP_CLOSED_POINT) return detectedCc;
         return s.calibrated() ? s.cc : host.mappedPedalCc();
     }
 
@@ -437,6 +441,8 @@ final class HiHatPanel {
             ccMax[i] = -1;
         }
         detectedCc = -1;
+        footOffRaw = -1;
+        stepError = null;
         step = STEP_PUMP;
         trackAllCcs();
         refresh();
@@ -461,24 +467,37 @@ final class HiHatPanel {
     }
 
     private void nextStep() {
+        stepError = null;
         if (step == STEP_PUMP) {
             if (detectedCc < 0) {
-                host.status("No pedal movement yet: move it fully open and closed");
+                stepError = "No pedal movement seen yet. Move it fully open and fully closed.";
+                refresh();
                 return;
             }
             step = STEP_OPEN;
         } else if (step == STEP_OPEN) {
-            int open = NativeEngine.ccValue(detectedCc);
-            int lo = ccMin[detectedCc], hi = ccMax[detectedCc];
-            // The closed stop is whichever end of the travel is further from where the foot-off pedal rests.
-            int closed = Math.abs(open - lo) > Math.abs(open - hi) ? lo : hi;
-            if (open == closed) {
-                host.status("Open and closed read the same: take your foot off and try again");
+            footOffRaw = NativeEngine.ccValue(detectedCc);
+            if (footOffRaw < 0) {
+                stepError = "Nothing read from CC" + detectedCc + " yet. Move the pedal, then take your foot off.";
+                refresh();
+                return;
+            }
+            step = STEP_CLOSED_STOP;
+        } else if (step == STEP_CLOSED_STOP) {
+            // Both stops are read with the pedal held still, so the direction comes from
+            // the player's own two positions, not from the range seen while rocking it
+            // (the screen samples the CC a few times a second and can miss the ends).
+            int closed = NativeEngine.ccValue(detectedCc);
+            if (Math.abs(closed - footOffRaw) < 16) {
+                stepError = "That reads " + closed + ", almost the same as foot off (" + footOffRaw
+                        + "). Press the pedal all the way down, hold it, and tap Next.";
+                refresh();
                 return;
             }
             s.cc = detectedCc;
-            s.openRaw = open;
+            s.openRaw = footOffRaw;
             s.closedRaw = closed;
+            if (s.closedFrom < MIN_CLOSED_FROM) s.closedFrom = HiHatSettings.DEFAULT_CLOSED_FROM;
             changed(true);
             step = STEP_CLOSED_POINT;
         } else if (step == STEP_CLOSED_POINT) {
@@ -487,9 +506,9 @@ final class HiHatPanel {
             // A reading at (or next to) the open stop means the foot wasn't down yet: taking
             // it would make every hit but a fully open one play closed.
             if (at < MIN_CLOSED_FROM) {
-                host.status("The pedal still reads as open (" + percentClosed(at) + "% closed). Press down until "
-                        + "the cymbals meet, hold, then tap Next. If pressing makes it go down, the foot wasn't "
-                        + "off at step 2: tap Cancel and start again");
+                stepError = "The pedal still reads as open (" + percentClosed(at) + "% closed). Press down until "
+                        + "the cymbals meet, hold, then tap Next. Or tap Skip.";
+                refresh();
                 return;
             }
             s.closedFrom = at;
@@ -517,6 +536,7 @@ final class HiHatPanel {
     }
 
     private void skipStep() {
+        stepError = null;
         if (step == STEP_CLOSED_POINT) finishCalibration();
     }
 
@@ -529,6 +549,7 @@ final class HiHatPanel {
     }
 
     private void cancelCalibration() {
+        stepError = null;
         step = STEP_IDLE;
         refresh();
     }
@@ -547,18 +568,22 @@ final class HiHatPanel {
     private void showStep() {
         switch (step) {
             case STEP_PUMP:
-                stepPrompt.setText("1 of 3: Rock the pedal");
+                stepPrompt.setText("1 of 4: Rock the pedal");
                 stepSub.setText("Move the pedal fully open to fully closed a few times. "
-                        + (detectedCc >= 0 ? "Found CC" + detectedCc + ", " + ccMin[detectedCc] + " to "
-                                + ccMax[detectedCc] + ". Tap Next when it stops growing." : "Nothing seen yet."));
+                        + (detectedCc >= 0 ? "Found CC" + detectedCc + ". Tap Next." : "Nothing seen yet."));
                 break;
             case STEP_OPEN:
-                stepPrompt.setText("2 of 3: Foot off");
-                stepSub.setText("Take your foot off, then tap Next. Now: CC"
+                stepPrompt.setText("2 of 4: Foot off");
+                stepSub.setText("Take your foot right off the pedal, then tap Next. Now: CC"
                         + detectedCc + " = " + NativeEngine.ccValue(detectedCc) + ".");
                 break;
+            case STEP_CLOSED_STOP:
+                stepPrompt.setText("3 of 4: Fully closed");
+                stepSub.setText("Press the pedal all the way down, hold it, and tap Next. Foot off read "
+                        + footOffRaw + ". Now: CC" + detectedCc + " = " + NativeEngine.ccValue(detectedCc) + ".");
+                break;
             case STEP_CLOSED_POINT:
-                stepPrompt.setText("3 of 3: Where does it close?");
+                stepPrompt.setText("4 of 4: Where does it close?");
                 stepSub.setText("Press down until the cymbals just meet, hold, and tap Next. Skip keeps CC4 "
                         + s.closedFrom + ". Now: "
                         + percentClosed(s.map(Math.max(0, NativeEngine.ccValue(s.cc)))) + "% closed.");
@@ -566,6 +591,7 @@ final class HiHatPanel {
             default:
                 break;
         }
+        if (stepError != null) stepSub.setText(stepError + "\n\n" + stepSub.getText());
     }
 
     // ------------------------------------------------------------------ state
