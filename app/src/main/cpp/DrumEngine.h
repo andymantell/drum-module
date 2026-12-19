@@ -20,6 +20,7 @@
 #include "LoopPlayer.h"
 #include "CaptureMixer.h"
 #include "HatBlend.h"
+#include "SynthHat.h"
 #include "FilePlayer.h"
 #include "MidiParser.h"
 #include "usb/UsbAudioDriver.h"
@@ -126,6 +127,12 @@ public:
     // The kit's second hi-hat openness controller (Salamander: CC64 on its
     // closed key, high = open), driven from the pedal; -1 = none.
     void setHiHatAltCc(int cc, bool highIsOpen);
+    // Synthesised hi-hat (SynthHat.h): a model file's bytes play the hi-hat
+    // pads instead of the kit's hi-hat samples; null/0 turns it off. Builds
+    // the model on the calling thread (not the audio thread). Returns an
+    // error message, or "" when done.
+    std::string setSynthHat(const uint8_t* data, size_t size);
+    bool synthHatOn() const { return synthHatOn_.load(std::memory_order_relaxed); }
     // CC mapping: incoming CC fromCc is passed on as toCc, optionally inverted
     // (value -> 127 - value). Used to turn a module's pedal CC into CC4.
     void setCcMap(int fromCc, int toCc, bool invert);
@@ -301,6 +308,11 @@ private:
     static constexpr float kXfadeChokeSeconds = 0.05f;
     static constexpr float kXfadeHandOverSeconds = 0.15f;
     HatBlend hatBlend_;                                 // guarded by synthMutex_
+    std::unique_ptr<SynthHatModel> synthHatModel_;      // guarded by synthMutex_
+    SynthHat synthHat_;                                 // guarded by synthMutex_
+    std::atomic<bool> synthHatOn_ { false };
+    bool playSynthHat(int pad, int velocity);           // audio thread, synth locked
+    void synthHatTestHit(int kitNote, int velocity);    // audio thread, synth locked
     HatBlend hatBlendUi_;                               // copy for the UI, guarded by layersMutex_
     std::atomic<int> hhAltCc_ { -1 };
     std::atomic<bool> hhAltHighOpen_ { true };

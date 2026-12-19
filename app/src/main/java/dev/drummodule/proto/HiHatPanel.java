@@ -43,6 +43,14 @@ final class HiHatPanel {
         /** Kit note of the half-open band (from closedFrom / 2 to closedFrom), -1 = none. */
         int halfOpenKitNote();
 
+        /** Whether the loaded kit has a synthesised hi-hat model. */
+        boolean synthHatAvailable();
+
+        /** Whether the loaded kit plays its synthesised hi-hat. */
+        boolean synthHatOn();
+
+        void setSynthHatOn(boolean on);
+
         /** Push the settings to the engine (the splash note depends on the kit). */
         void apply();
 
@@ -73,7 +81,8 @@ final class HiHatPanel {
     private TextView nowText, nowSub, stepPrompt, stepSub, calText, footText, splashText;
     private Button startButton, nextButton, skipButton, cancelButton, resetButton, flipButton;
     private Spinner curveSpinner;
-    private CheckBox splashBox, blendBox;
+    private CheckBox splashBox, blendBox, synthBox;
+    private View synthSection;
     private SeekBar splashBar;
     private TextView splashMsText;
     private boolean updating;
@@ -198,6 +207,22 @@ final class HiHatPanel {
                 + "(one band per opening the kit recorded). Works with any kit; kits with more openings (Kits "
                 + "shows how many) sound smoother. Off: each hit plays the nearest opening."));
         col.addView(section("Blend", blendCard));
+
+        LinearLayout synthCard = Skin.card(ctx);
+        synthBox = new CheckBox(ctx);
+        synthBox.setText("Synthesised hi-hat");
+        synthBox.setOnCheckedChangeListener((b, on) -> {
+            if (updating) return;
+            host.setSynthHatOn(on);
+        });
+        Skin.styleTree(synthBox);
+        synthCard.addView(synthBox);
+        synthCard.addView(Skin.hint(ctx, "Plays a hi-hat rebuilt from measurements of this kit's own hi-hat "
+                + "instead of its recordings, so every pedal position is its own hat, from tight to fully open. "
+                + "Only for kits we have measured. Applies to the hi-hat pads; the foot chick still plays the kit's "
+                + "sample and stops the ring."));
+        synthSection = section("Synthesised hi-hat", synthCard);
+        col.addView(synthSection);
 
         LinearLayout foot = Skin.card(ctx);
         footText = Skin.body(ctx, "");
@@ -754,6 +779,8 @@ final class HiHatPanel {
         flipButton.setEnabled(s.calibrated() && step == STEP_IDLE);
         splashBox.setChecked(s.splashOn);
         blendBox.setChecked(s.blend);
+        synthSection.setVisibility(host.synthHatAvailable() ? View.VISIBLE : View.GONE);
+        synthBox.setChecked(host.synthHatOn());
         splashBar.setProgress(s.splashMs - 50);
         splashMsText.setText(s.splashMs + " ms");
         splashBar.setEnabled(s.splashOn);

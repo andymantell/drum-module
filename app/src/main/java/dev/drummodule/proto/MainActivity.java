@@ -88,6 +88,9 @@ public class MainActivity extends Activity {
     private int kitHalfOpenHat = -1;
     /** The loaded store kit's second hi-hat openness CC {cc, highIsOpen} (KitCatalog.Kit.hatAltCc). */
     private int[] kitHatAltCc = { -1, 1 };
+    /** Loaded kit's synthesised hi-hat model (assets/hats/<name>.hat), or null. */
+    private String kitSynthHat;
+    private static final String PREF_SYNTH_HAT = "synthHat:"; // + kit path -> boolean
     // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
     private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
     // CC maps: incoming CC -> {target CC, invert 0/1}.
@@ -569,6 +572,8 @@ public class MainActivity extends Activity {
                     kitDefaultNoteMap = KitInstaller.noteMapFor(sfz);
                     kitHalfOpenHat = KitInstaller.halfOpenHatFor(sfz);
                     kitHatAltCc = KitInstaller.hatAltCcFor(sfz);
+                    kitSynthHat = KitInstaller.synthHatFor(sfz);
+                    applySynthHat();
                     kitSwaps = KitSwaps.load(getSharedPreferences(PREFS, MODE_PRIVATE), loadedKitPath);
                     kitNoteMap = KitSwaps.apply(kitDefaultNoteMap, kitSwaps);
                     pushMappingsToEngine();
@@ -579,6 +584,8 @@ public class MainActivity extends Activity {
                 } else {
                     // The engine has no kit after a failed load.
                     loadedKitPath = null;
+                    kitSynthHat = null;
+                    applySynthHat();
                     status("Load failed: " + err);
                 }
                 // A newer load queued behind this one keeps the loading display up.
@@ -586,6 +593,33 @@ public class MainActivity extends Activity {
                 refreshKits();
                 updateTopBar();
             });
+        });
+    }
+
+    private boolean synthHatOn() {
+        return kitSynthHat != null && loadedKitPath != null
+                && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_SYNTH_HAT + loadedKitPath, false);
+    }
+
+    /** Loads (or turns off) the synthesised hi-hat for the loaded kit, off the UI thread. */
+    private void applySynthHat() {
+        final String asset = synthHatOn() ? kitSynthHat : null;
+        worker.execute(() -> {
+            byte[] data = null;
+            if (asset != null) {
+                try (java.io.InputStream in = getAssets().open("hats/" + asset + ".hat")) {
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[65536];
+                    for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                    data = out.toByteArray();
+                } catch (java.io.IOException e) {
+                    status("Synthesised hi-hat failed: " + e.getMessage());
+                    return;
+                }
+            }
+            String err = NativeEngine.setSynthHat(data);
+            if (err != null) status("Synthesised hi-hat failed: " + err);
+            else if (asset != null) status("Synthesised hi-hat on");
         });
     }
 
@@ -1415,6 +1449,7 @@ public class MainActivity extends Activity {
                 o.write("// no kit loaded\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
             }
             NativeEngine.loadSfz(empty.getAbsolutePath());
+            NativeEngine.setSynthHat(null);
         } catch (Exception ignored) {
         }
     }
@@ -1695,6 +1730,23 @@ public class MainActivity extends Activity {
             @Override
             public void apply() {
                 hiHat().apply(MainActivity.this.kitNote(HiHatSettings.SPLASH_APP_NOTE));
+            }
+
+            @Override
+            public boolean synthHatAvailable() {
+                return kitSynthHat != null;
+            }
+
+            @Override
+            public boolean synthHatOn() {
+                return MainActivity.this.synthHatOn();
+            }
+
+            @Override
+            public void setSynthHatOn(boolean on) {
+                if (loadedKitPath == null) return;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_SYNTH_HAT + loadedKitPath, on).apply();
+                applySynthHat();
             }
 
             @Override
