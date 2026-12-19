@@ -23,7 +23,10 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   seen is the closed stop. 3) Press to where the cymbals just meet and tap Next:
   that becomes CLOSED FROM (or Skip). A reading under 10% closed (CC4 13) is refused:
   it means the foot wasn't down yet, and taking it made every hit but a fully open one
-  play closed (seen on the xD3, 2026-12-19: CLOSED FROM 1).
+  play closed (seen on the xD3, 2026-12-19: CLOSED FROM 1). "Open and closed are
+  backwards: flip" swaps the two stops, for a calibration whose step 2 was taken with
+  the foot still on the pedal (the xD3 sends the pedal on CC1, 0 open to about 111
+  closed).
 - **Curve.** Linear, Stays open longer (t²), Closes sooner (1 − (1 − t)²).
 - **Foot.** Lists every foot note (pads mapped to app note 44) with velocity and
   pedal position, so you can see whether the module sends anything for a splash.

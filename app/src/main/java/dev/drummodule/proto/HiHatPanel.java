@@ -60,7 +60,7 @@ final class HiHatPanel {
 
     private HiHatPedalView graph;
     private TextView nowText, nowSub, stepPrompt, stepSub, calText, footText, splashText;
-    private Button startButton, nextButton, skipButton, cancelButton, resetButton;
+    private Button startButton, nextButton, skipButton, cancelButton, resetButton, flipButton;
     private Spinner curveSpinner;
     private CheckBox splashBox;
     private SeekBar splashBar;
@@ -160,6 +160,8 @@ final class HiHatPanel {
                 + "top. Applies once calibrated."));
         calText = Skin.readout(ctx);
         cal.addView(calText);
+        flipButton = Skin.outline(Skin.button(ctx, "Open and closed are backwards: flip", v -> flipDirection()));
+        cal.addView(flipButton);
         resetButton = Skin.outline(Skin.button(ctx, "Reset hi-hat pedal settings", v -> {
             cancelCalibration();
             s.reset();
@@ -486,7 +488,8 @@ final class HiHatPanel {
             // it would make every hit but a fully open one play closed.
             if (at < MIN_CLOSED_FROM) {
                 host.status("The pedal still reads as open (" + percentClosed(at) + "% closed). Press down until "
-                        + "the cymbals meet, hold, then tap Next, or tap Skip");
+                        + "the cymbals meet, hold, then tap Next. If pressing makes it go down, the foot wasn't "
+                        + "off at step 2: tap Cancel and start again");
                 return;
             }
             s.closedFrom = at;
@@ -495,6 +498,22 @@ final class HiHatPanel {
             return;
         }
         refresh();
+    }
+
+    /**
+     * Swaps the OPEN and CLOSED stops. For a calibration taken with the foot
+     * still on the pedal at step 2 (xD3, 2026-12-19: CC1 is 0 open and 111
+     * closed, but it was saved the other way round).
+     */
+    private void flipDirection() {
+        if (!s.calibrated()) return;
+        cancelCalibration();
+        int o = s.openRaw;
+        s.openRaw = s.closedRaw;
+        s.closedRaw = o;
+        if (s.closedFrom < MIN_CLOSED_FROM) s.closedFrom = HiHatSettings.DEFAULT_CLOSED_FROM;
+        changed(true);
+        host.status("Flipped: open at " + s.openRaw + ", closed at " + s.closedRaw);
     }
 
     private void skipStep() {
@@ -576,6 +595,7 @@ final class HiHatPanel {
         }
         curveSpinner.setSelection(s.curve);
         curveSpinner.setEnabled(s.calibrated());
+        flipButton.setEnabled(s.calibrated() && step == STEP_IDLE);
         splashBox.setChecked(s.splashOn);
         splashBar.setProgress(s.splashMs - 50);
         splashMsText.setText(s.splashMs + " ms");
