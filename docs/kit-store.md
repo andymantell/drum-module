@@ -68,6 +68,22 @@ regions, and produced sound when notes 35 to 59 were played. "Install test" mean
 `KitInstallerTest.realArchivesIfAvailable` installed the real archive through the app's
 installer code (served from a local web server).
 
+## Hi-hat openings per kit (audited 2026-12-19)
+
+The Kits screen shows each store kit's hi-hat openings (`KitCatalog.Kit.withHatOpenings`), so kits with few can be dropped. The counts come from listing every hi-hat region of the installed program in sfizz f9336e5 by sample name: stick hits on the bow only, from tight or closed through to open. Pedal chicks, splashes, edge and shank hits are not counted.
+
+| Kit | Openings | What they are and how they are reached |
+|---|---|---|
+| Big Rusty | 6 | tight on 42; closed, loose, quarter, half, open as CC4 zones on 46 |
+| Swirly | 6 | tight on 42; closed, sizzling, quarter, half, open as CC4 zones on 46 |
+| Unruly | 6 | tight on 42; closed, loose, quarter, half, open as CC4 zones on 46 |
+| Virtuosity | 4 | closed on 42; half, three-quarter, open as CC4 zones on 46 |
+| Naked Drums | 4 | tight on 42; closed, half, open as CC4 zones on 46 |
+| Sam's Sonor | 3 | closed 42, half 56, open 46 (separate keys, no CC4) |
+| SM Drums | 3 | tight 42, loose 44, open 46 (separate keys) |
+| Salamander | 9 | closed 42, seven semi-opens on 42 chosen by CC64 (high = open; semiOpen1 rings 1 s, semiOpen7 6 s), open 46. The engine drives CC64 from the pedal (`Kit.withHatAltCc(64, true)`) |
+| MuldjordKit, AVL Black Pearl, Red Zeppelin, Blonde Bop, Blonde Bop HR | 2 | dropped from the store 2026-12-19 (Andy: fewer kits that sound better; these blended worst). Their rows below are kept for reference |
+
 ## One program per kit, and note maps
 
 The store lists one program per download (two for Unruly: sticks and brushes), the one
@@ -135,7 +151,10 @@ Per-source quirks:
   Checked on the installed copy: 46 rings 7.9 s at CC4 0, 1.6 s at 127, 0.6 s for 42, and
   42 after an open hat chokes it within 0.9 s.
 - **SM Drums** has no CC4 hi-hat: separate keys for tight (42), loose (44), open (46),
-  foot (50), foot-open (49). The app's open/closed split picks 42 or 46. Sample paths use
+  foot (50), foot-open (49). The app's hi-hat split steps through three of them by
+  pedal: tight (42) from CLOSED FROM up, loose (44) from half of CLOSED FROM, open (46)
+  below that (`Kit.withHalfOpenHat(44)`; before 1.8.11 only 42 or 46, so there was no
+  in-between sound). 1.8.16 briefly added a key (66) that crossfaded all three by CC4 (recipe 3); the engine now blends any kit's openings itself (docs/hihat-pedal.md), so the recipe no longer adds it and installs that have it keep an unused key. Sample paths use
   backslashes, which sfizz handles. RAM after load: 312 MB. The authors' site gives no
   licence beyond "free"; Andy accepted that (2026-12-14) as long as the kit is credited,
   which the card does (authors plus a Source link to their page).

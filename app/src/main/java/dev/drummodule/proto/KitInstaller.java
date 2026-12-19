@@ -456,7 +456,10 @@ final class KitInstaller {
     // ------------------------------------------------------------------ manifest
 
     /** Bump when a catalogue recipe changes in a way installed kits should pick up. */
-    static final int RECIPE_VERSION = 2;
+    // 3: SM Drums briefly gained a crossfaded hi-hat key (66); the engine now blends
+    // any kit's openings itself, so the recipe no longer adds it. Installs that
+    // have it keep an unused key.
+    static final int RECIPE_VERSION = 3;
 
     /**
      * Brings kits installed by an older build up to the current recipe without
@@ -573,6 +576,45 @@ final class KitInstaller {
         int[] id = new int[128];
         for (int i = 0; i < 128; i++) id[i] = i;
         return id;
+    }
+
+    /** Kit note of the store kit's half-open hi-hat (KitCatalog.Kit.halfOpenHat), or -1. */
+    static int halfOpenHatFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
+                return kit != null ? kit.halfOpenHat : -1;
+            }
+        }
+        return -1;
+    }
+
+    /** {cc, highIsOpen ? 1 : 0} of the store kit's second hi-hat openness CC (Kit.hatAltCc), or {-1, 1}. */
+    static int[] hatAltCcFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
+                return kit != null ? new int[] { kit.hatAltCc, kit.hatAltHighIsOpen ? 1 : 0 } : new int[] { -1, 1 };
+            }
+        }
+        return new int[] { -1, 1 };
+    }
+
+    /** "Hi-hat: N openings (...)" for a store kit, or "" for an imported kit. */
+    static String hatLabelFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
+                return kit != null ? kit.hatLabel() : "";
+            }
+        }
+        return "";
     }
 
     /** Reads a manifest; null when the folder isn't a store kit. */

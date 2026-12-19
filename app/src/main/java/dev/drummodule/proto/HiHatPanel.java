@@ -40,6 +40,9 @@ final class HiHatPanel {
         /** The loaded kit's note for an app note. */
         int kitNote(int appNote);
 
+        /** Kit note of the half-open band (from closedFrom / 2 to closedFrom), -1 = none. */
+        int halfOpenKitNote();
+
         /** Push the settings to the engine (the splash note depends on the kit). */
         void apply();
 
@@ -47,7 +50,20 @@ final class HiHatPanel {
     }
 
     private static final int MAX_DOTS = 24;
-    private static final int STEP_IDLE = 0, STEP_PUMP = 1, STEP_OPEN = 2, STEP_CLOSED_POINT = 3;
+    /** Lowest CLOSED FROM calibration step 3 accepts (about 10% of the travel). */
+    static final int MIN_CLOSED_FROM = 13;
+    private static final int STEP_IDLE = 0, STEP_PUMP = 1, STEP_OPEN = 2, STEP_CLOSED_STOP = 3, STEP_CLOSED_POINT = 4;
+    /** Raw pedal value read at the "Foot off" step. */
+    private int footOffRaw = -1;
+    /**
+     * Hi-hat hits since the current calibration step started. The xD3 sends its
+     * pedal CC (CC1) with hi-hat hits rather than as the pedal moves (2026-12-19:
+     * foot off and fully down both read the last value, 127), so each step asks
+     * for a hit and takes the pedal value from it.
+     */
+    private int stepHits;
+    /** Why Next didn't move on, shown under the step until the next step or tap. */
+    private String stepError;
 
     private final Context ctx;
     private final Host host;
@@ -55,9 +71,9 @@ final class HiHatPanel {
 
     private HiHatPedalView graph;
     private TextView nowText, nowSub, stepPrompt, stepSub, calText, footText, splashText;
-    private Button startButton, nextButton, skipButton, cancelButton, resetButton;
+    private Button startButton, nextButton, skipButton, cancelButton, resetButton, flipButton;
     private Spinner curveSpinner;
-    private CheckBox splashBox;
+    private CheckBox splashBox, blendBox;
     private SeekBar splashBar;
     private TextView splashMsText;
     private boolean updating;
@@ -83,7 +99,8 @@ final class HiHatPanel {
     // ------------------------------------------------------------------ view
 
     void buildPage(LinearLayout col) {
-        col.addView(Skin.hint(ctx, "Move the pedal and watch the red needle. Line it up with what your foot feels."));
+        col.addView(Skin.hint(ctx, "Move the pedal and watch the red needle. Line it up with what your foot feels. "
+                + "Some modules (the xD3) only send the pedal with a hit: if the needle doesn't move, hit the hi-hat."));
 
         LinearLayout live = Skin.card(ctx);
         nowText = Skin.heading(ctx, "", 20);
@@ -155,6 +172,8 @@ final class HiHatPanel {
                 + "top. Applies once calibrated."));
         calText = Skin.readout(ctx);
         cal.addView(calText);
+        flipButton = Skin.outline(Skin.button(ctx, "Open and closed are backwards: flip", v -> flipDirection()));
+        cal.addView(flipButton);
         resetButton = Skin.outline(Skin.button(ctx, "Reset hi-hat pedal settings", v -> {
             cancelCalibration();
             s.reset();
@@ -164,11 +183,27 @@ final class HiHatPanel {
         cal.addView(resetButton);
         col.addView(section("Calibrate", cal));
 
+        LinearLayout blendCard = Skin.card(ctx);
+        blendBox = new CheckBox(ctx);
+        blendBox.setText("Blend between the kit's openings");
+        blendBox.setOnCheckedChangeListener((b, on) -> {
+            if (updating) return;
+            s.blend = on;
+            changed(true);
+        });
+        Skin.styleTree(blendBox);
+        blendCard.addView(blendBox);
+        blendCard.addView(Skin.hint(ctx, "Each hit mixes the two recorded openings either side of the pedal, "
+                + "so the sound moves smoothly from open to closed instead of stepping between the bands above "
+                + "(one band per opening the kit recorded). Works with any kit; kits with more openings (Kits "
+                + "shows how many) sound smoother. Off: each hit plays the nearest opening."));
+        col.addView(section("Blend", blendCard));
+
         LinearLayout foot = Skin.card(ctx);
         footText = Skin.body(ctx, "");
         foot.addView(footText);
         splashBox = new CheckBox(ctx);
-        splashBox.setText("Make foot splashes in the app");
+        splashBox.setText("Play a splash when I stamp the pedal shut and lift it");
         splashBox.setOnCheckedChangeListener((b, on) -> {
             if (updating) return;
             s.splashOn = on;
@@ -177,7 +212,7 @@ final class HiHatPanel {
         Skin.styleTree(splashBox);
         foot.addView(splashBox);
         LinearLayout msRow = Skin.row(ctx, 8);
-        msRow.addView(Skin.text(ctx, "Window", 13, Skin.regular, Skin.BODY2),
+        msRow.addView(Skin.text(ctx, "Within", 13, Skin.regular, Skin.BODY2),
                 new LinearLayout.LayoutParams(Skin.dp(64), ViewGroup.LayoutParams.WRAP_CONTENT));
         splashBar = new SeekBar(ctx);
         splashBar.setContentDescription("Splash window");
@@ -207,8 +242,13 @@ final class HiHatPanel {
         foot.addView(msRow);
         splashText = Skin.hint(ctx, "");
         foot.addView(splashText);
-        foot.addView(Skin.hint(ctx, "Try a few splashes first. Only turn on app splashes if no splash note shows up "
-                + "above. They play the open hi-hat, louder the faster you lift. Set chick volume in Velocity check."));
+        foot.addView(Skin.hint(ctx, "A foot splash is closing the hi-hat with your foot and letting it straight back "
+                + "open, so the cymbals ring. Some modules send a note for it; some don't. Try a few splashes first: if a "
+                + "splash note shows up in the list above, your module sends its own, so leave this off. If none shows "
+                + "up, turn this on and the app plays an open hi-hat whenever the pedal closes and opens again within "
+                + "the time set above, louder the faster you lift. It needs a module that sends the pedal as it moves: "
+                + "the xD3 only sends it with a hit, so this can't hear its splashes. Set the chick (closing) volume "
+                + "in Velocity check."));
         col.addView(section("Foot chick and splash", foot));
         refresh();
     }
@@ -251,6 +291,7 @@ final class HiHatPanel {
                 int note = (int) (h[i] >> 16) & 0x7F;
                 int vel = (int) (h[i] >> 8) & 0x7F;
                 if (isHiHatPad(note)) {
+                    if (step != STEP_IDLE) stepHits++;
                     dots.add(new int[] { pedal, pedal >= s.closedFrom ? 1 : 0 });
                     while (dots.size() > MAX_DOTS) dots.remove(0);
                     pushDots();
@@ -324,19 +365,109 @@ final class HiHatPanel {
         return null;
     }
 
+    private static final int BAND_NONE = -1, BAND_OPEN = 0, BAND_HALF = 1, BAND_CLOSED = 2;
+
+    /** Which sound a split plays at this CC4, as the engine picks it (DrumEngine::mapNote). */
+    private int bandAt(int[] split, int cc4) {
+        if (split == null) return BAND_NONE;
+        if (cc4 >= s.closedFrom) return BAND_CLOSED;
+        return host.halfOpenKitNote() >= 0 && cc4 >= s.closedFrom / 2 ? BAND_HALF : BAND_OPEN;
+    }
+
+    private int keyFor(int[] split, int band) {
+        if (band == BAND_NONE) return host.kitNote(46);
+        if (band == BAND_HALF) return host.halfOpenKitNote();
+        return host.kitNote(band == BAND_CLOSED ? split[1] : split[0]);
+    }
+
+    /** One opening as the engine plays it (NativeEngine.hiHatLadder). */
+    private static final class Opening {
+        final float pos; // pedal (CC4) value where it plays alone
+        final int key;
+        final String name;
+
+        Opening(float pos, int key, String name) {
+            this.pos = pos;
+            this.key = key;
+            this.name = name;
+        }
+    }
+
+    /**
+     * The hi-hat's openings, open to closed, placed along the pedal, or an empty
+     * list when the engine has no ladder for this kit (it then plays bandAt's
+     * single key). Every hit goes through them: blend on mixes the two either
+     * side of the pedal, off plays the nearest.
+     */
+    private List<Opening> openings() {
+        List<Opening> out = new ArrayList<>();
+        int[] split = splitNotes();
+        if (split == null) return out;
+        String text = NativeEngine.hiHatLadder(host.kitNote(split[0]), host.halfOpenKitNote(), host.kitNote(split[1]));
+        if (text == null) return out;
+        for (String line : text.split("\n")) {
+            String[] f = line.split("\\|", -1);
+            if (f.length < 3) continue;
+            try {
+                float pos = Integer.parseInt(f[0]) / 1000f * s.closedFrom;
+                int key = Integer.parseInt(f[1]);
+                out.add(new Opening(pos, key, f[2]));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        for (int i = 0; i < out.size(); i++) {
+            Opening o = out.get(i);
+            if (o.name.isEmpty()) {
+                String n = i == 0 ? "open" : i == out.size() - 1 ? "closed" : "opening " + (i + 1);
+                out.set(i, new Opening(o.pos, o.key, n));
+            }
+        }
+        return out.size() >= 2 ? out : new ArrayList<>();
+    }
+
+    private static String cap(String n) {
+        return n.isEmpty() ? n : Character.toUpperCase(n.charAt(0)) + n.substring(1);
+    }
+
+    /** Where a band of the ladder starts: halfway from the previous opening. */
+    private static int bandStart(List<Opening> o, int i) {
+        return i == 0 ? 0 : Math.round((o.get(i - 1).pos + o.get(i).pos) / 2f + 0.5f);
+    }
+
     private String zonesKey() {
         int[] split = splitNotes();
         int openKey = host.kitNote(split != null ? split[0] : 46);
         int closedKey = split != null ? host.kitNote(split[1]) : -1;
-        return openKey + "/" + closedKey + "/" + s.closedFrom + "/" + java.util.Arrays.toString(NativeEngine.kitPedalZones(openKey))
+        String ladder = split != null ? NativeEngine.hiHatLadder(openKey, host.halfOpenKitNote(), closedKey) : "";
+        return ladder + "/" + s.blend + "/" + openKey + "/" + closedKey + "/" + host.halfOpenKitNote() + "/"
+                + s.closedFrom + "/" + java.util.Arrays.toString(NativeEngine.kitPedalZones(openKey))
                 + java.util.Arrays.toString(closedKey >= 0 ? NativeEngine.kitPedalZones(closedKey) : new int[0]);
     }
 
     /** What plays at this CC4: the zone name and kit note. */
     private String soundAt(int cc4) {
+        List<Opening> o = openings();
+        if (!o.isEmpty()) {
+            int i = 0;
+            while (i + 1 < o.size() && cc4 > o.get(i + 1).pos) i++;
+            Opening a = o.get(i);
+            if (i + 1 >= o.size() || cc4 <= a.pos) return cap(a.name) + " (" + a.key + ")";
+            Opening b = o.get(i + 1);
+            float t = (cc4 - a.pos) / Math.max(0.001f, b.pos - a.pos);
+            if (!s.blend) {
+                Opening n = t > 0.5f ? b : a;
+                return cap(n.name) + " (" + n.key + ")";
+            }
+            int pb = Math.round(t * 100);
+            if (pb <= 5) return cap(a.name) + " (" + a.key + ")";
+            if (pb >= 95) return cap(b.name) + " (" + b.key + ")";
+            return cap(a.name) + " " + (100 - pb) + "% + " + b.name + " " + pb + "%";
+        }
         int[] split = splitNotes();
-        boolean closed = split != null && cc4 >= s.closedFrom;
-        int key = host.kitNote(split == null ? 46 : closed ? split[1] : split[0]);
+        int band = bandAt(split, cc4);
+        boolean closed = band == BAND_CLOSED;
+        int key = keyFor(split, band);
+        if (band == BAND_HALF) return "Half open (" + key + ")";
         int[] z = NativeEngine.kitPedalZones(key);
         String name = closed ? "Closed" : split != null ? "Open" : "Hi-hat";
         for (int p : z) {
@@ -361,6 +492,18 @@ final class HiHatPanel {
     private void updateZones() {
         lastZonesKey = zonesKey();
         int[] split = splitNotes();
+        List<Opening> o = openings();
+        if (!o.isEmpty()) {
+            List<HiHatPedalView.Zone> bands = new ArrayList<>();
+            for (int i = 0; i < o.size(); i++) {
+                int lo = bandStart(o, i), hi = i + 1 < o.size() ? bandStart(o, i + 1) - 1 : 127;
+                if (hi < lo) continue;
+                bands.add(new HiHatPedalView.Zone(lo, hi, cap(o.get(i).name),
+                        0.1f + 0.9f * i / Math.max(1, o.size() - 1)));
+            }
+            graph.setZones(bands, s.closedFrom, true);
+            return;
+        }
         List<HiHatPedalView.Zone> out = new ArrayList<>();
         String curLabel = null;
         int curKey = -1, curStart = 0, curZone = -2;
@@ -368,9 +511,11 @@ final class HiHatPanel {
             int key = -1, zone = -1;
             String label = null;
             if (v <= 127) {
-                boolean closed = split != null && v >= s.closedFrom;
-                key = host.kitNote(split == null ? 46 : closed ? split[1] : split[0]);
-                int[] z = NativeEngine.kitPedalZones(key);
+                int band = bandAt(split, v);
+                boolean closed = band == BAND_CLOSED;
+                key = keyFor(split, band);
+                int[] z = band == BAND_HALF ? new int[0] : NativeEngine.kitPedalZones(key);
+                if (band == BAND_HALF) label = "Half open";
                 for (int i = 0; i < z.length; i++) {
                     int lo = z[i] >> 8, hi = z[i] & 0xFF;
                     if (v >= lo && v <= hi) {
@@ -401,7 +546,7 @@ final class HiHatPanel {
 
     /** The CC currently treated as the pedal: the calibrated one, else the mapped one. */
     private int currentPedalCc() {
-        if (step == STEP_OPEN || step == STEP_CLOSED_POINT) return detectedCc;
+        if (step == STEP_OPEN || step == STEP_CLOSED_STOP || step == STEP_CLOSED_POINT) return detectedCc;
         return s.calibrated() ? s.cc : host.mappedPedalCc();
     }
 
@@ -411,6 +556,9 @@ final class HiHatPanel {
             ccMax[i] = -1;
         }
         detectedCc = -1;
+        footOffRaw = -1;
+        stepError = null;
+        stepHits = 0;
         step = STEP_PUMP;
         trackAllCcs();
         refresh();
@@ -435,29 +583,70 @@ final class HiHatPanel {
     }
 
     private void nextStep() {
+        stepError = null;
         if (step == STEP_PUMP) {
             if (detectedCc < 0) {
-                host.status("No pedal movement yet: move it fully open and closed");
+                stepError = "No pedal movement seen yet. Move it fully open and fully closed.";
+                refresh();
                 return;
             }
             step = STEP_OPEN;
+            stepHits = 0;
         } else if (step == STEP_OPEN) {
-            int open = NativeEngine.ccValue(detectedCc);
-            int lo = ccMin[detectedCc], hi = ccMax[detectedCc];
-            // The closed stop is whichever end of the travel is further from where the foot-off pedal rests.
-            int closed = Math.abs(open - lo) > Math.abs(open - hi) ? lo : hi;
-            if (open == closed) {
-                host.status("Open and closed read the same: take your foot off and try again");
+            if (stepHits == 0) {
+                stepError = "Hit the hi-hat once with your foot off first: the module only sends the pedal "
+                        + "position with a hit.";
+                refresh();
+                return;
+            }
+            footOffRaw = NativeEngine.ccValue(detectedCc);
+            if (footOffRaw < 0) {
+                stepError = "Nothing read from CC" + detectedCc + " yet. Move the pedal, then take your foot off.";
+                refresh();
+                return;
+            }
+            step = STEP_CLOSED_STOP;
+            stepHits = 0;
+        } else if (step == STEP_CLOSED_STOP) {
+            if (stepHits == 0) {
+                stepError = "Hit the hi-hat once with the pedal held all the way down first.";
+                refresh();
+                return;
+            }
+            // Both stops are read with the pedal held still, so the direction comes from
+            // the player's own two positions, not from the range seen while rocking it
+            // (the screen samples the CC a few times a second and can miss the ends).
+            int closed = NativeEngine.ccValue(detectedCc);
+            if (Math.abs(closed - footOffRaw) < 16) {
+                stepError = "That reads " + closed + ", almost the same as foot off (" + footOffRaw
+                        + "). Hold the pedal all the way down, hit the hi-hat, then tap Next.";
+                refresh();
                 return;
             }
             s.cc = detectedCc;
-            s.openRaw = open;
+            s.openRaw = footOffRaw;
             s.closedRaw = closed;
+            if (s.closedFrom < MIN_CLOSED_FROM) s.closedFrom = HiHatSettings.DEFAULT_CLOSED_FROM;
             changed(true);
             step = STEP_CLOSED_POINT;
+            stepHits = 0;
         } else if (step == STEP_CLOSED_POINT) {
+            if (stepHits == 0) {
+                stepError = "Hit the hi-hat once with the cymbals just meeting first. Or tap Skip.";
+                refresh();
+                return;
+            }
             int raw = NativeEngine.ccValue(s.cc);
-            s.closedFrom = Math.max(1, s.map(raw));
+            int at = s.map(raw);
+            // A reading at (or next to) the open stop means the foot wasn't down yet: taking
+            // it would make every hit but a fully open one play closed.
+            if (at < MIN_CLOSED_FROM) {
+                stepError = "The pedal still reads as open (" + percentClosed(at) + "% closed). Press down until "
+                        + "the cymbals meet, hold, then tap Next. Or tap Skip.";
+                refresh();
+                return;
+            }
+            s.closedFrom = at;
             changed(true);
             finishCalibration();
             return;
@@ -465,7 +654,24 @@ final class HiHatPanel {
         refresh();
     }
 
+    /**
+     * Swaps the OPEN and CLOSED stops. For a calibration taken with the foot
+     * still on the pedal at step 2 (xD3, 2026-12-19: CC1 is 0 open and 111
+     * closed, but it was saved the other way round).
+     */
+    private void flipDirection() {
+        if (!s.calibrated()) return;
+        cancelCalibration();
+        int o = s.openRaw;
+        s.openRaw = s.closedRaw;
+        s.closedRaw = o;
+        if (s.closedFrom < MIN_CLOSED_FROM) s.closedFrom = HiHatSettings.DEFAULT_CLOSED_FROM;
+        changed(true);
+        host.status("Flipped: open at " + s.openRaw + ", closed at " + s.closedRaw);
+    }
+
     private void skipStep() {
+        stepError = null;
         if (step == STEP_CLOSED_POINT) finishCalibration();
     }
 
@@ -478,6 +684,7 @@ final class HiHatPanel {
     }
 
     private void cancelCalibration() {
+        stepError = null;
         step = STEP_IDLE;
         refresh();
     }
@@ -496,25 +703,30 @@ final class HiHatPanel {
     private void showStep() {
         switch (step) {
             case STEP_PUMP:
-                stepPrompt.setText("1 of 3: Rock the pedal");
-                stepSub.setText("Move the pedal fully open to fully closed a few times. "
-                        + (detectedCc >= 0 ? "Found CC" + detectedCc + ", " + ccMin[detectedCc] + " to "
-                                + ccMax[detectedCc] + ". Tap Next when it stops growing." : "Nothing seen yet."));
+                stepPrompt.setText("1 of 4: Rock the pedal");
+                stepSub.setText("Hit the hi-hat a few times at different pedal positions, from fully open to fully closed. "
+                        + (detectedCc >= 0 ? "Found CC" + detectedCc + ". Tap Next." : "Nothing seen yet."));
                 break;
             case STEP_OPEN:
-                stepPrompt.setText("2 of 3: Foot off");
-                stepSub.setText("Take your foot off, then tap Next. Now: CC"
+                stepPrompt.setText("2 of 4: Foot off");
+                stepSub.setText("Take your foot right off the pedal, hit the hi-hat once, then tap Next. Now: CC"
                         + detectedCc + " = " + NativeEngine.ccValue(detectedCc) + ".");
                 break;
+            case STEP_CLOSED_STOP:
+                stepPrompt.setText("3 of 4: Fully closed");
+                stepSub.setText("Hold the pedal all the way down, hit the hi-hat once, then tap Next. Foot off read "
+                        + footOffRaw + ". Now: CC" + detectedCc + " = " + NativeEngine.ccValue(detectedCc) + ".");
+                break;
             case STEP_CLOSED_POINT:
-                stepPrompt.setText("3 of 3: Where does it close?");
-                stepSub.setText("Press down until the cymbals just meet, hold, and tap Next. Skip keeps CC4 "
+                stepPrompt.setText("4 of 4: Where does it close?");
+                stepSub.setText("Press down until the cymbals just meet, hold, hit the hi-hat once, then tap Next. Skip keeps CC4 "
                         + s.closedFrom + ". Now: "
                         + percentClosed(s.map(Math.max(0, NativeEngine.ccValue(s.cc)))) + "% closed.");
                 break;
             default:
                 break;
         }
+        if (stepError != null) stepSub.setText(stepError + "\n\n" + stepSub.getText());
     }
 
     // ------------------------------------------------------------------ state
@@ -544,7 +756,9 @@ final class HiHatPanel {
         }
         curveSpinner.setSelection(s.curve);
         curveSpinner.setEnabled(s.calibrated());
+        flipButton.setEnabled(s.calibrated() && step == STEP_IDLE);
         splashBox.setChecked(s.splashOn);
+        blendBox.setChecked(s.blend);
         splashBar.setProgress(s.splashMs - 50);
         splashMsText.setText(s.splashMs + " ms");
         splashBar.setEnabled(s.splashOn);

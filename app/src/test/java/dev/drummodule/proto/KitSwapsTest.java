@@ -87,4 +87,31 @@ public class KitSwapsTest {
         assertFalse(SwapSheet.looksLike("crash", "Ride Bell 17in"));
         assertFalse(SwapSheet.looksLike("kick", "Snare65 Reg"));
     }
+
+    @Test
+    public void onlyKitsWithASeparateHalfOpenKeyHaveOne() {
+        assertEquals(44, KitCatalog.byId("sm-drums").halfOpenHat);
+        assertEquals(56, KitCatalog.byId("sams-sonor").halfOpenHat);
+        // The app's pedal note 44 still plays SM Drums' foot chick, not the loose hat.
+        assertEquals(50, KitCatalog.byId("sm-drums").noteMap()[44]);
+        for (KitCatalog.Kit k : KitCatalog.KITS)
+            if (!k.id.equals("sm-drums") && !k.id.equals("sams-sonor")) assertEquals(k.id, -1, k.halfOpenHat);
+        // SM Drums no longer rewrites its kit file for the hi-hat.
+        assertEquals(0, KitCatalog.byId("sm-drums").edits.length);
+    }
+
+
+    @Test
+    public void everyStoreKitShowsItsHiHatOpenings() {
+        for (KitCatalog.Kit k : KitCatalog.KITS) {
+            assertTrue(k.id, k.hatOpenings >= 2);
+            assertTrue(k.id, k.hatLabel().startsWith("Hi-hat: " + k.hatOpenings + " openings ("));
+        }
+        assertEquals(6, KitCatalog.byId("big-rusty").hatOpenings);
+        assertEquals(64, KitCatalog.byId("salamander").hatAltCc);
+        for (KitCatalog.Kit k : KitCatalog.KITS) {
+            assertTrue(k.id, k.hatOpenings >= 3); // two-opening kits were dropped (2026-12-19)
+            if (!k.id.equals("salamander")) assertEquals(k.id, -1, k.hatAltCc);
+        }
+    }
 }
