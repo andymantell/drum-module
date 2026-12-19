@@ -42,6 +42,8 @@ final class VelocityPanel {
     private long since = -1;
     private int pad = -1;
     private boolean takeOpen;
+    /** The run closed itself at MAX_HITS; more hits on that pad are left out, not a new run. */
+    private boolean takeFull;
     private int ignored;
     private VelocityCheck.Result result;
 
@@ -176,8 +178,10 @@ final class VelocityPanel {
         for (int i = 1; i < h.length; i++) {
             int note = (int) (h[i] >> 16) & 0x7F;
             int raw = (int) (h[i] >> 8) & 0x7F;
+            if (takeFull && note == pad) continue;
             if (pad < 0 || !takeOpen) {
                 pad = note;
+                takeFull = false;
                 takes.remove(pad); // a new run replaces the old one and moves to the end
                 takes.put(pad, new ArrayList<>());
                 takeOpen = true;
@@ -186,7 +190,10 @@ final class VelocityPanel {
             if (note == pad) {
                 List<Integer> t = takes.get(pad);
                 t.add(raw);
-                if (t.size() >= VelocityCheck.MAX_HITS) takeOpen = false;
+                if (t.size() >= VelocityCheck.MAX_HITS) {
+                    takeOpen = false;
+                    takeFull = true;
+                }
             } else {
                 ignored++;
             }
@@ -196,6 +203,7 @@ final class VelocityPanel {
 
     private void nextPad() {
         takeOpen = false;
+        takeFull = false;
         refresh();
     }
 
@@ -203,6 +211,7 @@ final class VelocityPanel {
         if (pad < 0) return;
         takes.put(pad, new ArrayList<>());
         takeOpen = true;
+        takeFull = false;
         ignored = 0;
         refresh();
     }
@@ -211,6 +220,7 @@ final class VelocityPanel {
         takes.clear();
         pad = -1;
         takeOpen = false;
+        takeFull = false;
         ignored = 0;
         refresh();
     }
@@ -282,6 +292,10 @@ final class VelocityPanel {
             if (ignored > 0) s += " " + ignored + (ignored == 1 ? " hit" : " hits") + " on other pads ignored "
                     + "(crosstalk, if you didn't hit them).";
             sub.setText(s);
+        } else if (takeFull) {
+            prompt.setText(padName(pad) + ": done");
+            sub.setText(VelocityCheck.MAX_HITS + " hits is the most a check keeps, so more hits on this pad are "
+                    + "left out. Hit the next pad to check it, or Redo pad.");
         } else {
             prompt.setText(padName(pad) + ": done");
             sub.setText("Hit the next pad to check it, or Redo pad.");
