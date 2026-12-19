@@ -205,6 +205,11 @@ JNIEXPORT void JNICALL JNI_FN(setHiHatXfade)(JNIEnv*, jclass, jboolean on)
     engine().setHiHatXfade(on);
 }
 
+JNIEXPORT void JNICALL JNI_FN(setHiHatAltCc)(JNIEnv*, jclass, jint cc, jboolean highIsOpen)
+{
+    engine().setHiHatAltCc(cc, highIsOpen);
+}
+
 JNIEXPORT void JNICALL JNI_FN(setCcMap)(JNIEnv*, jclass, jint fromCc, jint toCc, jboolean invert)
 {
     engine().setCcMap(fromCc, toCc, invert);
@@ -249,6 +254,11 @@ JNIEXPORT jintArray JNICALL JNI_FN(kitPedalZones)(JNIEnv* env, jclass, jint kitN
     if (!vals.empty())
         env->SetIntArrayRegion(arr, 0, jsize(vals.size()), vals.data());
     return arr;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(hiHatLadder)(JNIEnv* env, jclass, jint openKey, jint halfKey, jint closedKey)
+{
+    return env->NewStringUTF(engine().hiHatLadder(openKey, halfKey, closedKey).c_str());
 }
 
 JNIEXPORT jint JNICALL JNI_FN(ccValue)(JNIEnv*, jclass, jint cc)

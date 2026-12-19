@@ -8,6 +8,7 @@
 #include "sfizz/sfizz_private.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace {
@@ -36,12 +37,67 @@ void HatBlend::settleCcSmoothing(sfz::Sfizz& synth)
         impl->genController_->resetSmoothers();
 }
 
+namespace {
+
+// "ht_qo_vl3_rr2.flac" -> "quarter open", "hihatSemiOpen3_OH_F_1.wav" -> "semi-open 3".
+std::string openingName(const std::string& path)
+{
+    std::string f = path.substr(path.find_last_of("/\\") + 1);
+    std::string l;
+    for (char c : f)
+        l += char(std::tolower(static_cast<unsigned char>(c)));
+    const size_t dot = l.rfind('.');
+    if (dot != std::string::npos)
+        l.resize(dot);
+    auto has = [&](const char* w) { return l.find(w) != std::string::npos; };
+    auto token = [&](const char* t) {
+        // t as a whole token between separators
+        const std::string w(t);
+        for (size_t i = l.find(w); i != std::string::npos; i = l.find(w, i + 1)) {
+            const bool a = i == 0 || !std::isalpha(static_cast<unsigned char>(l[i - 1]));
+            const size_t e = i + w.size();
+            const bool b = e >= l.size() || !std::isalpha(static_cast<unsigned char>(l[e]));
+            if (a && b)
+                return true;
+        }
+        return false;
+    };
+    if (has("semiopen")) {
+        const size_t i = l.find("semiopen") + 8;
+        std::string n;
+        for (size_t j = i; j < l.size() && std::isdigit(static_cast<unsigned char>(l[j])); ++j)
+            n += l[j];
+        return n.empty() ? "semi-open" : "semi-open " + n;
+    }
+    if ((has("three") && has("quarter")) || has("_34_") || has("_34.")) return "three-quarter open"; // Virtuosity hh_34
+    if (has("quarter") || token("qo")) return "quarter open";
+    if (has("half") || token("ho")) return "half open";
+    if (has("sizzl")) return "sizzling";
+    if (has("loose") || token("lc")) return "loose";
+    if (has("tight") || token("tc")) return "tight";
+    if (has("closed") || token("cl")) return "closed";
+    if (has("open")) return "open";
+    return "";
+}
+
+} // namespace
+
+std::string HatBlend::name(const Point& p) const
+{
+    const uint32_t id = uint32_t(p.key & 0x7F) << 24
+        | (p.zone >= 0 ? uint32_t(p.ccNum & 0xFF) << 16 | uint32_t(p.zone) : 0xFFu << 16);
+    auto it = names_.find(id);
+    return it == names_.end() ? std::string() : it->second;
+}
+
 void HatBlend::clear()
 {
     for (auto& v : regions_)
         v.clear();
     for (auto& v : zones_)
         v.clear();
+    otherZones_.clear();
+    names_.clear();
 }
 
 void HatBlend::scan(sfz::Sfizz& synth)
@@ -71,12 +127,42 @@ void HatBlend::scan(sfz::Sfizz& synth)
         // A key range this wide is a kit-wide utility region, not a hi-hat.
         if (k1 - k0 > 12)
             continue;
+        // Zones on other controllers (for setAltCc).
+        if (!r->isGenerator() && r->volume > -100.0f) {
+            for (const auto& cond : r->ccConditions) {
+                if (cond.cc == 4 || cond.cc < 0 || cond.cc > 127)
+                    continue;
+                const float end = cond.data.getEnd();
+                const int lo = std::clamp(int(std::lround(cond.data.getStart() * 127.0f)), 0, 127);
+                const int hi = end >= 1.0f ? 127 : std::clamp(int(std::lround(end * 127.0f)) - 1, 0, 127);
+                if (lo > hi || (lo == 0 && hi == 127))
+                    continue;
+                for (int k = k0; k <= k1; ++k) {
+                    const uint32_t id = uint32_t(k) << 24 | uint32_t(cond.cc) << 16 | uint32_t(lo << 8 | hi);
+                    otherZones_.push_back(id);
+                    const std::string nm = openingName(r->sampleId->filename());
+                    if (!nm.empty() && names_.find(id) == names_.end())
+                        names_[id] = nm;
+                }
+            }
+        }
+        const std::string nm = r->isGenerator() ? std::string() : openingName(r->sampleId->filename());
+        auto nameIt = [&](uint32_t id) {
+            if (!nm.empty() && names_.find(id) == names_.end())
+                names_[id] = nm;
+        };
         for (int k = k0; k <= k1; ++k) {
             regions_[size_t(k)].push_back(r);
-            if (zone != 0xFFFF)
+            if (zone != 0xFFFF) {
                 zones_[size_t(k)].push_back(zone);
+                nameIt(uint32_t(k) << 24 | 4u << 16 | zone);
+            } else if (!r->isGenerator() && r->ccConditions.empty()) {
+                nameIt(uint32_t(k) << 24 | 0xFFu << 16);
+            }
         }
     }
+    std::sort(otherZones_.begin(), otherZones_.end());
+    otherZones_.erase(std::unique(otherZones_.begin(), otherZones_.end()), otherZones_.end());
     for (auto& v : zones_) {
         std::sort(v.begin(), v.end());
         v.erase(std::unique(v.begin(), v.end()), v.end());
@@ -97,7 +183,9 @@ int HatBlend::ladder(int openKey, int halfKey, int closedKey, Point out[kMaxPoin
                 break;
             const int lo = p >> 8, hi = p & 0xFF;
             const int mid = (lo + hi + 1) / 2;
-            out[n++] = Point { openKey, mid, float(mid) / 127.0f };
+            Point q { openKey, mid, float(mid) / 127.0f };
+            q.zone = p;
+            out[n++] = q;
         }
         // Zones can overlap (mic groups split differently); keep them in
         // order of their middles and drop repeats.
@@ -107,6 +195,29 @@ int HatBlend::ladder(int openKey, int halfKey, int closedKey, Point out[kMaxPoin
             if (m == 0 || out[i].cc4 != out[m - 1].cc4)
                 out[m++] = out[i];
         n = m;
+    } else if (altCc_ >= 0 && closedKey != openKey && !regions_[size_t(openKey)].empty()) {
+        // Openings on the closed key, chosen by the alt controller.
+        out[n++] = Point { openKey, -1, 0.0f };
+        const uint32_t base = uint32_t(closedKey) << 24 | uint32_t(altCc_) << 16;
+        auto it = std::lower_bound(otherZones_.begin(), otherZones_.end(), base);
+        const int first = n;
+        for (; it != otherZones_.end() && (*it & 0xFFFF0000u) == base && n < kMaxPoints - 1; ++it) {
+            const int lo = (*it >> 8) & 0xFF, hi = *it & 0xFF;
+            const int mid = (lo + hi + 1) / 2;
+            const int closedness = altHighOpen_ ? 127 - mid : mid;
+            Point p { closedKey, mid, float(closedness) / 127.0f };
+            p.ccNum = altCc_;
+            p.onlyZone = true;
+            p.zone = int(*it & 0xFFFF);
+            out[n++] = p;
+        }
+        if (n - first < 2)
+            return 0; // not really a zoned key: let the caller use the plain ladder
+        std::sort(out + first, out + n, [](const Point& a, const Point& b) { return a.pos < b.pos; });
+        Point c { closedKey, altHighOpen_ ? 0 : 127, 1.0f };
+        c.ccNum = altCc_;
+        out[n++] = c;
+        return n;
     } else {
         if (regions_[size_t(openKey)].empty())
             return 0;
@@ -157,16 +268,28 @@ struct Borrowed {
 } // namespace
 
 int HatBlend::play(sfz::Sfizz& synth, int openKey, int halfKey, int closedKey, int pedal, int closedFrom,
-                   int velocity, int cc4Now)
+                   int velocity, int cc4Now, bool blend)
 {
     Point pts[kMaxPoints];
-    const int n = ladder(openKey, halfKey, closedKey, pts);
+    int n = ladder(openKey, halfKey, closedKey, pts);
+    if (n < 2 && altCc_ >= 0) {
+        const int saved = altCc_;
+        altCc_ = -1;
+        n = ladder(openKey, halfKey, closedKey, pts);
+        altCc_ = saved;
+    }
     if (n < 2)
         return 0;
     const float x = float(std::clamp(pedal, 0, 127)) / float(std::clamp(closedFrom, 1, 127));
     int first;
     float g[2];
     weights(pts, n, x, first, g[0], g[1]);
+    if (!blend) { // nearest opening only
+        if (g[1] > g[0])
+            first++;
+        g[0] = 1.0f;
+        g[1] = 0.0f;
+    }
 
     // Below this a voice adds nothing you'd hear (-26 dB); skip it.
     constexpr float kMinGain = 0.05f;
@@ -200,14 +323,17 @@ int HatBlend::play(sfz::Sfizz& synth, int openKey, int halfKey, int closedKey, i
             continue;
         const Point& p = *play[v];
         if (p.cc4 >= 0)
-            synth.cc(0, 4, p.cc4);
+            synth.cc(0, p.ccNum, p.cc4);
         // Put back the exact values afterwards (no drift over many hits).
         static float amps[kMaxBorrow]; // audio thread only
         auto& regs = regions_[size_t(p.key)];
         const size_t m = std::min(regs.size(), size_t(kMaxBorrow));
         for (size_t i = 0; i < m; ++i) {
             amps[i] = regs[i]->amplitude;
-            regs[i]->amplitude *= g[v];
+            // An alt-controller opening is its zone alone: Salamander also
+            // layers its closed hat (no CC64 range) under every semi-open hit.
+            const bool outside = p.onlyZone && !regs[i]->ccConditions.contains(p.ccNum);
+            regs[i]->amplitude *= outside ? 0.0f : g[v];
         }
         synth.noteOn(0, p.key, velocity);
         for (size_t i = 0; i < m; ++i)
@@ -215,6 +341,8 @@ int HatBlend::play(sfz::Sfizz& synth, int openKey, int halfKey, int closedKey, i
         started++;
     }
     synth.cc(0, 4, std::clamp(cc4Now, 0, 127));
+    if (altCc_ >= 0)
+        synth.cc(0, altCc_, altValue(cc4Now, closedFrom));
     // The voices render with the pedal's real value (the CC events above all
     // land at frame 0), so let the kit's CC4 smoothing start there.
     settleCcSmoothing(synth);

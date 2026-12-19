@@ -123,6 +123,9 @@ public:
     // from the last hit (fast if the hat closed since). Off = the kit's own
     // single sample per hit, chosen as mapNote does.
     void setHiHatXfade(bool on);
+    // The kit's second hi-hat openness controller (Salamander: CC64 on its
+    // closed key, high = open), driven from the pedal; -1 = none.
+    void setHiHatAltCc(int cc, bool highIsOpen);
     // CC mapping: incoming CC fromCc is passed on as toCc, optionally inverted
     // (value -> 127 - value). Used to turn a module's pedal CC into CC4.
     void setCcMap(int fromCc, int toCc, bool invert);
@@ -141,6 +144,9 @@ public:
     void hiHatState(int out[4]) const;
     // CC4 ranges (lo << 8 | hi) that the loaded kit's regions on kitNote are limited to.
     std::vector<uint16_t> kitPedalZones(int kitNote);
+    // The hi-hat's openings as the engine plays them, open to closed, one per
+    // line: "pos (0..1000 of CLOSED FROM)|kit key|name". Empty = no ladder.
+    std::string hiHatLadder(int openKey, int halfKey, int closedKey);
     static constexpr int kSplashDrop = 24;
     int ccValue(int cc) const { return ccIn_[cc & 0x7F].load(std::memory_order_relaxed); }
     void lastHit(int64_t& count, int& note, int& velocity) const;
@@ -295,6 +301,9 @@ private:
     static constexpr float kXfadeChokeSeconds = 0.05f;
     static constexpr float kXfadeHandOverSeconds = 0.15f;
     HatBlend hatBlend_;                                 // guarded by synthMutex_
+    HatBlend hatBlendUi_;                               // copy for the UI, guarded by layersMutex_
+    std::atomic<int> hhAltCc_ { -1 };
+    std::atomic<bool> hhAltHighOpen_ { true };
     bool playBlendedHat(int pad, int velocity);         // audio thread
     std::atomic<int> pedalCc_ { -1 };                   // calibrated pedal CC, -1 = off
     std::atomic<int> pedalRaw_ { -1 };

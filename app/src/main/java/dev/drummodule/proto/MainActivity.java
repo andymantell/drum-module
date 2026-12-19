@@ -86,6 +86,8 @@ public class MainActivity extends Activity {
     private java.util.TreeMap<Integer, Integer> kitSwaps = new java.util.TreeMap<>();
     /** The loaded store kit's half-open hi-hat note (KitCatalog.Kit.halfOpenHat), -1 = none. */
     private int kitHalfOpenHat = -1;
+    /** The loaded store kit's second hi-hat openness CC {cc, highIsOpen} (KitCatalog.Kit.hatAltCc). */
+    private int[] kitHatAltCc = { -1, 1 };
     // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
     private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
     // CC maps: incoming CC -> {target CC, invert 0/1}.
@@ -566,6 +568,7 @@ public class MainActivity extends Activity {
                     loadedKitPath = sfz.getAbsolutePath();
                     kitDefaultNoteMap = KitInstaller.noteMapFor(sfz);
                     kitHalfOpenHat = KitInstaller.halfOpenHatFor(sfz);
+                    kitHatAltCc = KitInstaller.hatAltCcFor(sfz);
                     kitSwaps = KitSwaps.load(getSharedPreferences(PREFS, MODE_PRIVATE), loadedKitPath);
                     kitNoteMap = KitSwaps.apply(kitDefaultNoteMap, kitSwaps);
                     pushMappingsToEngine();
@@ -1894,6 +1897,10 @@ public class MainActivity extends Activity {
         for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet())
             NativeEngine.setHiHatSplit(e.getKey(), kitNote(e.getValue()[0]), kitNote(e.getValue()[1]));
         NativeEngine.setHiHatHalfNote(hiHatHalfNote());
+        // Salamander's semi-open hats sit on its closed key; a swapped hi-hat
+        // sound may not be that key any more.
+        boolean hatSwapped = kitSwaps.containsKey(42) || kitSwaps.containsKey(46);
+        NativeEngine.setHiHatAltCc(hatSwapped ? -1 : kitHatAltCc[0], kitHatAltCc[1] != 0);
         for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
             NativeEngine.setCcMap(e.getKey(), e.getValue()[0], e.getValue()[1] != 0);
         // Hi-hat pedal calibration and splash (Setup > Hi-hat pedal); the splash note follows the kit.

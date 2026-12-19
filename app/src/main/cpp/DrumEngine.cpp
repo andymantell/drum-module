@@ -533,6 +533,8 @@ void DrumEngine::handleMidi(const MidiMessage& m)
             value = (mapped & 0x80) ? 127 - m.data2 : m.data2;
             if (cc == 4 && pedalCc_.load(std::memory_order_relaxed) >= 0)
                 cc = -1; // the calibrated pedal owns CC4; drop any other CC mapped to it
+            else if (cc >= 0 && cc == hhAltCc_.load(std::memory_order_relaxed))
+                cc = -1; // the pedal drives the kit's second openness CC (setHiHatAltCc)
             else if (cc == 4)
                 pedalRaw_.store(m.data2 & 0x7F, std::memory_order_relaxed);
         }
@@ -543,6 +545,15 @@ void DrumEngine::handleMidi(const MidiMessage& m)
         if (cc >= 0) {
             synth_.cc(0, cc, value);
             recorder_.midi(0xB0, uint8_t(cc), uint8_t(value));
+        }
+        if (cc == 4) {
+            // The kit's second openness controller follows the pedal too
+            // (setHiHatAltCc), replacing whatever the module sent on it.
+            const int alt = hhAltCc_.load(std::memory_order_relaxed);
+            if (alt >= 0) {
+                hatBlend_.setAltCc(alt, hhAltHighOpen_.load(std::memory_order_relaxed));
+                synth_.cc(0, alt, hatBlend_.altValue(value, hhClosedFrom_.load(std::memory_order_relaxed)));
+            }
         }
         ccIn_[m.data1 & 0x7F].store(m.data2, std::memory_order_relaxed);
         lastCc_ = m.data1;
@@ -655,6 +666,10 @@ std::string DrumEngine::loadSfz(const std::string& path)
         hatBlend_.clear();
         {
             std::lock_guard<std::mutex> l(layersMutex_);
+            hatBlendUi_.clear();
+        }
+        {
+            std::lock_guard<std::mutex> l(layersMutex_);
             for (auto& v : kitLayers_)
                 v.clear();
             for (auto& v : kitZones_)
@@ -690,6 +705,10 @@ std::string DrumEngine::loadSfz(const std::string& path)
         kitZones_ = std::move(zones);
     }
     hatBlend_.scan(synth_);
+    {
+        std::lock_guard<std::mutex> l(layersMutex_);
+        hatBlendUi_ = hatBlend_; // for hiHatLadder on the UI thread (no region access)
+    }
     fx_.reset();
     char info[320];
     snprintf(info, sizeof(info), "%d regions, %d groups, %zu samples preloaded, loaded in %lld ms; %s",
@@ -799,18 +818,29 @@ void DrumEngine::setHiHatXfade(bool on)
     hhXfade_.store(on, std::memory_order_relaxed);
 }
 
-// Audio thread, synth locked. True when the hit was played as a blend.
+void DrumEngine::setHiHatAltCc(int cc, bool highIsOpen)
+{
+    hhAltHighOpen_.store(highIsOpen, std::memory_order_relaxed);
+    hhAltCc_.store(cc >= 0 && cc < 128 && cc != 4 ? cc : -1, std::memory_order_relaxed);
+}
+
+// Audio thread, synth locked. True when the hit was played through HatBlend.
 bool DrumEngine::playBlendedHat(int pad, int velocity)
 {
-    if (!hhXfade_.load(std::memory_order_relaxed))
-        return false;
+    // Every hat hit goes through the kit's ladder of openings, so all of them
+    // are reachable along the pedal; blend off plays the nearest one alone.
     const int open = hhOpen_[size_t(pad & 0x7F)].load(std::memory_order_relaxed);
     if (open >= 128)
         return false;
     const int closed = hhClosed_[size_t(pad & 0x7F)].load(std::memory_order_relaxed);
     const int half = hhHalf_.load(std::memory_order_relaxed);
+    hatBlend_.setAltCc(hhAltCc_.load(std::memory_order_relaxed), hhAltHighOpen_.load(std::memory_order_relaxed));
     HatBlend::Point pts[HatBlend::kMaxPoints];
-    const int n = hatBlend_.ladder(open, half, closed, pts);
+    int n = hatBlend_.ladder(open, half, closed, pts);
+    if (n < 2) { // an alt controller the kit doesn't zone on: plain ladder
+        hatBlend_.setAltCc(-1, true);
+        n = hatBlend_.ladder(open, half, closed, pts);
+    }
     if (n < 2)
         return false;
     // One hi-hat, one ring: each hit hands over from the last one. Quickly if
@@ -824,7 +854,8 @@ bool DrumEngine::playBlendedHat(int pad, int velocity)
     chokeKitNotes(synth_, notes, closing ? kXfadeChokeSeconds : kXfadeHandOverSeconds);
     hhXfadeLastPedal_ = pedal;
     const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
-    return hatBlend_.play(synth_, open, half, closed, pedal, closedFrom, velocity, pedal) > 0;
+    return hatBlend_.play(synth_, open, half, closed, pedal, closedFrom, velocity, pedal,
+                          hhXfade_.load(std::memory_order_relaxed)) > 0;
 }
 
 void DrumEngine::setCcMap(int fromCc, int toCc, bool invert)
@@ -890,6 +921,23 @@ void DrumEngine::hiHatState(int out[4]) const
     out[1] = hhPedal_.load(std::memory_order_relaxed);
     out[2] = hhClosedFrom_.load(std::memory_order_relaxed);
     out[3] = int(splashes_.load(std::memory_order_relaxed));
+}
+
+std::string DrumEngine::hiHatLadder(int openKey, int halfKey, int closedKey)
+{
+    std::lock_guard<std::mutex> l(layersMutex_);
+    hatBlendUi_.setAltCc(hhAltCc_.load(std::memory_order_relaxed), hhAltHighOpen_.load(std::memory_order_relaxed));
+    HatBlend::Point pts[HatBlend::kMaxPoints];
+    int n = hatBlendUi_.ladder(openKey, halfKey, closedKey, pts);
+    if (n < 2) {
+        hatBlendUi_.setAltCc(-1, true);
+        n = hatBlendUi_.ladder(openKey, halfKey, closedKey, pts);
+    }
+    std::string out;
+    for (int i = 0; i < n; ++i)
+        out += std::to_string(int(std::lround(pts[i].pos * 1000.0f))) + "|" + std::to_string(pts[i].key) + "|"
+            + hatBlendUi_.name(pts[i]) + "\n";
+    return out;
 }
 
 std::vector<uint16_t> DrumEngine::kitPedalZones(int kitNote)

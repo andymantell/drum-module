@@ -81,9 +81,8 @@ The Kits screen shows each store kit's hi-hat openings (`KitCatalog.Kit.withHatO
 | Naked Drums | 4 | tight on 42; closed, half, open as CC4 zones on 46 |
 | Sam's Sonor | 3 | closed 42, half 56, open 46 (separate keys, no CC4) |
 | SM Drums | 3 | tight 42, loose 44, open 46 (separate keys) |
-| Salamander | 9 | closed 42, seven semi-opens on 42 chosen by CC64, open 46. The app drives CC4, not CC64, so the semi-opens can't be reached from the pedal yet |
-| MuldjordKit | 2 | closed, open |
-| AVL Black Pearl, Red Zeppelin, Blonde Bop, Blonde Bop HR | 2 | closed 42, semi-open 46 |
+| Salamander | 9 | closed 42, seven semi-opens on 42 chosen by CC64 (high = open; semiOpen1 rings 1 s, semiOpen7 6 s), open 46. The engine drives CC64 from the pedal (`Kit.withHatAltCc(64, true)`) |
+| MuldjordKit, AVL Black Pearl, Red Zeppelin, Blonde Bop, Blonde Bop HR | 2 | dropped from the store 2026-12-19 (Andy: fewer kits that sound better; these blended worst). Their rows below are kept for reference |
 
 ## One program per kit, and note maps
 

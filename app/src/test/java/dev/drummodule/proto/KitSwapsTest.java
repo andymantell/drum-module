@@ -108,5 +108,10 @@ public class KitSwapsTest {
             assertTrue(k.id, k.hatLabel().startsWith("Hi-hat: " + k.hatOpenings + " openings ("));
         }
         assertEquals(6, KitCatalog.byId("big-rusty").hatOpenings);
+        assertEquals(64, KitCatalog.byId("salamander").hatAltCc);
+        for (KitCatalog.Kit k : KitCatalog.KITS) {
+            assertTrue(k.id, k.hatOpenings >= 3); // two-opening kits were dropped (2026-12-19)
+            if (!k.id.equals("salamander")) assertEquals(k.id, -1, k.hatAltCc);
+        }
     }
 }

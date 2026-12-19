@@ -591,6 +591,19 @@ final class KitInstaller {
         return -1;
     }
 
+    /** {cc, highIsOpen ? 1 : 0} of the store kit's second hi-hat openness CC (Kit.hatAltCc), or {-1, 1}. */
+    static int[] hatAltCcFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
+                return kit != null ? new int[] { kit.hatAltCc, kit.hatAltHighIsOpen ? 1 : 0 } : new int[] { -1, 1 };
+            }
+        }
+        return new int[] { -1, 1 };
+    }
+
     /** "Hi-hat: N openings (...)" for a store kit, or "" for an imported kit. */
     static String hatLabelFor(File sfz) {
         if (sfz != null) {

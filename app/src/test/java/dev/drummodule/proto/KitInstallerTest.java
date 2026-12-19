@@ -330,13 +330,13 @@ public class KitInstallerTest {
     @Test
     public void storeKitsTranslatePadNotesAndImportsDoNot() throws Exception {
         File kits = tmp.newFolder("kits");
-        KitCatalog.Kit pearl = KitCatalog.byId("avl-black-pearl");
-        File dir = KitInstaller.installDir(kits, pearl);
-        dir.mkdirs();
-        KitInstaller.writeManifest(pearl, dir);
-        int[] m = KitInstaller.noteMapFor(new File(dir, "Black_Pearl_2023_repack.sfz"));
-        assertEquals(45, m[48]); // tom 1 -> the rack tom, not the hi-hat swish on 48
-        assertEquals(41, m[43]);
+        KitCatalog.Kit sm = KitCatalog.byId("sm-drums");
+        File dir = KitInstaller.installDir(kits, sm);
+        new File(dir, "Programs").mkdirs();
+        KitInstaller.writeManifest(sm, dir);
+        int[] m = KitInstaller.noteMapFor(new File(dir, "Programs/SM_Drums_kit.sfz"));
+        assertEquals(48, m[50]); // tom 1 -> SM's 48
+        assertEquals(50, m[44]); // pedal -> SM's foot chick
         assertEquals(36, m[36]);
         assertEquals(42, m[42]);
 

@@ -10,6 +10,9 @@
 //    zone's CC4 value just before its note;
 //  - kits with separate keys blend open -> half-open key (if the kit has one)
 //    -> closed key.
+//  - kits whose closed key has its openings on another controller (Salamander:
+//    seven semi-open hats on key 42 chosen by CC64, high = open) blend open key
+//    -> those zones -> closed, sending that controller instead (setAltCc).
 // The closed key always sits at the calibrated meet point (closedFrom), so
 // every zone the kit recorded is reachable from the pedal.
 //
@@ -21,8 +24,11 @@
 
 #include <sfizz.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <map>
+#include <string>
 #include <vector>
 
 namespace sfz {
@@ -35,8 +41,11 @@ public:
 
     struct Point {
         int key;     // kit note
-        int cc4;     // CC4 value to send before it (-1 = leave as is)
+        int cc4;     // value of controller ccNum to send before it (-1 = leave as is)
         float pos;   // 0 = open .. 1 = closed (fraction of closedFrom)
+        int ccNum = 4;
+        bool onlyZone = false; // silence the key's regions outside this zone (alt CC only)
+        int zone = -1;         // lo << 8 | hi of the zone it plays, -1 = whole key
     };
 
     // Reads the kit's regions. Call with the synth locked, after loading.
@@ -47,11 +56,33 @@ public:
     // number of points (0 when the kit has fewer than two openings).
     int ladder(int openKey, int halfKey, int closedKey, Point out[kMaxPoints]) const;
 
+    // The kit's second openness controller (-1 = none) and its direction.
+    // Audio thread (with the synth locked) or before any hit.
+    void setAltCc(int cc, bool highIsOpen)
+    {
+        altCc_ = cc >= 0 && cc < 128 && cc != 4 ? cc : -1;
+        altHighOpen_ = highIsOpen;
+    }
+    int altCc() const { return altCc_; }
+    // The alt controller's value for a CC4 pedal value (0 when closed).
+    int altValue(int pedal, int closedFrom) const
+    {
+        const int c = std::clamp(pedal, 0, 127) >= closedFrom ? 127
+                                                              : std::clamp(pedal, 0, 127) * 127 / std::max(1, closedFrom);
+        return altHighOpen_ ? 127 - c : c;
+    }
+
     // Plays one blended hit. pedal is CC4 (127 = closed), closedFrom the
     // calibrated meet point, cc4Now the CC4 value to leave sfizz on.
     // Returns the number of note-ons (0 = not blended: the caller plays it).
+    // blend false: only the nearest opening plays (still every opening is
+    // reachable along the pedal).
     int play(sfz::Sfizz& synth, int openKey, int halfKey, int closedKey, int pedal, int closedFrom,
-             int velocity, int cc4Now);
+             int velocity, int cc4Now, bool blend = true);
+
+    // A readable name for a point ("half open", "semi-open 3"), from its
+    // samples' file names; "" when nothing matched.
+    std::string name(const Point& p) const;
 
     // Jumps every CC smoother (amplitude_smoothccN and the like) to its CC's
     // current value. Kits such as Big Rusty and Unruly smooth their CC4
@@ -68,5 +99,9 @@ public:
 
 private:
     std::array<std::vector<sfz::Region*>, 128> regions_ {};
-    std::array<std::vector<uint16_t>, 128> zones_ {}; // lo << 8 | hi
+    std::array<std::vector<uint16_t>, 128> zones_ {}; // CC4 zones, lo << 8 | hi
+    std::vector<uint32_t> otherZones_;                 // key << 24 | cc << 16 | lo << 8 | hi
+    std::map<uint32_t, std::string> names_;            // same packing; cc 255 + zone 0 = whole key
+    int altCc_ = -1;
+    bool altHighOpen_ = true;
 };

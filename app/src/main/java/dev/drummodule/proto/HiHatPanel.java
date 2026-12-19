@@ -194,9 +194,9 @@ final class HiHatPanel {
         Skin.styleTree(blendBox);
         blendCard.addView(blendBox);
         blendCard.addView(Skin.hint(ctx, "Each hit mixes the two recorded openings either side of the pedal, "
-                + "so the sound moves smoothly from open to closed instead of stepping between the bands above. "
-                + "Works with any kit; kits with more openings (Kits shows how many) sound smoother. Off: each "
-                + "hit plays the one band the pedal is in."));
+                + "so the sound moves smoothly from open to closed instead of stepping between the bands above "
+                + "(one band per opening the kit recorded). Works with any kit; kits with more openings (Kits "
+                + "shows how many) sound smoother. Off: each hit plays the nearest opening."));
         col.addView(section("Blend", blendCard));
 
         LinearLayout foot = Skin.card(ctx);
@@ -375,17 +375,89 @@ final class HiHatPanel {
         return host.kitNote(band == BAND_CLOSED ? split[1] : split[0]);
     }
 
+    /** One opening as the engine plays it (NativeEngine.hiHatLadder). */
+    private static final class Opening {
+        final float pos; // pedal (CC4) value where it plays alone
+        final int key;
+        final String name;
+
+        Opening(float pos, int key, String name) {
+            this.pos = pos;
+            this.key = key;
+            this.name = name;
+        }
+    }
+
+    /**
+     * The hi-hat's openings, open to closed, placed along the pedal, or an empty
+     * list when the engine has no ladder for this kit (it then plays bandAt's
+     * single key). Every hit goes through them: blend on mixes the two either
+     * side of the pedal, off plays the nearest.
+     */
+    private List<Opening> openings() {
+        List<Opening> out = new ArrayList<>();
+        int[] split = splitNotes();
+        if (split == null) return out;
+        String text = NativeEngine.hiHatLadder(host.kitNote(split[0]), host.halfOpenKitNote(), host.kitNote(split[1]));
+        if (text == null) return out;
+        for (String line : text.split("\n")) {
+            String[] f = line.split("\\|", -1);
+            if (f.length < 3) continue;
+            try {
+                float pos = Integer.parseInt(f[0]) / 1000f * s.closedFrom;
+                int key = Integer.parseInt(f[1]);
+                out.add(new Opening(pos, key, f[2]));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        for (int i = 0; i < out.size(); i++) {
+            Opening o = out.get(i);
+            if (o.name.isEmpty()) {
+                String n = i == 0 ? "open" : i == out.size() - 1 ? "closed" : "opening " + (i + 1);
+                out.set(i, new Opening(o.pos, o.key, n));
+            }
+        }
+        return out.size() >= 2 ? out : new ArrayList<>();
+    }
+
+    private static String cap(String n) {
+        return n.isEmpty() ? n : Character.toUpperCase(n.charAt(0)) + n.substring(1);
+    }
+
+    /** Where a band of the ladder starts: halfway from the previous opening. */
+    private static int bandStart(List<Opening> o, int i) {
+        return i == 0 ? 0 : Math.round((o.get(i - 1).pos + o.get(i).pos) / 2f + 0.5f);
+    }
+
     private String zonesKey() {
         int[] split = splitNotes();
         int openKey = host.kitNote(split != null ? split[0] : 46);
         int closedKey = split != null ? host.kitNote(split[1]) : -1;
-        return openKey + "/" + closedKey + "/" + host.halfOpenKitNote() + "/"
+        String ladder = split != null ? NativeEngine.hiHatLadder(openKey, host.halfOpenKitNote(), closedKey) : "";
+        return ladder + "/" + s.blend + "/" + openKey + "/" + closedKey + "/" + host.halfOpenKitNote() + "/"
                 + s.closedFrom + "/" + java.util.Arrays.toString(NativeEngine.kitPedalZones(openKey))
                 + java.util.Arrays.toString(closedKey >= 0 ? NativeEngine.kitPedalZones(closedKey) : new int[0]);
     }
 
     /** What plays at this CC4: the zone name and kit note. */
     private String soundAt(int cc4) {
+        List<Opening> o = openings();
+        if (!o.isEmpty()) {
+            int i = 0;
+            while (i + 1 < o.size() && cc4 > o.get(i + 1).pos) i++;
+            Opening a = o.get(i);
+            if (i + 1 >= o.size() || cc4 <= a.pos) return cap(a.name) + " (" + a.key + ")";
+            Opening b = o.get(i + 1);
+            float t = (cc4 - a.pos) / Math.max(0.001f, b.pos - a.pos);
+            if (!s.blend) {
+                Opening n = t > 0.5f ? b : a;
+                return cap(n.name) + " (" + n.key + ")";
+            }
+            int pb = Math.round(t * 100);
+            if (pb <= 5) return cap(a.name) + " (" + a.key + ")";
+            if (pb >= 95) return cap(b.name) + " (" + b.key + ")";
+            return cap(a.name) + " " + (100 - pb) + "% + " + b.name + " " + pb + "%";
+        }
         int[] split = splitNotes();
         int band = bandAt(split, cc4);
         boolean closed = band == BAND_CLOSED;
@@ -415,6 +487,18 @@ final class HiHatPanel {
     private void updateZones() {
         lastZonesKey = zonesKey();
         int[] split = splitNotes();
+        List<Opening> o = openings();
+        if (!o.isEmpty()) {
+            List<HiHatPedalView.Zone> bands = new ArrayList<>();
+            for (int i = 0; i < o.size(); i++) {
+                int lo = bandStart(o, i), hi = i + 1 < o.size() ? bandStart(o, i + 1) - 1 : 127;
+                if (hi < lo) continue;
+                bands.add(new HiHatPedalView.Zone(lo, hi, cap(o.get(i).name),
+                        0.1f + 0.9f * i / Math.max(1, o.size() - 1)));
+            }
+            graph.setZones(bands, s.closedFrom, true);
+            return;
+        }
         List<HiHatPedalView.Zone> out = new ArrayList<>();
         String curLabel = null;
         int curKey = -1, curStart = 0, curZone = -2;

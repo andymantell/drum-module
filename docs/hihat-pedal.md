@@ -61,6 +61,19 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   choke each other, and the engine fades the last hit instead (0.15 s, 0.05 s when the
   hat closed since). CC4 goes back to the pedal's value afterwards. Off: one sample per
   hit, as `mapNote` picks it.
+- 1.8.19: blend off now plays the nearest opening on the same ladder, so every opening
+  is reachable either way (before, off used `mapNote`: with CLOSED FROM 71, Big Rusty's
+  loose and closed zones above 71 could never play). `mapNote` is only the fallback
+  when the kit has fewer than two openings. Setup > Hi-hat pedal draws the ladder
+  (`NativeEngine.hiHatLadder`, one band per opening, named from sample file names:
+  "ht_qo" -> quarter open, "hh_34" -> three-quarter open, "SemiOpen3" -> semi-open 3).
+- `setHiHatAltCc(cc, highIsOpen)`: a kit's second openness controller. Salamander keeps
+  seven semi-open hats on its closed key 42, chosen by CC64 (high = open), and layers its
+  closed hat (no CC64 range) under them. The ladder is then open 46 -> semi-open 7..1 on
+  42 -> closed 42; each semi-open plays alone (the closed layer is silenced for that
+  note-on). The pedal also drives CC64 continuously and any CC the module sends on 64 is
+  dropped. Checked in sfizz with stand-in samples, and the real sample lengths confirm
+  the direction (semiOpen1 rings 1 s, semiOpen7 6 s).
 - CC smoothing on hi-hat hits: Big Rusty and Unruly smooth their CC4 level
   (`amplitude_smoothcc4=150`). With a module that sends the pedal only with each hit
   (the xD3), an open hit right after a closed one started at the closed level and
