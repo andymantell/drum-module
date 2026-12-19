@@ -82,6 +82,44 @@ std::string openingName(const std::string& path)
 
 } // namespace
 
+namespace {
+
+// lo << 8 | hi of a region's range on controller cc, -1 if it has none (or the full range).
+int zoneOf(const sfz::Region* r, int cc)
+{
+    if (!r->ccConditions.contains(cc))
+        return -1;
+    const auto range = r->ccConditions.getWithDefault(cc);
+    const float end = range.getEnd();
+    const int lo = std::clamp(int(std::lround(range.getStart() * 127.0f)), 0, 127);
+    const int hi = end >= 1.0f ? 127 : std::clamp(int(std::lround(end * 127.0f)) - 1, 0, 127);
+    if (lo > hi || (lo == 0 && hi == 127))
+        return -1;
+    return lo << 8 | hi;
+}
+
+} // namespace
+
+float HatBlend::levelDb(const Point& p, int velocity) const
+{
+    const float v = float(std::clamp(velocity, 1, 127)) / 127.0f;
+    float sum = 0.0f;
+    int count = 0;
+    for (const sfz::Region* r : regions_[size_t(p.key & 0x7F)]) {
+        if (r->isGenerator() || r->volume <= -100.0f || !r->velocityRange.containsWithEnd(v))
+            continue;
+        if (p.zone >= 0) {
+            if (zoneOf(r, p.ccNum) != p.zone)
+                continue;
+        } else if (zoneOf(r, 4) >= 0 || (altCc_ >= 0 && zoneOf(r, altCc_) >= 0)) {
+            continue;
+        }
+        sum += r->volume + 20.0f * std::log10(std::max(r->amplitude, 1e-4f));
+        count++;
+    }
+    return count > 0 ? sum / float(count) : 0.0f;
+}
+
 std::string HatBlend::name(const Point& p) const
 {
     const uint32_t id = uint32_t(p.key & 0x7F) << 24
@@ -195,26 +233,43 @@ int HatBlend::ladder(int openKey, int halfKey, int closedKey, Point out[kMaxPoin
             if (m == 0 || out[i].cc4 != out[m - 1].cc4)
                 out[m++] = out[i];
         n = m;
-    } else if (altCc_ >= 0 && closedKey != openKey && !regions_[size_t(openKey)].empty()) {
-        // Openings on the closed key, chosen by the alt controller.
-        out[n++] = Point { openKey, -1, 0.0f };
-        const uint32_t base = uint32_t(closedKey) << 24 | uint32_t(altCc_) << 16;
+    } else if (altCc_ >= 0 && closedKey != openKey && !regions_[size_t(openKey)].empty()
+               && !regions_[size_t(closedKey)].empty()) {
+        // Openings on one of the two keys, chosen by the alt controller
+        // (Salamander: semi-open hats on its 42). Usually the closed key; if
+        // the player's mapping puts that key on the open side, the open key.
+        auto zonesOn = [&](int key) {
+            const uint32_t base = uint32_t(key) << 24 | uint32_t(altCc_) << 16;
+            auto it = std::lower_bound(otherZones_.begin(), otherZones_.end(), base);
+            int c = 0;
+            for (; it != otherZones_.end() && (*it & 0xFFFF0000u) == base; ++it)
+                c++;
+            return c;
+        };
+        const bool onClosed = zonesOn(closedKey) >= 2;
+        const int zoneKey = onClosed ? closedKey : openKey;
+        if (!onClosed && zonesOn(openKey) < 2)
+            return 0; // not really a zoned key: let the caller use the plain ladder
+        if (onClosed)
+            out[n++] = Point { openKey, -1, 0.0f };
+        const uint32_t base = uint32_t(zoneKey) << 24 | uint32_t(altCc_) << 16;
         auto it = std::lower_bound(otherZones_.begin(), otherZones_.end(), base);
         const int first = n;
         for (; it != otherZones_.end() && (*it & 0xFFFF0000u) == base && n < kMaxPoints - 1; ++it) {
             const int lo = (*it >> 8) & 0xFF, hi = *it & 0xFF;
             const int mid = (lo + hi + 1) / 2;
             const int closedness = altHighOpen_ ? 127 - mid : mid;
-            Point p { closedKey, mid, float(closedness) / 127.0f };
+            // On the open key the zones stop short of the closed key (which
+            // sits at 1), so squeeze them into 0..0.85.
+            const float pos = float(closedness) / 127.0f * (onClosed ? 1.0f : 0.85f);
+            Point p { zoneKey, mid, pos };
             p.ccNum = altCc_;
             p.onlyZone = true;
             p.zone = int(*it & 0xFFFF);
             out[n++] = p;
         }
-        if (n - first < 2)
-            return 0; // not really a zoned key: let the caller use the plain ladder
         std::sort(out + first, out + n, [](const Point& a, const Point& b) { return a.pos < b.pos; });
-        Point c { closedKey, altHighOpen_ ? 0 : 127, 1.0f };
+        Point c { closedKey, onClosed ? (altHighOpen_ ? 0 : 127) : -1, 1.0f };
         c.ccNum = altCc_;
         out[n++] = c;
         return n;
@@ -289,6 +344,25 @@ int HatBlend::play(sfz::Sfizz& synth, int openKey, int halfKey, int closedKey, i
             first++;
         g[0] = 1.0f;
         g[1] = 0.0f;
+    }
+
+    // Even out the kit's own level settings between openings: Salamander sets
+    // its open hat 1 to 8 dB above its semi-opens and closed hat (the samples
+    // themselves peak within 1.5 dB of each other). Each point is moved to the
+    // middle level of the ladder at this velocity, at most 12 dB.
+    {
+        float lv[kMaxPoints];
+        for (int i = 0; i < n; ++i)
+            lv[i] = levelDb(pts[i], velocity);
+        float sorted[kMaxPoints];
+        std::copy(lv, lv + n, sorted);
+        std::sort(sorted, sorted + n);
+        const float mid = sorted[n / 2];
+        for (int v = 0; v < 2; ++v) {
+            const int i = first + v;
+            if (i < n && g[v] > 0.0f)
+                g[v] *= std::pow(10.0f, std::clamp(mid - lv[i], -12.0f, 12.0f) / 20.0f);
+        }
     }
 
     // Below this a voice adds nothing you'd hear (-26 dB); skip it.

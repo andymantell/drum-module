@@ -84,6 +84,9 @@ public:
     // samples' file names; "" when nothing matched.
     std::string name(const Point& p) const;
 
+    // The kit's own level (volume + amplitude, dB) of a point's regions at a velocity.
+    float levelDb(const Point& p, int velocity) const;
+
     // Jumps every CC smoother (amplitude_smoothccN and the like) to its CC's
     // current value. Kits such as Big Rusty and Unruly smooth their CC4
     // level over 150 ms, which suits a pedal that streams its position, but
