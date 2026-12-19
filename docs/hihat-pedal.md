@@ -49,11 +49,29 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   `closedFrom / 2` up to `closedFrom`, so the pedal gives three sounds, not two.
   Turned off (-1) for other kits and once the player swaps the hi-hat's open or
   closed sound.
-- `setHiHatXfade(on)`: for a kit with a crossfaded hi-hat key (SM Drums' e-kit key 66,
-  docs/kit-store.md), the splits play that key at every position, CC4 to sfizz is
-  rescaled so CLOSED FROM is 112 (fully tight in that key), and each hat hit fades the
-  previous one (0.15 s, 0.05 s when the hat closed since). Setup > Hi-hat pedal then
-  shows Open / Open to loose / Loose to tight / Tight bands.
+- `setHiHatXfade(on)`: hi-hat blend (`HatBlend.h`, Setup > Hi-hat pedal > Blend, on
+  by default). On each hit on a split pad the engine builds the kit's ladder of
+  openings from sfizz's regions: the CC4 zones of the open key (sample regions only,
+  each played at its middle CC4 value and placed at that fraction of CLOSED FROM), or,
+  for kits without zones, open key at 0, half-open key (`setHiHatHalfNote`) at half of
+  CLOSED FROM, then the closed key at CLOSED FROM. It plays the two points either side
+  of the pedal with equal-power gains (skipping one under -26 dB), each voice's share
+  set by scaling its regions' `amplitude` for that one note-on. The kit's `off_by` and
+  `note_polyphony` on those keys are lifted for the same moment so the two voices don't
+  choke each other, and the engine fades the last hit instead (0.15 s, 0.05 s when the
+  hat closed since). CC4 goes back to the pedal's value afterwards. Off: one sample per
+  hit, as `mapNote` picks it.
+- CC smoothing on hi-hat hits: Big Rusty and Unruly smooth their CC4 level
+  (`amplitude_smoothcc4=150`). With a module that sends the pedal only with each hit
+  (the xD3), an open hit right after a closed one started at the closed level and
+  swelled for 150 ms (about 15 dB quiet at the start, measured in sfizz). Every hi-hat
+  hit now jumps sfizz's CC smoothers to the current values first
+  (`HatBlend::settleCcSmoothing`).
+- Checked with sfizz f9336e5 on the build machine, stand-in samples, CLOSED FROM 100:
+  Big Rusty, Unruly and Swirly step open → half → quarter → loose/sizzling → closed →
+  tight with two neighbours mixed in between; Virtuosity and Naked through their 3
+  zones then the closed key; SM Drums open 46 → loose 44 → tight 42; Sam's Sonor open
+  46 → half 56 → closed 42. Not yet heard with real samples.
 - The hit log packs CC4 at the hit into bits 24-30 (`hitsSince`).
 - `kitPedalZones(kitNote)`: the CC4 ranges of the kit's attack regions on that key,
   read from sfizz at load (`pedalZonesByKey`). sfizz stores `hicc N` just below

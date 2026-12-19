@@ -456,6 +456,9 @@ final class KitInstaller {
     // ------------------------------------------------------------------ manifest
 
     /** Bump when a catalogue recipe changes in a way installed kits should pick up. */
+    // 3: SM Drums briefly gained a crossfaded hi-hat key (66); the engine now blends
+    // any kit's openings itself, so the recipe no longer adds it. Installs that
+    // have it keep an unused key.
     static final int RECIPE_VERSION = 3;
 
     /**
@@ -583,19 +586,6 @@ final class KitInstaller {
                 if (m == null) continue;
                 KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
                 return kit != null ? kit.halfOpenHat : -1;
-            }
-        }
-        return -1;
-    }
-
-    /** Kit key of the store kit's crossfaded hi-hat (KitCatalog.Kit.xfadeHat), or -1. */
-    static int xfadeHatFor(File sfz) {
-        if (sfz != null) {
-            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
-                Properties m = readManifest(dir);
-                if (m == null) continue;
-                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
-                return kit != null ? kit.xfadeHat : -1;
             }
         }
         return -1;

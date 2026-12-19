@@ -492,18 +492,11 @@ void DrumEngine::handleMidi(const MidiMessage& m)
                 pendingClick_.store(true, std::memory_order_relaxed);
             else {
                 const int kitNote = mapNote(m.data1);
-                if (hhXfade_.load(std::memory_order_relaxed) && hhOpen_[pad].load(std::memory_order_relaxed) < 128) {
-                    // One hi-hat, one ring: each hit hands over from the last one (each starts
-                    // three crossfaded voices, and an open hat rings 10 s). Quickly if the hat
-                    // closed since, so a closed hit stops an open ring as off_by would.
-                    const int pedal = hhPedal_.load(std::memory_order_relaxed);
-                    const bool closing = hhXfadeLastPedal_ >= 0 && pedal > hhXfadeLastPedal_ + kXfadeChokeMargin;
-                    std::array<bool, 128> notes {};
-                    notes[size_t(kitNote & 0x7F)] = true;
-                    chokeKitNotes(synth_, notes, closing ? kXfadeChokeSeconds : kXfadeHandOverSeconds);
-                    hhXfadeLastPedal_ = pedal;
+                if (!playBlendedHat(pad, played)) {
+                    if (hhOpen_[size_t(pad)].load(std::memory_order_relaxed) < 128)
+                        HatBlend::settleCcSmoothing(synth_); // see HatBlend.h
+                    synth_.noteOn(0, kitNote, played);
                 }
-                synth_.noteOn(0, kitNote, played);
                 recorder_.midi(0x90, uint8_t(kitNote), uint8_t(played));
             }
             {
@@ -547,8 +540,6 @@ void DrumEngine::handleMidi(const MidiMessage& m)
             hhPedal_.store(value, std::memory_order_relaxed);
             footSplashCheck(value);
         }
-        if (cc == 4 && hhXfade_.load(std::memory_order_relaxed))
-            value = xfadeCc4(value);
         if (cc >= 0) {
             synth_.cc(0, cc, value);
             recorder_.midi(0xB0, uint8_t(cc), uint8_t(value));
@@ -661,6 +652,7 @@ std::string DrumEngine::loadSfz(const std::string& path)
     const int regions = synth_.getNumRegions() - (wrapped ? 1 : 0);
     if (!ok || regions <= 0) {
         kitRegions_ = KitRegions {};
+        hatBlend_.clear();
         {
             std::lock_guard<std::mutex> l(layersMutex_);
             for (auto& v : kitLayers_)
@@ -697,6 +689,7 @@ std::string DrumEngine::loadSfz(const std::string& path)
         kitLayers_ = std::move(layers);
         kitZones_ = std::move(zones);
     }
+    hatBlend_.scan(synth_);
     fx_.reset();
     char info[320];
     snprintf(info, sizeof(info), "%d regions, %d groups, %zu samples preloaded, loaded in %lld ms; %s",
@@ -804,6 +797,34 @@ void DrumEngine::setHiHatHalfNote(int halfNote)
 void DrumEngine::setHiHatXfade(bool on)
 {
     hhXfade_.store(on, std::memory_order_relaxed);
+}
+
+// Audio thread, synth locked. True when the hit was played as a blend.
+bool DrumEngine::playBlendedHat(int pad, int velocity)
+{
+    if (!hhXfade_.load(std::memory_order_relaxed))
+        return false;
+    const int open = hhOpen_[size_t(pad & 0x7F)].load(std::memory_order_relaxed);
+    if (open >= 128)
+        return false;
+    const int closed = hhClosed_[size_t(pad & 0x7F)].load(std::memory_order_relaxed);
+    const int half = hhHalf_.load(std::memory_order_relaxed);
+    HatBlend::Point pts[HatBlend::kMaxPoints];
+    const int n = hatBlend_.ladder(open, half, closed, pts);
+    if (n < 2)
+        return false;
+    // One hi-hat, one ring: each hit hands over from the last one. Quickly if
+    // the hat closed since, so a closed hit stops an open ring as off_by would
+    // (the blend lifts off_by on these keys while it starts its voices).
+    const int pedal = hhPedal_.load(std::memory_order_relaxed);
+    const bool closing = hhXfadeLastPedal_ >= 0 && pedal > hhXfadeLastPedal_ + kXfadeChokeMargin;
+    std::array<bool, 128> notes {};
+    for (int i = 0; i < n; ++i)
+        notes[size_t(pts[i].key & 0x7F)] = true;
+    chokeKitNotes(synth_, notes, closing ? kXfadeChokeSeconds : kXfadeHandOverSeconds);
+    hhXfadeLastPedal_ = pedal;
+    const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
+    return hatBlend_.play(synth_, open, half, closed, pedal, closedFrom, velocity, pedal) > 0;
 }
 
 void DrumEngine::setCcMap(int fromCc, int toCc, bool invert)

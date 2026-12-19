@@ -43,9 +43,6 @@ final class HiHatPanel {
         /** Kit note of the half-open band (from closedFrom / 2 to closedFrom), -1 = none. */
         int halfOpenKitNote();
 
-        /** Crossfaded hi-hat key (tight / loose / open blended by CC4), -1 = none. */
-        int xfadeKitNote();
-
         /** Push the settings to the engine (the splash note depends on the kit). */
         void apply();
 
@@ -76,7 +73,7 @@ final class HiHatPanel {
     private TextView nowText, nowSub, stepPrompt, stepSub, calText, footText, splashText;
     private Button startButton, nextButton, skipButton, cancelButton, resetButton, flipButton;
     private Spinner curveSpinner;
-    private CheckBox splashBox;
+    private CheckBox splashBox, blendBox;
     private SeekBar splashBar;
     private TextView splashMsText;
     private boolean updating;
@@ -185,6 +182,22 @@ final class HiHatPanel {
         }));
         cal.addView(resetButton);
         col.addView(section("Calibrate", cal));
+
+        LinearLayout blendCard = Skin.card(ctx);
+        blendBox = new CheckBox(ctx);
+        blendBox.setText("Blend between the kit's openings");
+        blendBox.setOnCheckedChangeListener((b, on) -> {
+            if (updating) return;
+            s.blend = on;
+            changed(true);
+        });
+        Skin.styleTree(blendBox);
+        blendCard.addView(blendBox);
+        blendCard.addView(Skin.hint(ctx, "Each hit mixes the two recorded openings either side of the pedal, "
+                + "so the sound moves smoothly from open to closed instead of stepping between the bands above. "
+                + "Works with any kit; kits with more openings (Kits shows how many) sound smoother. Off: each "
+                + "hit plays the one band the pedal is in."));
+        col.addView(section("Blend", blendCard));
 
         LinearLayout foot = Skin.card(ctx);
         footText = Skin.body(ctx, "");
@@ -366,35 +379,13 @@ final class HiHatPanel {
         int[] split = splitNotes();
         int openKey = host.kitNote(split != null ? split[0] : 46);
         int closedKey = split != null ? host.kitNote(split[1]) : -1;
-        return openKey + "/" + closedKey + "/" + host.halfOpenKitNote() + "/" + host.xfadeKitNote() + "/"
+        return openKey + "/" + closedKey + "/" + host.halfOpenKitNote() + "/"
                 + s.closedFrom + "/" + java.util.Arrays.toString(NativeEngine.kitPedalZones(openKey))
                 + java.util.Arrays.toString(closedKey >= 0 ? NativeEngine.kitPedalZones(closedKey) : new int[0]);
     }
 
-    /**
-     * Crossfade bands of the e-kit hi-hat key on the app's CC4 scale. The kit's
-     * own bands (KitCatalog.SM_XF_EDITS) are 0-24 open, 24-64 open to loose,
-     * 64-112 loose to tight, 112+ tight, and the engine scales CC4 so CLOSED
-     * FROM is 112 (DrumEngine::xfadeCc4).
-     */
-    private int[] xfadeEdges() {
-        int cf = Math.max(1, s.closedFrom);
-        return new int[] { 24 * cf / 112, 64 * cf / 112, cf };
-    }
-
-    private static final String[] XF_LABELS = { "Open", "Open to loose", "Loose to tight", "Tight" };
-
-    private int xfadeBand(int cc4) {
-        int[] e = xfadeEdges();
-        int b = 0;
-        while (b < e.length && cc4 >= e[b]) b++;
-        return b;
-    }
-
     /** What plays at this CC4: the zone name and kit note. */
     private String soundAt(int cc4) {
-        int xf = host.xfadeKitNote();
-        if (xf >= 0 && splitNotes() != null) return XF_LABELS[xfadeBand(cc4)] + " (" + xf + ")";
         int[] split = splitNotes();
         int band = bandAt(split, cc4);
         boolean closed = band == BAND_CLOSED;
@@ -424,16 +415,6 @@ final class HiHatPanel {
     private void updateZones() {
         lastZonesKey = zonesKey();
         int[] split = splitNotes();
-        if (split != null && host.xfadeKitNote() >= 0) {
-            int[] e = xfadeEdges();
-            int[] lo = { 0, e[0], e[1], e[2] }, hi = { e[0] - 1, e[1] - 1, e[2] - 1, 127 };
-            float[] shade = { 0.1f, 0.35f, 0.65f, 1f };
-            List<HiHatPedalView.Zone> out = new ArrayList<>();
-            for (int i = 0; i < 4; i++)
-                if (hi[i] >= lo[i]) out.add(new HiHatPedalView.Zone(lo[i], hi[i], XF_LABELS[i], shade[i]));
-            graph.setZones(out, s.closedFrom, true);
-            return;
-        }
         List<HiHatPedalView.Zone> out = new ArrayList<>();
         String curLabel = null;
         int curKey = -1, curStart = 0, curZone = -2;
@@ -688,6 +669,7 @@ final class HiHatPanel {
         curveSpinner.setEnabled(s.calibrated());
         flipButton.setEnabled(s.calibrated() && step == STEP_IDLE);
         splashBox.setChecked(s.splashOn);
+        blendBox.setChecked(s.blend);
         splashBar.setProgress(s.splashMs - 50);
         splashMsText.setText(s.splashMs + " ms");
         splashBar.setEnabled(s.splashOn);

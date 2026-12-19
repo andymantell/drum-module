@@ -89,24 +89,17 @@ public class KitSwapsTest {
     }
 
     @Test
-    public void smDrumsHasALooseHatForHalfOpenAndOtherKitsDoNot() {
+    public void onlyKitsWithASeparateHalfOpenKeyHaveOne() {
         assertEquals(44, KitCatalog.byId("sm-drums").halfOpenHat);
+        assertEquals(56, KitCatalog.byId("sams-sonor").halfOpenHat);
         // The app's pedal note 44 still plays SM Drums' foot chick, not the loose hat.
         assertEquals(50, KitCatalog.byId("sm-drums").noteMap()[44]);
         for (KitCatalog.Kit k : KitCatalog.KITS)
-            if (!k.id.equals("sm-drums")) assertEquals(k.id, -1, k.halfOpenHat);
+            if (!k.id.equals("sm-drums") && !k.id.equals("sams-sonor")) assertEquals(k.id, -1, k.halfOpenHat);
+        // SM Drums no longer rewrites its kit file for the hi-hat.
+        assertEquals(0, KitCatalog.byId("sm-drums").edits.length);
     }
 
-    @Test
-    public void smDrumsCrossfadedHatKeyIsFreeAndOnlySmHasOne() {
-        KitCatalog.Kit sm = KitCatalog.byId("sm-drums");
-        assertEquals(66, sm.xfadeHat);
-        assertTrue(sm.edits[0][2].contains("#define $HHOPENKEY 66"));
-        assertTrue(sm.edits[0][2].startsWith(sm.edits[0][1]));
-        for (int[] p : sm.notes) assertFalse(p[1] == 66); // no pad note lands on it by default
-        for (KitCatalog.Kit k : KitCatalog.KITS)
-            if (!k.id.equals("sm-drums")) assertEquals(k.id, -1, k.xfadeHat);
-    }
 
     @Test
     public void everyStoreKitShowsItsHiHatOpenings() {

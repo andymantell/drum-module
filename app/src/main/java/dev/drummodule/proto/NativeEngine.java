@@ -74,7 +74,7 @@ final class NativeEngine {
     static native void setHiHatSplit(int padNote, int openNote, int closedNote);
     /** Kit note for the half-open band of every split (CC4 from closedFrom / 2), -1 = none. */
     static native void setHiHatHalfNote(int halfNote);
-    /** Crossfaded hi-hat key on: CC4 rescaled so CLOSED FROM is fully tight, closing chokes the ring. */
+    /** Hi-hat blend on: each split-pad hit mixes the two kit openings either side of the pedal (HatBlend.h). */
     static native void setHiHatXfade(boolean on);
 
     /** Incoming CC fromCc is passed on as toCc, optionally inverted (127 - value). */
