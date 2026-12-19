@@ -780,6 +780,11 @@ void DrumEngine::chokeCymbal(int padNote, int value)
     // The ATV xD3 sends a single 48 per grab.
     if (value == 0)
         return;
+    // Not on the hi-hat: the pedal closes it. The ATV aD-H14 sends poly
+    // aftertouch when its edge is hit (Andy, 2026-12-19), which would cut the hit.
+    if (hhOpen_[size_t(padNote & 0x7F)].load(std::memory_order_relaxed) < 128
+        || KitMixer::channelForGmNote(padNote & 0x7F) == KitMixer::HiHat)
+        return;
     std::array<bool, 128> kitNotes {};
     kitNotes[size_t(mapNote(padNote))] = true;
     const int group = chokeGroup_[size_t(padNote)].load(std::memory_order_relaxed);

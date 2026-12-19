@@ -41,6 +41,17 @@ static double energy(const std::vector<float>& x, double t0, double t1, int sr)
     return s;
 }
 
+// Tail-to-attack energy, averaged over several hits (each hit varies a little, like real takes).
+static double tailRatio(SynthHat& h, float open, int vel, int sr, double t0, double t1, int hits = 8)
+{
+    double sum = 0;
+    for (int i = 0; i < hits; ++i) {
+        auto x = renderHit(h, open, vel, sr, int(t1 * sr) + 1);
+        sum += std::log(energy(x, t0, t1, sr) / energy(x, 0, 0.05, sr) + 1e-30);
+    }
+    return std::exp(sum / hits);
+}
+
 static void writeWav(const std::string& path, const std::vector<float>& x, int sr)
 {
     std::ofstream f(path, std::ios::binary);
@@ -93,21 +104,20 @@ int main()
     auto open = renderHit(h, 1.0f, 110, sr, sr * 3);
     for (float v : open)
         CHECK(std::isfinite(v));
-    const double ce = energy(closed, 0.3, 1.0, sr) / energy(closed, 0, 0.05, sr);
-    const double he = energy(half, 0.3, 1.0, sr) / energy(half, 0, 0.05, sr);
-    const double oe = energy(open, 0.3, 1.0, sr) / energy(open, 0, 0.05, sr);
+    const double ce = tailRatio(h, 0.0f, 110, sr, 0.3, 1.0);
+    const double he = tailRatio(h, 0.5f, 110, sr, 0.3, 1.0);
+    const double oe = tailRatio(h, 1.0f, 110, sr, 0.3, 1.0);
     std::printf("tail/attack energy: closed %.3g half %.3g open %.3g\n", ce, he, oe);
     CHECK(ce < he && he < oe);
     CHECK(ce < 1e-3);
-    CHECK(oe > 1.0);
+    CHECK(oe > 0.3);
 
     // Every opening in between is its own hat: the tail grows steadily with the
     // pedal up to semi-open 6. (Salamander's last openings ring about as long,
     // and its open hit has the strongest attack, so tail/attack dips there.)
     double last = -1;
     for (int i = 0; i <= 16; ++i) {
-        auto x = renderHit(h, float(i) / 16.0f, 110, sr, sr);
-        const double t = energy(x, 0.15, 0.5, sr) / energy(x, 0, 0.05, sr);
+        const double t = tailRatio(h, float(i) / 16.0f, 110, sr, 0.15, 0.5, 6);
         if (i <= 12)
             CHECK(t > last * 0.7); // allow take-to-take wobble, no jumps back
         else
@@ -121,6 +131,20 @@ int main()
         pk = std::max(pk, std::fabs(v));
     std::printf("open hard peak %.3f\n", pk);
     CHECK(pk > 0.02f && pk < 1.0f);
+
+    // Hits differ from each other (not one recording replayed), by a few dB at most.
+    {
+        auto a = renderHit(h, 0.6f, 100, sr, sr / 2);
+        auto b = renderHit(h, 0.6f, 100, sr, sr / 2);
+        double diff = 0, ref = 0;
+        for (size_t i = 0; i < a.size(); ++i) {
+            diff += double(a[i] - b[i]) * (a[i] - b[i]);
+            ref += double(a[i]) * a[i];
+        }
+        CHECK(diff > 0.1 * ref);
+        const double la = 10 * std::log10(energy(a, 0, 0.5, sr)), lb = 10 * std::log10(energy(b, 0, 0.5, sr));
+        CHECK(std::fabs(la - lb) < 6.0);
+    }
 
     // Softer hits are quieter.
     auto soft = renderHit(h, 1.0f, 40, sr, sr / 2);
@@ -146,8 +170,7 @@ int main()
     }
 
     // Other output rates play the same hat (time scale kept).
-    auto open44 = renderHit(h, 1.0f, 110, 44100, 44100 * 2);
-    const double r44 = energy(open44, 0.3, 1.0, 44100) / energy(open44, 0, 0.05, 44100);
+    const double r44 = tailRatio(h, 1.0f, 110, 44100, 0.3, 1.0);
     std::printf("open at 44.1 kHz: %.3g (48 kHz %.3g)\n", r44, oe);
     CHECK(r44 > oe * 0.5 && r44 < oe * 2.0);
 

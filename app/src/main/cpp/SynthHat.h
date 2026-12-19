@@ -47,15 +47,27 @@ public:
     {
         return noise_[(size_t(level) * 2 + size_t(dyn)) * size_t(nBands_) + size_t(band)];
     }
-    const float* toneLoop(int band) const { return tone_.data() + size_t(band) * kLoopLen; }
-    const float* noiseLoop(int band) const { return noiseL_.data() + size_t(band) * kLoopLen; }
+    // Stick-attack band amplitude in dB (measured in the first 4 ms of the real hits).
+    float clickDb(int level, int dyn, int band) const
+    {
+        return click_[(size_t(level) * 2 + size_t(dyn)) * size_t(nBands_) + size_t(band)];
+    }
+    // Loops are 16-bit, unit RMS = kLoopScale. Several overtone variants (each
+    // with its own overtone levels and phases, like hits in different spots).
+    static constexpr int kToneVariants = 3;
+    static constexpr float kLoopScale = 4096.0f;
+    const int16_t* toneLoop(int variant, int band) const
+    {
+        return tone_.data() + (size_t(variant) * size_t(nBands_) + size_t(band)) * kLoopLen;
+    }
+    const int16_t* noiseLoop(int band) const { return noiseL_.data() + size_t(band) * kLoopLen; }
 
 private:
     int sr_ = 0, hop_ = 0, nLevels_ = 0, nBands_ = 0, nFrames_ = 0;
     float base_ = 0, step_ = 0;
     std::vector<uint8_t> env_;
-    std::vector<float> noise_;
-    std::vector<float> tone_, noiseL_; // nBands x kLoopLen each
+    std::vector<float> noise_, click_;
+    std::vector<int16_t> tone_, noiseL_; // (variants x) nBands x kLoopLen
 };
 
 class SynthHat {
@@ -82,6 +94,9 @@ private:
     struct Voice {
         bool on = false;
         double pos = 0;          // samples since the hit, at the model's rate
+        double stretch = 1;      // this hit's decay length (envelope time scale)
+        int variant = 0;         // which overtone loop set
+        std::vector<float> colour; // this hit's band level offsets (linear)
         double loopPos[2] = {0, 0}; // read positions in the tone / noise loops
         int level = 0;           // lower of the two openings blended
         float wLevel = 0;        // weight of level + 1

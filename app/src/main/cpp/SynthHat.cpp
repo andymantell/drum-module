@@ -76,7 +76,8 @@ std::unique_ptr<SynthHatModel> SynthHatModel::load(const uint8_t* data, size_t s
         err = "not a hi-hat model";
         return nullptr;
     }
-    if (r.get<uint32_t>() != 1) {
+    const uint32_t version = r.get<uint32_t>();
+    if (version != 1 && version != 2) {
         err = "unknown hi-hat model version";
         return nullptr;
     }
@@ -106,12 +107,23 @@ std::unique_ptr<SynthHatModel> SynthHatModel::load(const uint8_t* data, size_t s
     m->step_ = r.get<float>();
     m->env_.resize(size_t(m->nLevels_) * 2 * size_t(m->nFrames_) * size_t(m->nBands_));
     r.get(m->env_.data(), m->env_.size());
+    m->click_.resize(m->noise_.size());
+    if (version >= 2) {
+        r.get(m->click_.data(), m->click_.size());
+    } else { // version 1 files: the first frame's level, +6 dB
+        for (int l = 0; l < m->nLevels_; ++l)
+            for (int d = 0; d < 2; ++d)
+                for (int b = 0; b < m->nBands_; ++b)
+                    m->click_[(size_t(l) * 2 + size_t(d)) * size_t(m->nBands_) + size_t(b)] = m->envDb(l, d, 0, b) + 6.0f;
+    }
     if (!r.ok || r.p != r.end) {
         err = "hi-hat model has the wrong size";
         return nullptr;
     }
     for (float& q : m->noise_)
         q = std::clamp(std::isfinite(q) ? q : 0.0f, 0.0f, 1.0f);
+    for (float& c : m->click_)
+        c = std::clamp(std::isfinite(c) ? c : -200.0f, -200.0f, 20.0f);
 
     // One exactly periodic loop per band for its overtones and one for its
     // noise, made in the frequency domain (overtones land on the nearest of
@@ -121,33 +133,50 @@ std::unique_ptr<SynthHatModel> SynthHatModel::load(const uint8_t* data, size_t s
     audiofft::AudioFFT fft;
     fft.init(N);
     std::vector<float> re(C), im(C);
-    m->tone_.assign(size_t(m->nBands_) * N, 0.0f);
-    m->noiseL_.assign(size_t(m->nBands_) * N, 0.0f);
+    m->tone_.assign(size_t(kToneVariants) * size_t(m->nBands_) * N, 0);
+    m->noiseL_.assign(size_t(m->nBands_) * N, 0);
     Rng rng(0x5eed);
     const double binHz = double(m->sr_) / double(N);
+    std::vector<float> buf(N);
+    auto store = [&](int16_t* dst) {
+        normalise(buf.data(), N);
+        for (size_t i = 0; i < N; ++i) {
+            if (!std::isfinite(buf[i]))
+                return false;
+            dst[i] = int16_t(std::lround(std::clamp(buf[i] * kLoopScale, -32767.0f, 32767.0f)));
+        }
+        return true;
+    };
     for (int b = 0; b < m->nBands_; ++b) {
+        // Overtones: each variant gets its own phases and levels (+-3 dB),
+        // as a stick landing elsewhere on the cymbal excites them differently.
+        for (int var = 0; var < kToneVariants; ++var) {
+            std::fill(re.begin(), re.end(), 0.0f);
+            std::fill(im.begin(), im.end(), 0.0f);
+            bool any = false;
+            for (int k = 0; k < nModes; ++k) {
+                if (band[size_t(k)] != b || !std::isfinite(freq[size_t(k)]) || !std::isfinite(amp[size_t(k)]))
+                    continue;
+                const long bin = std::lround(freq[size_t(k)] / binHz);
+                const float ph = 6.2831853f * rng.uni();
+                const float a = amp[size_t(k)] * std::pow(10.0f, 0.15f * rng.gauss());
+                if (bin < 1 || size_t(bin) >= C - 1)
+                    continue;
+                re[size_t(bin)] += a * std::cos(ph);
+                im[size_t(bin)] += a * std::sin(ph);
+                any = true;
+            }
+            if (any) {
+                fft.ifft(buf.data(), re.data(), im.data());
+                if (!store(m->tone_.data() + (size_t(var) * size_t(m->nBands_) + size_t(b)) * N)) {
+                    err = "hi-hat model loops are not finite";
+                    return nullptr;
+                }
+            }
+        }
         std::fill(re.begin(), re.end(), 0.0f);
         std::fill(im.begin(), im.end(), 0.0f);
         bool any = false;
-        for (int k = 0; k < nModes; ++k) {
-            if (band[size_t(k)] != b || !std::isfinite(freq[size_t(k)]) || !std::isfinite(amp[size_t(k)]))
-                continue;
-            const long bin = std::lround(freq[size_t(k)] / binHz);
-            if (bin < 1 || size_t(bin) >= C - 1)
-                continue;
-            const float ph = 6.2831853f * rng.uni();
-            re[size_t(bin)] += amp[size_t(k)] * std::cos(ph);
-            im[size_t(bin)] += amp[size_t(k)] * std::sin(ph);
-            any = true;
-        }
-        float* tone = m->tone_.data() + size_t(b) * N;
-        if (any) {
-            fft.ifft(tone, re.data(), im.data());
-            normalise(tone, N);
-        }
-        std::fill(re.begin(), re.end(), 0.0f);
-        std::fill(im.begin(), im.end(), 0.0f);
-        any = false;
         for (size_t i = 1; i + 1 < C; ++i) {
             const double f = double(i) * binHz;
             if (f >= edges[size_t(b)] && f < edges[size_t(b) + 1]) {
@@ -156,15 +185,12 @@ std::unique_ptr<SynthHatModel> SynthHatModel::load(const uint8_t* data, size_t s
                 any = true;
             }
         }
-        float* noise = m->noiseL_.data() + size_t(b) * N;
         if (any) {
-            fft.ifft(noise, re.data(), im.data());
-            normalise(noise, N);
-        }
-        if (!std::all_of(tone, tone + N, [](float v) { return std::isfinite(v); })
-            || !std::all_of(noise, noise + N, [](float v) { return std::isfinite(v); })) {
-            err = "hi-hat model loops are not finite";
-            return nullptr;
+            fft.ifft(buf.data(), re.data(), im.data());
+            if (!store(m->noiseL_.data() + size_t(b) * N)) {
+                err = "hi-hat model loops are not finite";
+                return nullptr;
+            }
         }
     }
     return m;
@@ -182,6 +208,7 @@ void SynthHat::setModel(const SynthHatModel* m)
             v.tone.assign(size_t(m->bands()), 0.0f);
             v.noise.assign(size_t(m->bands()), 0.0f);
             v.click.assign(size_t(m->bands()), 0.0f);
+            v.colour.assign(size_t(m->bands()), 1.0f);
         }
     }
 }
@@ -214,7 +241,7 @@ void SynthHat::frameGains(const Voice& v, int frame, float* out) const
     for (int k = 0; k < m.bands(); ++k) {
         const float db = a * m.envDb(v.level, 0, f, k) + b * m.envDb(v.level, 1, f, k)
             + c * m.envDb(v.level + 1, 0, f, k) + d * m.envDb(v.level + 1, 1, f, k);
-        out[k] = v.gain * std::pow(10.0f, db * 0.05f);
+        out[k] = v.gain * v.colour[size_t(k)] * std::pow(10.0f, db * 0.05f);
     }
 }
 
@@ -249,8 +276,38 @@ void SynthHat::hit(float openness, int velocity, float handOverSeconds)
         v->tone[size_t(k)] = std::sqrt(1 - q);
         v->noise[size_t(k)] = std::sqrt(q);
     }
-    frameGains(*v, 0, v->click.data());
+    // Every hit a little different, by about as much as real takes of one
+    // opening differ (Salamander, 2026-12-19): ~1 dB of tone colour across the
+    // bands, ~0.8 dB of level, decay length 10% (up to ~25% when open), and the
+    // stick attack +-1.5 dB with its own tilt. Plus one of the overtone variants.
     Rng rng(seed_ = seed_ * 1664525u + 1013904223u);
+    {
+        float a[3], ph[3];
+        for (int i = 0; i < 3; ++i) {
+            a[i] = 0.7f * rng.gauss();
+            ph[i] = 6.2831853f * rng.uni();
+        }
+        const float lvl = 0.8f * rng.gauss();
+        for (int k = 0; k < m.bands(); ++k) {
+            const float x = float(k) / float(std::max(1, m.bands() - 1));
+            float db = lvl;
+            for (int i = 0; i < 3; ++i)
+                db += a[i] * std::cos(3.14159265f * float(i + 1) * x + ph[i]);
+            v->colour[size_t(k)] = std::pow(10.0f, db * 0.05f);
+        }
+        const float spread = 0.10f + 0.15f * std::clamp(openness, 0.0f, 1.0f);
+        v->stretch = std::exp(double(std::clamp(spread * rng.gauss(), -2.5f * spread, 2.5f * spread)));
+        v->variant = int(rng.next() % uint32_t(SynthHatModel::kToneVariants));
+        const float cl = 1.5f * rng.gauss(), tilt = 2.0f * rng.gauss();
+        const float a0 = (1 - v->wLevel) * (1 - v->wDyn), b0 = (1 - v->wLevel) * v->wDyn;
+        const float c0 = v->wLevel * (1 - v->wDyn), d0 = v->wLevel * v->wDyn;
+        for (int k = 0; k < m.bands(); ++k) {
+            const float x = float(k) / float(std::max(1, m.bands() - 1)) - 0.5f;
+            const float db = a0 * m.clickDb(v->level, 0, k) + b0 * m.clickDb(v->level, 1, k)
+                + c0 * m.clickDb(v->level + 1, 0, k) + d0 * m.clickDb(v->level + 1, 1, k) + cl + tilt * x;
+            v->click[size_t(k)] = v->gain * std::pow(10.0f, db * 0.05f);
+        }
+    }
     v->loopPos[0] = double(rng.next() & (SynthHatModel::kLoopLen - 1));
     v->loopPos[1] = double(rng.next() & (SynthHatModel::kLoopLen - 1));
     v->pos = 0;
@@ -273,11 +330,11 @@ void SynthHat::render(float* l, float* r, int n, int sampleRate)
     const double hop = m.hop();
     const double clickLen = 8 * 0.00025 * m.sampleRate(), clickA = 0.00025 * m.sampleRate();
     const double fadeIn = 0.0003 * m.sampleRate();
-    constexpr float kClickGain = 1.995f; // +6 dB over the first frame's level
+    constexpr float kInv = 1.0f / SynthHatModel::kLoopScale;
     constexpr uint32_t mask = SynthHatModel::kLoopLen - 1;
     for (Voice& v : voices_) {
         for (int i = 0; i < n && v.on; ++i) {
-            const double fpos = v.pos / hop;
+            const double fpos = v.pos / (hop * v.stretch);
             const int frame = int(fpos);
             if (frame != v.frame) {
                 if (frame + 1 >= m.frames()) {
@@ -303,7 +360,7 @@ void SynthHat::render(float* l, float* r, int n, int sampleRate)
                 const uint32_t it = uint32_t(v.loopPos[0]) & mask, in = uint32_t(v.loopPos[1]) & mask;
                 for (int k = 0; k < nb; ++k) {
                     const float g = v.g0[size_t(k)] + (v.g1[size_t(k)] - v.g0[size_t(k)]) * fr;
-                    s += g * (v.tone[size_t(k)] * m.toneLoop(k)[it] + v.noise[size_t(k)] * m.noiseLoop(k)[in]);
+                    s += g * (v.tone[size_t(k)] * float(m.toneLoop(v.variant, k)[it]) + v.noise[size_t(k)] * float(m.noiseLoop(k)[in]));
                 }
             } else {
                 const uint32_t it = uint32_t(v.loopPos[0]) & mask, in = uint32_t(v.loopPos[1]) & mask;
@@ -311,22 +368,23 @@ void SynthHat::render(float* l, float* r, int n, int sampleRate)
                 const float fn = float(v.loopPos[1] - std::floor(v.loopPos[1]));
                 for (int k = 0; k < nb; ++k) {
                     const float g = v.g0[size_t(k)] + (v.g1[size_t(k)] - v.g0[size_t(k)]) * fr;
-                    const float* t = m.toneLoop(k);
-                    const float* z = m.noiseLoop(k);
-                    const float tv = t[it] + (t[(it + 1) & mask] - t[it]) * ft;
-                    const float nv = z[in] + (z[(in + 1) & mask] - z[in]) * fn;
+                    const int16_t* t = m.toneLoop(v.variant, k);
+                    const int16_t* z = m.noiseLoop(k);
+                    const float tv = float(t[it]) + float(t[(it + 1) & mask] - t[it]) * ft;
+                    const float nv = float(z[in]) + float(z[(in + 1) & mask] - z[in]) * fn;
                     s += g * (v.tone[size_t(k)] * tv + v.noise[size_t(k)] * nv);
                 }
             }
+            s *= kInv;
             if (v.pos < fadeIn)
                 s *= float(v.pos / fadeIn);
             if (v.pos < clickLen) { // stick impact: ~1 ms broadband pulse
                 const double x = v.pos / clickA;
-                const float env = float(x * std::exp(1.0 - x)) * kClickGain;
+                const float env = float(x * std::exp(1.0 - x)) * kInv;
                 const uint32_t ic = (uint32_t(v.loopPos[1]) + (SynthHatModel::kLoopLen / 2)) & mask;
                 float c = 0;
                 for (int k = 0; k < nb; ++k)
-                    c += v.click[size_t(k)] * m.noiseLoop(k)[ic];
+                    c += v.click[size_t(k)] * float(m.noiseLoop(k)[ic]);
                 s += env * c;
             }
             if (v.releaseStep > 0) {
