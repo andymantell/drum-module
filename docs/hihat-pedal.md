@@ -74,6 +74,10 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   note-on). The pedal also drives CC64 continuously and any CC the module sends on 64 is
   dropped. Checked in sfizz with stand-in samples, and the real sample lengths confirm
   the direction (semiOpen1 rings 1 s, semiOpen7 6 s).
+  When the zoned key is on the open side (Salamander's default map swaps 42 and 46, at
+  Andy's request), the ladder is semi-open 7..1 on that key (squeezed into 0-85% of
+  CLOSED FROM) and then the other key, closed, at CLOSED FROM. A swap that only repeats
+  the kit's default doesn't count as a swap.
 - CC smoothing on hi-hat hits: Big Rusty and Unruly smooth their CC4 level
   (`amplitude_smoothcc4=150`). With a module that sends the pedal only with each hit
   (the xD3), an open hit right after a closed one started at the closed level and

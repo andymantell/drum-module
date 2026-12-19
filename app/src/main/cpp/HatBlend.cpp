@@ -195,26 +195,43 @@ int HatBlend::ladder(int openKey, int halfKey, int closedKey, Point out[kMaxPoin
             if (m == 0 || out[i].cc4 != out[m - 1].cc4)
                 out[m++] = out[i];
         n = m;
-    } else if (altCc_ >= 0 && closedKey != openKey && !regions_[size_t(openKey)].empty()) {
-        // Openings on the closed key, chosen by the alt controller.
-        out[n++] = Point { openKey, -1, 0.0f };
-        const uint32_t base = uint32_t(closedKey) << 24 | uint32_t(altCc_) << 16;
+    } else if (altCc_ >= 0 && closedKey != openKey && !regions_[size_t(openKey)].empty()
+               && !regions_[size_t(closedKey)].empty()) {
+        // Openings on one of the two keys, chosen by the alt controller
+        // (Salamander: semi-open hats on its 42). Usually the closed key; if
+        // the player's mapping puts that key on the open side, the open key.
+        auto zonesOn = [&](int key) {
+            const uint32_t base = uint32_t(key) << 24 | uint32_t(altCc_) << 16;
+            auto it = std::lower_bound(otherZones_.begin(), otherZones_.end(), base);
+            int c = 0;
+            for (; it != otherZones_.end() && (*it & 0xFFFF0000u) == base; ++it)
+                c++;
+            return c;
+        };
+        const bool onClosed = zonesOn(closedKey) >= 2;
+        const int zoneKey = onClosed ? closedKey : openKey;
+        if (!onClosed && zonesOn(openKey) < 2)
+            return 0; // not really a zoned key: let the caller use the plain ladder
+        if (onClosed)
+            out[n++] = Point { openKey, -1, 0.0f };
+        const uint32_t base = uint32_t(zoneKey) << 24 | uint32_t(altCc_) << 16;
         auto it = std::lower_bound(otherZones_.begin(), otherZones_.end(), base);
         const int first = n;
         for (; it != otherZones_.end() && (*it & 0xFFFF0000u) == base && n < kMaxPoints - 1; ++it) {
             const int lo = (*it >> 8) & 0xFF, hi = *it & 0xFF;
             const int mid = (lo + hi + 1) / 2;
             const int closedness = altHighOpen_ ? 127 - mid : mid;
-            Point p { closedKey, mid, float(closedness) / 127.0f };
+            // On the open key the zones stop short of the closed key (which
+            // sits at 1), so squeeze them into 0..0.85.
+            const float pos = float(closedness) / 127.0f * (onClosed ? 1.0f : 0.85f);
+            Point p { zoneKey, mid, pos };
             p.ccNum = altCc_;
             p.onlyZone = true;
             p.zone = int(*it & 0xFFFF);
             out[n++] = p;
         }
-        if (n - first < 2)
-            return 0; // not really a zoned key: let the caller use the plain ladder
         std::sort(out + first, out + n, [](const Point& a, const Point& b) { return a.pos < b.pos; });
-        Point c { closedKey, altHighOpen_ ? 0 : 127, 1.0f };
+        Point c { closedKey, onClosed ? (altHighOpen_ ? 0 : 127) : -1, 1.0f };
         c.ccNum = altCc_;
         out[n++] = c;
         return n;

@@ -253,7 +253,12 @@ final class KitCatalog {
                 387611727L, 479 * MB, "34e746ec1721bb530b1caf5b17443ae3cde45a2cce1a80e2637e4c11d6f1e3f5",
                 "Download the .tar.bz2 from archive.org, check its SHA-256, unpack (bzip2 + tar), load ALL.sfz. The per-instrument .sfz files are listed too.",
                 new Entry("ALL.sfz", "Salamander Drumkit")).withNotes(new int[][] {
-                    { 37, 41 }, { 41, 43 }, { 47, 45 }, { 48, 45 }, { 50, 45 }, { 49, 55 }, { 51, 52 } })
+                    { 37, 41 }, { 41, 43 }, { 47, 45 }, { 48, 45 }, { 50, 45 }, { 49, 55 }, { 51, 52 },
+                    // Hi-hat open and closed swapped: Andy, playing it from the xD3
+                    // (2026-12-19), found 42/46 backwards and asked for the swap to
+                    // be the kit's default. The kit's file names say the opposite
+                    // (46 "hihatOpen" rings ~10 s, 42 "hihatClosed" ~0.5 s).
+                    { 42, 46 }, { 46, 42 } })
                 .withHatOpenings(9, "closed, semi-open 1-7, open").withHatAltCc(64, true),
 
         // ---- Karoryfer Samples (CC0), GitHub release zips via sfzinstruments.

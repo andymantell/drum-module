@@ -1864,8 +1864,13 @@ public class MainActivity extends Activity {
      * swapped the hi-hat's open or closed sound for something else.
      */
     private int hiHatHalfNote() {
-        if (kitSwaps.containsKey(42) || kitSwaps.containsKey(46)) return -1;
+        if (hiHatSwapped()) return -1;
         return kitHalfOpenHat;
+    }
+
+    /** The hi-hat's open or closed sound differs from the kit's own (a swap that isn't a no-op). */
+    private boolean hiHatSwapped() {
+        return kitNote(42) != kitDefaultNoteMap[42] || kitNote(46) != kitDefaultNoteMap[46];
     }
 
     /** The loaded kit's note for one of the app's pad notes. */
@@ -1899,7 +1904,7 @@ public class MainActivity extends Activity {
         NativeEngine.setHiHatHalfNote(hiHatHalfNote());
         // Salamander's semi-open hats sit on its closed key; a swapped hi-hat
         // sound may not be that key any more.
-        boolean hatSwapped = kitSwaps.containsKey(42) || kitSwaps.containsKey(46);
+        boolean hatSwapped = hiHatSwapped();
         NativeEngine.setHiHatAltCc(hatSwapped ? -1 : kitHatAltCc[0], kitHatAltCc[1] != 0);
         for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
             NativeEngine.setCcMap(e.getKey(), e.getValue()[0], e.getValue()[1] != 0);
