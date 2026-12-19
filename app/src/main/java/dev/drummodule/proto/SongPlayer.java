@@ -42,7 +42,7 @@ final class SongPlayer {
     static final int REQ_PICK_SONG = 43;
 
     private static final String PREFS = "drum";
-    private static final String P_URI = "songUri", P_NAME = "songName", P_LEVEL = "songLevel";
+    private static final String P_URI = "songUri", P_NAME = "songName", P_LEVEL = "songLevel", P_LEVEL_DB = "songLevelDb";
     private static final String P_FILE = "song:"; // + uri -> JSON per-file settings
     private static final int MIN_SPEED = 50, MAX_SPEED = 125;
 
@@ -67,13 +67,13 @@ final class SongPlayer {
     private boolean loopOn;
     private int songBpm; // 0 = not set
     // Global.
-    private int levelPercent;
+    private final PlayAlongLevel level;
 
     private boolean clickWasRunning;
     private double[] lastState = {0, 0, 0, 1, 0, 0};
 
     // Sheet controls (built on demand).
-    private TextView titleView, timeView, msgView, speedValue, bpmValue, levelValue;
+    private TextView titleView, timeView, msgView, speedValue, bpmValue;
     private WaveformView wave;
     private Button playButton, aButton, bButton, loopButton;
     private SeekBar speedBar;
@@ -84,8 +84,7 @@ final class SongPlayer {
         this.activity = activity;
         this.click = click;
         prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
-        levelPercent = prefs.getInt(P_LEVEL, 100);
-        SongNative.setGain(levelPercent / 100f);
+        level = new PlayAlongLevel(prefs, P_LEVEL_DB, P_LEVEL, SongNative::setGain);
         String u = prefs.getString(P_URI, null);
         if (u != null) {
             uri = Uri.parse(u);
@@ -473,35 +472,7 @@ final class SongPlayer {
         transportRows.addView(countInBox);
 
         // Level
-        LinearLayout levelRow = Skin.row(activity, 8);
-        levelRow.addView(Skin.text(activity, "Track level", 13, Skin.regular, Skin.BODY2),
-                new LinearLayout.LayoutParams(Skin.dp(84), ViewGroup.LayoutParams.WRAP_CONTENT));
-        SeekBar level = new SeekBar(activity);
-        Skin.seekBar(level);
-        level.setMax(150);
-        level.setProgress(levelPercent);
-        level.setContentDescription("Song level");
-        levelRow.addView(level, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        levelValue = Skin.text(activity, levelPercent + "%", 12, Skin.regular, Skin.INK);
-        levelValue.setGravity(Gravity.END);
-        levelRow.addView(levelValue, new LinearLayout.LayoutParams(Skin.dp(44), ViewGroup.LayoutParams.WRAP_CONTENT));
-        level.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                levelPercent = p;
-                levelValue.setText(p + "%");
-                SongNative.setGain(p / 100f);
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar s) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar s) {
-                prefs.edit().putInt(P_LEVEL, s.getProgress()).apply();
-            }
-        });
-        transportRows.addView(levelRow);
+        transportRows.addView(level.row(activity, "Song level"));
         transportRows.addView(Skin.hint(activity,
                 "Set the song tempo to count in at the right speed (it also sets the Click tab)."));
         col.addView(transportRows);
