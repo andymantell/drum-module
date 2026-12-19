@@ -80,6 +80,18 @@ final class KitCatalog {
             return this;
         }
 
+        /**
+         * Kit note for a half-open hi-hat, or -1. For kits whose hi-hat has
+         * separate tight / loose / open keys and no CC4 openness (SM Drums), so
+         * the pedal can step through three sounds instead of two.
+         */
+        int halfOpenHat = -1;
+
+        Kit withHalfOpenHat(int kitNote) {
+            halfOpenHat = kitNote;
+            return this;
+        }
+
         /** The full map, index = app note, value = kit note. */
         int[] noteMap() {
             int[] m = new int[128];
@@ -301,7 +313,7 @@ final class KitCatalog {
                 "https://codeload.github.com/sfzinstruments/SMDrums/zip/" + SM_COMMIT, Format.ZIP, true, 0, 3500 * MB, null,
                 SNAPSHOT_RECIPE, new Entry("Programs/SM_Drums_kit.sfz", "SM Drums")).withNotes(new int[][] {
                     { 40, 39 }, { 45, 47 }, { 43, 45 }, { 41, 43 }, { 50, 48 }, { 44, 50 },
-                    { 49, 56 }, { 51, 62 }, { 53, 63 } }),
+                    { 49, 56 }, { 51, 62 }, { 53, 63 } }).withHalfOpenHat(44),
 
         // ---- Versilian Studios and Karoryfer (CC0), GitHub release zip.
         new Kit("virtuosity", "Virtuosity Drums", "Versilian Studios", "Versilian Studios and Karoryfer Samples",

@@ -195,6 +195,11 @@ JNIEXPORT void JNICALL JNI_FN(setHiHatSplit)(JNIEnv*, jclass, jint padNote, jint
     engine().setHiHatSplit(padNote, openNote, closedNote);
 }
 
+JNIEXPORT void JNICALL JNI_FN(setHiHatHalfNote)(JNIEnv*, jclass, jint halfNote)
+{
+    engine().setHiHatHalfNote(halfNote);
+}
+
 JNIEXPORT void JNICALL JNI_FN(setCcMap)(JNIEnv*, jclass, jint fromCc, jint toCc, jboolean invert)
 {
     engine().setCcMap(fromCc, toCc, invert);

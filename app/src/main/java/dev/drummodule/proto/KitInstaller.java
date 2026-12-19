@@ -575,6 +575,19 @@ final class KitInstaller {
         return id;
     }
 
+    /** Kit note of the store kit's half-open hi-hat (KitCatalog.Kit.halfOpenHat), or -1. */
+    static int halfOpenHatFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
+                return kit != null ? kit.halfOpenHat : -1;
+            }
+        }
+        return -1;
+    }
+
     /** Reads a manifest; null when the folder isn't a store kit. */
     static Properties readManifest(File dir) {
         File f = new File(dir, MANIFEST);

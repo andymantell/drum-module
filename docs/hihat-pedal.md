@@ -11,7 +11,9 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   CLOSED stops. Bottom bar: CC4 as the kit hears it (0 open, 127 closed), split into
   the sounds the loaded kit plays along the travel: the kit's own `locc4`/`hicc4`
   zones on the open hi-hat note, and, where the pad mapping has a hi-hat split, the
-  closed note from the CLOSED FROM marker up. The marker is draggable; a dashed
+  closed note from the CLOSED FROM marker up. Kits that name a half-open hi-hat
+  (`KitCatalog.Kit.withHalfOpenHat`, so far only SM Drums' loose hat) also show a
+  "Half open" band from half of CLOSED FROM up to CLOSED FROM. The marker is draggable; a dashed
   line on the top bar shows where that point is on the pedal. A red needle follows
   the pedal through both bars. Recent hi-hat hits show as dots at the CC4 they were
   played at (orange = closed).
@@ -34,6 +36,11 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   (raw → CC4) instead of the CC map; any other CC mapped to CC4 is dropped while it
   is on. `closedFrom` replaces the old fixed split point (64) and applies whether
   calibrated or not.
+- `setHiHatHalfNote(kitNote)`: for kits with separate tight / loose / open keys and
+  no CC4 openness (SM Drums), every hi-hat split plays this note from
+  `closedFrom / 2` up to `closedFrom`, so the pedal gives three sounds, not two.
+  Turned off (-1) for other kits and once the player swaps the hi-hat's open or
+  closed sound.
 - The hit log packs CC4 at the hit into bits 24-30 (`hitsSince`).
 - `kitPedalZones(kitNote)`: the CC4 ranges of the kit's attack regions on that key,
   read from sfizz at load (`pedalZonesByKey`). sfizz stores `hicc N` just below

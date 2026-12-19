@@ -40,6 +40,9 @@ final class HiHatPanel {
         /** The loaded kit's note for an app note. */
         int kitNote(int appNote);
 
+        /** Kit note of the half-open band (from closedFrom / 2 to closedFrom), -1 = none. */
+        int halfOpenKitNote();
+
         /** Push the settings to the engine (the splash note depends on the kit). */
         void apply();
 
@@ -324,19 +327,36 @@ final class HiHatPanel {
         return null;
     }
 
+    private static final int BAND_NONE = -1, BAND_OPEN = 0, BAND_HALF = 1, BAND_CLOSED = 2;
+
+    /** Which sound a split plays at this CC4, as the engine picks it (DrumEngine::mapNote). */
+    private int bandAt(int[] split, int cc4) {
+        if (split == null) return BAND_NONE;
+        if (cc4 >= s.closedFrom) return BAND_CLOSED;
+        return host.halfOpenKitNote() >= 0 && cc4 >= s.closedFrom / 2 ? BAND_HALF : BAND_OPEN;
+    }
+
+    private int keyFor(int[] split, int band) {
+        if (band == BAND_NONE) return host.kitNote(46);
+        if (band == BAND_HALF) return host.halfOpenKitNote();
+        return host.kitNote(band == BAND_CLOSED ? split[1] : split[0]);
+    }
+
     private String zonesKey() {
         int[] split = splitNotes();
         int openKey = host.kitNote(split != null ? split[0] : 46);
         int closedKey = split != null ? host.kitNote(split[1]) : -1;
-        return openKey + "/" + closedKey + "/" + s.closedFrom + "/" + java.util.Arrays.toString(NativeEngine.kitPedalZones(openKey))
+        return openKey + "/" + closedKey + "/" + host.halfOpenKitNote() + "/" + s.closedFrom + "/" + java.util.Arrays.toString(NativeEngine.kitPedalZones(openKey))
                 + java.util.Arrays.toString(closedKey >= 0 ? NativeEngine.kitPedalZones(closedKey) : new int[0]);
     }
 
     /** What plays at this CC4: the zone name and kit note. */
     private String soundAt(int cc4) {
         int[] split = splitNotes();
-        boolean closed = split != null && cc4 >= s.closedFrom;
-        int key = host.kitNote(split == null ? 46 : closed ? split[1] : split[0]);
+        int band = bandAt(split, cc4);
+        boolean closed = band == BAND_CLOSED;
+        int key = keyFor(split, band);
+        if (band == BAND_HALF) return "Half open (" + key + ")";
         int[] z = NativeEngine.kitPedalZones(key);
         String name = closed ? "Closed" : split != null ? "Open" : "Hi-hat";
         for (int p : z) {
@@ -368,9 +388,11 @@ final class HiHatPanel {
             int key = -1, zone = -1;
             String label = null;
             if (v <= 127) {
-                boolean closed = split != null && v >= s.closedFrom;
-                key = host.kitNote(split == null ? 46 : closed ? split[1] : split[0]);
-                int[] z = NativeEngine.kitPedalZones(key);
+                int band = bandAt(split, v);
+                boolean closed = band == BAND_CLOSED;
+                key = keyFor(split, band);
+                int[] z = band == BAND_HALF ? new int[0] : NativeEngine.kitPedalZones(key);
+                if (band == BAND_HALF) label = "Half open";
                 for (int i = 0; i < z.length; i++) {
                     int lo = z[i] >> 8, hi = z[i] & 0xFF;
                     if (v >= lo && v <= hi) {

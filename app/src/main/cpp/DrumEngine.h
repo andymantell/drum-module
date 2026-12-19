@@ -113,6 +113,10 @@ public:
     // 127 = closed; closed from setHiHatPedal's closedFrom, default 64).
     // Pass -1 for both notes to remove the split.
     void setHiHatSplit(int padNote, int openNote, int closedNote);
+    // Kit note for a half-open band on every split (kits with separate
+    // tight / loose / open samples and no CC4 openness, e.g. SM Drums):
+    // CC4 from half closedFrom up to closedFrom plays it. -1 = no band.
+    void setHiHatHalfNote(int halfNote);
     // CC mapping: incoming CC fromCc is passed on as toCc, optionally inverted
     // (value -> 127 - value). Used to turn a module's pedal CC into CC4.
     void setCcMap(int fromCc, int toCc, bool invert);
@@ -215,8 +219,12 @@ private:
         const int n = note & 0x7F;
         const int open = hhOpen_[n].load(std::memory_order_relaxed);
         if (open < 128) {
-            return hhPedal_.load(std::memory_order_relaxed) >= hhClosedFrom_.load(std::memory_order_relaxed)
-                ? hhClosed_[n].load(std::memory_order_relaxed) : open;
+            const int pedal = hhPedal_.load(std::memory_order_relaxed);
+            const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
+            if (pedal >= closedFrom)
+                return hhClosed_[n].load(std::memory_order_relaxed);
+            const int half = hhHalf_.load(std::memory_order_relaxed);
+            return half >= 0 && pedal >= closedFrom / 2 ? half : open;
         }
         return noteMap_[n].load(std::memory_order_relaxed);
     }
@@ -274,6 +282,7 @@ private:
     std::array<std::vector<uint8_t>, 128> kitLayers_;
     std::atomic<int> hhPedal_ { 0 };                    // last CC4 value sent to sfizz
     std::atomic<int> hhClosedFrom_ { kHiHatClosedFrom };
+    std::atomic<int> hhHalf_ { -1 };                    // half-open kit note, -1 = none
     std::atomic<int> pedalCc_ { -1 };                   // calibrated pedal CC, -1 = off
     std::atomic<int> pedalRaw_ { -1 };
     std::array<std::atomic<uint8_t>, 128> pedalLut_ {};

@@ -135,7 +135,10 @@ Per-source quirks:
   Checked on the installed copy: 46 rings 7.9 s at CC4 0, 1.6 s at 127, 0.6 s for 42, and
   42 after an open hat chokes it within 0.9 s.
 - **SM Drums** has no CC4 hi-hat: separate keys for tight (42), loose (44), open (46),
-  foot (50), foot-open (49). The app's open/closed split picks 42 or 46. Sample paths use
+  foot (50), foot-open (49). The app's hi-hat split steps through three of them by
+  pedal: tight (42) from CLOSED FROM up, loose (44) from half of CLOSED FROM, open (46)
+  below that (`Kit.withHalfOpenHat(44)`; before 1.8.11 only 42 or 46, so there was no
+  in-between sound). Sample paths use
   backslashes, which sfizz handles. RAM after load: 312 MB. The authors' site gives no
   licence beyond "free"; Andy accepted that (2026-12-14) as long as the kit is credited,
   which the card does (authors plus a Source link to their page).

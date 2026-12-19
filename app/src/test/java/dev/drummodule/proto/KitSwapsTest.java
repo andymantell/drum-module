@@ -87,4 +87,13 @@ public class KitSwapsTest {
         assertFalse(SwapSheet.looksLike("crash", "Ride Bell 17in"));
         assertFalse(SwapSheet.looksLike("kick", "Snare65 Reg"));
     }
+
+    @Test
+    public void smDrumsHasALooseHatForHalfOpenAndOtherKitsDoNot() {
+        assertEquals(44, KitCatalog.byId("sm-drums").halfOpenHat);
+        // The app's pedal note 44 still plays SM Drums' foot chick, not the loose hat.
+        assertEquals(50, KitCatalog.byId("sm-drums").noteMap()[44]);
+        for (KitCatalog.Kit k : KitCatalog.KITS)
+            if (!k.id.equals("sm-drums")) assertEquals(k.id, -1, k.halfOpenHat);
+    }
 }

@@ -84,6 +84,8 @@ public class MainActivity extends Activity {
     /** The loaded kit's own note map, before the player's swaps (long-press a pad on Play). */
     private int[] kitDefaultNoteMap = KitInstaller.noteMapFor(null);
     private java.util.TreeMap<Integer, Integer> kitSwaps = new java.util.TreeMap<>();
+    /** The loaded store kit's half-open hi-hat note (KitCatalog.Kit.halfOpenHat), -1 = none. */
+    private int kitHalfOpenHat = -1;
     // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
     private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
     // CC maps: incoming CC -> {target CC, invert 0/1}.
@@ -563,6 +565,7 @@ public class MainActivity extends Activity {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_KIT, sfz.getAbsolutePath()).apply();
                     loadedKitPath = sfz.getAbsolutePath();
                     kitDefaultNoteMap = KitInstaller.noteMapFor(sfz);
+                    kitHalfOpenHat = KitInstaller.halfOpenHatFor(sfz);
                     kitSwaps = KitSwaps.load(getSharedPreferences(PREFS, MODE_PRIVATE), loadedKitPath);
                     kitNoteMap = KitSwaps.apply(kitDefaultNoteMap, kitSwaps);
                     pushMappingsToEngine();
@@ -1676,6 +1679,11 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public int halfOpenKitNote() {
+                return hiHatHalfNote();
+            }
+
+            @Override
             public void apply() {
                 hiHat().apply(MainActivity.this.kitNote(HiHatSettings.SPLASH_APP_NOTE));
             }
@@ -1841,6 +1849,16 @@ public class MainActivity extends Activity {
         refreshPadAvailability();
     }
 
+    /**
+     * Kit note for the half-open band between open and closed, or -1. Only for
+     * kits that name one (SM Drums' loose hat), and not once the player has
+     * swapped the hi-hat's open or closed sound for something else.
+     */
+    private int hiHatHalfNote() {
+        if (kitSwaps.containsKey(42) || kitSwaps.containsKey(46)) return -1;
+        return kitHalfOpenHat;
+    }
+
     /** The loaded kit's note for one of the app's pad notes. */
     private int kitNote(int appNote) {
         return appNote >= 0 && appNote < 128 ? kitNoteMap[appNote] : appNote;
@@ -1869,6 +1887,7 @@ public class MainActivity extends Activity {
         }
         for (java.util.Map.Entry<Integer, int[]> e : hhSplits.entrySet())
             NativeEngine.setHiHatSplit(e.getKey(), kitNote(e.getValue()[0]), kitNote(e.getValue()[1]));
+        NativeEngine.setHiHatHalfNote(hiHatHalfNote());
         for (java.util.Map.Entry<Integer, int[]> e : ccMaps.entrySet())
             NativeEngine.setCcMap(e.getKey(), e.getValue()[0], e.getValue()[1] != 0);
         // Hi-hat pedal calibration and splash (Setup > Hi-hat pedal); the splash note follows the kit.

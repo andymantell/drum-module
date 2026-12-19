@@ -783,6 +783,11 @@ void DrumEngine::setHiHatSplit(int padNote, int openNote, int closedNote)
     hhOpen_[padNote].store(uint8_t(openNote & 0x7F), std::memory_order_relaxed);
 }
 
+void DrumEngine::setHiHatHalfNote(int halfNote)
+{
+    hhHalf_.store(halfNote >= 0 && halfNote < 128 ? halfNote : -1, std::memory_order_relaxed);
+}
+
 void DrumEngine::setCcMap(int fromCc, int toCc, bool invert)
 {
     if (fromCc >= 0 && fromCc < 128)

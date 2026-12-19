@@ -72,6 +72,8 @@ final class NativeEngine {
 
     /** Incoming padNote plays openNote or closedNote by hi-hat pedal (CC4) position; -1s remove it. */
     static native void setHiHatSplit(int padNote, int openNote, int closedNote);
+    /** Kit note for the half-open band of every split (CC4 from closedFrom / 2), -1 = none. */
+    static native void setHiHatHalfNote(int halfNote);
 
     /** Incoming CC fromCc is passed on as toCc, optionally inverted (127 - value). */
     static native void setCcMap(int fromCc, int toCc, boolean invert);
