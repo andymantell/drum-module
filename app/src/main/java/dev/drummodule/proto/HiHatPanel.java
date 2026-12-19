@@ -203,7 +203,7 @@ final class HiHatPanel {
         footText = Skin.body(ctx, "");
         foot.addView(footText);
         splashBox = new CheckBox(ctx);
-        splashBox.setText("Make foot splashes in the app");
+        splashBox.setText("Play a splash when I stamp the pedal shut and lift it");
         splashBox.setOnCheckedChangeListener((b, on) -> {
             if (updating) return;
             s.splashOn = on;
@@ -212,7 +212,7 @@ final class HiHatPanel {
         Skin.styleTree(splashBox);
         foot.addView(splashBox);
         LinearLayout msRow = Skin.row(ctx, 8);
-        msRow.addView(Skin.text(ctx, "Window", 13, Skin.regular, Skin.BODY2),
+        msRow.addView(Skin.text(ctx, "Within", 13, Skin.regular, Skin.BODY2),
                 new LinearLayout.LayoutParams(Skin.dp(64), ViewGroup.LayoutParams.WRAP_CONTENT));
         splashBar = new SeekBar(ctx);
         splashBar.setContentDescription("Splash window");
@@ -242,8 +242,13 @@ final class HiHatPanel {
         foot.addView(msRow);
         splashText = Skin.hint(ctx, "");
         foot.addView(splashText);
-        foot.addView(Skin.hint(ctx, "Try a few splashes first. Only turn on app splashes if no splash note shows up "
-                + "above. They play the open hi-hat, louder the faster you lift. Set chick volume in Velocity check."));
+        foot.addView(Skin.hint(ctx, "A foot splash is closing the hi-hat with your foot and letting it straight back "
+                + "open, so the cymbals ring. Some modules send a note for it; some don't. Try a few splashes first: if a "
+                + "splash note shows up in the list above, your module sends its own, so leave this off. If none shows "
+                + "up, turn this on and the app plays an open hi-hat whenever the pedal closes and opens again within "
+                + "the time set above, louder the faster you lift. It needs a module that sends the pedal as it moves: "
+                + "the xD3 only sends it with a hit, so this can't hear its splashes. Set the chick (closing) volume "
+                + "in Velocity check."));
         col.addView(section("Foot chick and splash", foot));
         refresh();
     }
