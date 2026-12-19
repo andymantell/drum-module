@@ -38,6 +38,7 @@ find_package(oboe REQUIRED CONFIG)
 add_library(drumengine SHARED
     CymbalChoke.cpp
     HatBlend.cpp
+    SynthHat.cpp
     DrumEngine.cpp
     ConvReverb.cpp
     DrumFx.cpp

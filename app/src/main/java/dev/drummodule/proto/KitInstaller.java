@@ -604,6 +604,19 @@ final class KitInstaller {
         return new int[] { -1, 1 };
     }
 
+    /** Asset name of the kit's synthesised hi-hat model (assets/hats/<name>.hat), or null. */
+    static String synthHatFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
+                return kit != null ? kit.synthHat : null;
+            }
+        }
+        return null;
+    }
+
     /** "Hi-hat: N openings (...)" for a store kit, or "" for an imported kit. */
     static String hatLabelFor(File sfz) {
         if (sfz != null) {

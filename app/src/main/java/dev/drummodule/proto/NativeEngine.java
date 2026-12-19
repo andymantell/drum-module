@@ -78,6 +78,8 @@ final class NativeEngine {
     static native void setHiHatXfade(boolean on);
     /** The kit's second hi-hat openness CC (Salamander: 64, high = open), driven by the pedal; -1 = none. */
     static native void setHiHatAltCc(int cc, boolean highIsOpen);
+    /** Synthesised hi-hat model bytes (assets/hats), or null = off. Returns null or an error. Not on the UI thread. */
+    static native String setSynthHat(byte[] model);
     /** The hi-hat's openings as the engine plays them, open to closed: "pos(0..1000 of CLOSED FROM)|key|name" lines. */
     static native String hiHatLadder(int openKey, int halfKey, int closedKey);
 

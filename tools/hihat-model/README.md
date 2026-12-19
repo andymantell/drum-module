@@ -1,0 +1,22 @@
+# Hi-hat model tools
+
+Python scripts that measure a kit's hi-hat samples and write the app's
+synthesised hi-hat model (`app/src/main/assets/hats/<kit>.hat`, see
+[docs/synth-hihat.md](../../docs/synth-hihat.md)). Written for Salamander's hi-hat;
+another kit needs `common.py`'s `LEVELS` and `files()` pointed at its samples
+(openings from closed to open, `P`/`F` = soft/hard takes).
+
+Needs Python 3 with numpy, scipy and soundfile.
+
+```sh
+export HH_SAMPLES=/path/to/salamander/OH   # the kit's hi-hat WAVs
+export HH_WORK=/tmp/hh                     # scratch folder
+python noisecal.py   # noise share per band and opening -> $HH_WORK/noiseq.pkl
+python export.py ../../app/src/main/assets/hats/salamander.hat   # also writes $HH_WORK/cal.pkl
+python loo2.py       # optional: hide one opening, predict it, compare with a crossfade
+python loo3.py       # optional: the same, from only closed / half / open
+python demos.py OUT  # optional: sweep and groove WAVs, model vs sample crossfade
+```
+
+`synth.py` is the reference engine (numpy) the app's `SynthHat.cpp` follows;
+`build.py` does the measuring, `tonal.py` the noisiness measure.

@@ -205,6 +205,20 @@ JNIEXPORT void JNICALL JNI_FN(setHiHatXfade)(JNIEnv*, jclass, jboolean on)
     engine().setHiHatXfade(on);
 }
 
+// Synthesised hi-hat: the model file's bytes, or null to turn it off.
+// Returns null when done, else an error message. Not on the UI thread (~0.1 s).
+JNIEXPORT jstring JNICALL JNI_FN(setSynthHat)(JNIEnv* env, jclass, jbyteArray model)
+{
+    std::vector<uint8_t> data;
+    if (model) {
+        const jsize n = env->GetArrayLength(model);
+        data.resize(size_t(n));
+        env->GetByteArrayRegion(model, 0, n, reinterpret_cast<jbyte*>(data.data()));
+    }
+    const std::string err = engine().setSynthHat(data.empty() ? nullptr : data.data(), data.size());
+    return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
+}
+
 JNIEXPORT void JNICALL JNI_FN(setHiHatAltCc)(JNIEnv*, jclass, jint cc, jboolean highIsOpen)
 {
     engine().setHiHatAltCc(cc, highIsOpen);

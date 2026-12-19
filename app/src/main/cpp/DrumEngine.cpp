@@ -206,7 +206,10 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
         testHits_.drain([&](const TestHitQueue::Item& it) {
             // Test hits play the kit note directly (no pad mapping) and don't
             // count as a pad hit, so they don't disturb "map last hit".
-            synth_.noteOn(0, it.note, it.velocity);
+            if (synthHat_.active())
+                synthHatTestHit(it.note, it.velocity);
+            else
+                synth_.noteOn(0, it.note, it.velocity);
             recorder_.midi(0x90, it.note, it.velocity);
         });
     } else {
@@ -269,6 +272,8 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
                 synth_.noteOn(offset, kitNote, velocity);
             });
             synth_.renderBlock(bufs, size_t(n), KitMixer::kNumChannels);
+            if (synthHat_.active()) // into the hi-hat's mixer channel, like the kit's own hat
+                synthHat_.render(bufs[2 * KitMixer::HiHat], bufs[2 * KitMixer::HiHat + 1], n, sampleRate);
             float* dst = out + size_t(done) * channels;
             mixer_.mixPads(pl, pr, n, gbl, gbr, dst, channels, sampleRate);
             fx_.process(gl, gr, left_.data(), right_.data(), n, sampleRate);
@@ -492,7 +497,9 @@ void DrumEngine::handleMidi(const MidiMessage& m)
                 pendingClick_.store(true, std::memory_order_relaxed);
             else {
                 const int kitNote = mapNote(m.data1);
-                if (!playBlendedHat(pad, played)) {
+                if (KitMixer::channelForGmNote(pad) == KitMixer::Pedal && synthHat_.active())
+                    synthHat_.choke(kXfadeChokeSeconds); // the foot closed the hat: stop the ring
+                if (!playSynthHat(pad, played) && !playBlendedHat(pad, played)) {
                     if (hhOpen_[size_t(pad)].load(std::memory_order_relaxed) < 128)
                         HatBlend::settleCcSmoothing(synth_); // see HatBlend.h
                     synth_.noteOn(0, kitNote, played);
@@ -539,6 +546,9 @@ void DrumEngine::handleMidi(const MidiMessage& m)
                 pedalRaw_.store(m.data2 & 0x7F, std::memory_order_relaxed);
         }
         if (cc == 4) {
+            const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
+            if (synthHat_.active() && value >= closedFrom && hhPedal_.load(std::memory_order_relaxed) < closedFrom)
+                synthHat_.choke(kXfadeChokeSeconds); // a pedal that streams its position closed the hat
             hhPedal_.store(value, std::memory_order_relaxed);
             footSplashCheck(value);
         }
@@ -770,6 +780,11 @@ void DrumEngine::chokeCymbal(int padNote, int value)
     // The ATV xD3 sends a single 48 per grab.
     if (value == 0)
         return;
+    // Not on the hi-hat: the pedal closes it. The ATV aD-H14 sends poly
+    // aftertouch when its edge is hit (Andy, 2026-12-19), which would cut the hit.
+    if (hhOpen_[size_t(padNote & 0x7F)].load(std::memory_order_relaxed) < 128
+        || KitMixer::channelForGmNote(padNote & 0x7F) == KitMixer::HiHat)
+        return;
     std::array<bool, 128> kitNotes {};
     kitNotes[size_t(mapNote(padNote))] = true;
     const int group = chokeGroup_[size_t(padNote)].load(std::memory_order_relaxed);
@@ -856,6 +871,65 @@ bool DrumEngine::playBlendedHat(int pad, int velocity)
     const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
     return hatBlend_.play(synth_, open, half, closed, pedal, closedFrom, velocity, pedal,
                           hhXfade_.load(std::memory_order_relaxed)) > 0;
+}
+
+// Audio thread, synth locked. True when the hit was played by the synthesised hi-hat.
+bool DrumEngine::playSynthHat(int pad, int velocity)
+{
+    if (!synthHat_.active() || hhOpen_[size_t(pad & 0x7F)].load(std::memory_order_relaxed) >= 128)
+        return false;
+    // Pedal (CC4, 127 = closed) to openness: closed from the calibrated meet
+    // point, fully open at 0, every position in between its own hat.
+    const int pedal = hhPedal_.load(std::memory_order_relaxed);
+    const int closedFrom = std::max(1, hhClosedFrom_.load(std::memory_order_relaxed));
+    const float openness = 1.0f - std::min(1.0f, float(pedal) / float(closedFrom));
+    const bool closing = hhXfadeLastPedal_ >= 0 && pedal > hhXfadeLastPedal_ + kXfadeChokeMargin;
+    hhXfadeLastPedal_ = pedal;
+    synthHat_.hit(openness, velocity, closing ? kXfadeChokeSeconds : kXfadeHandOverSeconds);
+    return true;
+}
+
+// Audio thread, synth locked. On-screen pads send kit notes: the kit's closed,
+// half-open and open hat notes play the synthesised hat at that opening.
+void DrumEngine::synthHatTestHit(int kitNote, int velocity)
+{
+    for (int pad = 0; pad < 128; ++pad) {
+        if (hhOpen_[size_t(pad)].load(std::memory_order_relaxed) >= 128)
+            continue;
+        if (kitNote == hhClosed_[size_t(pad)].load(std::memory_order_relaxed)) {
+            synthHat_.hit(0.0f, velocity, kXfadeChokeSeconds);
+            return;
+        }
+        if (kitNote == hhOpen_[size_t(pad)].load(std::memory_order_relaxed)) {
+            synthHat_.hit(1.0f, velocity, kXfadeHandOverSeconds);
+            return;
+        }
+    }
+    if (kitNote == hhHalf_.load(std::memory_order_relaxed)) {
+        synthHat_.hit(0.5f, velocity, kXfadeHandOverSeconds);
+        return;
+    }
+    synth_.noteOn(0, kitNote, velocity);
+}
+
+std::string DrumEngine::setSynthHat(const uint8_t* data, size_t size)
+{
+    std::unique_ptr<SynthHatModel> model;
+    std::string err;
+    if (data && size) {
+        model = SynthHatModel::load(data, size, err);
+        if (!model)
+            return err;
+    }
+    std::unique_ptr<SynthHatModel> old;
+    {
+        std::lock_guard<std::mutex> lock(synthMutex_);
+        synthHat_.setModel(model.get());
+        old = std::move(synthHatModel_);
+        synthHatModel_ = std::move(model);
+        synthHatOn_.store(synthHatModel_ != nullptr, std::memory_order_relaxed);
+    }
+    return ""; // old model freed here, outside the lock
 }
 
 void DrumEngine::setCcMap(int fromCc, int toCc, bool invert)

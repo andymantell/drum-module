@@ -52,7 +52,8 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | Velocity check | Setup > Velocity: hit soft to hard, see how your module's velocities fit the kit's layers, and scale them | Tests |
 | Hi-hat pedal | Setup > Hi-hat pedal: live pedal graphic, calibration (won't take a closed point with the pedal still open; one tap flips a backwards calibration), closed point, curve, optional app-made foot splash for modules that don't send one, reworded in 1.8.21 ([details](docs/hihat-pedal.md)) | Tests |
 | Hi-hat blend | Each hi-hat hit mixes the kit's two recorded openings either side of the pedal position (say two-thirds of the way from loose to open: mostly open, some loose), so the hat changes smoothly instead of stepping. Works on the fly with any kit, store or imported: pedal zones for kits that have them, separate tight / half / open keys for the rest, and Salamander's seven semi-open hats (driven from the pedal on its CC64). Every opening the kit recorded is spread along the pedal, and Setup > Hi-hat pedal shows them as bands. A hit fades out the one before. Openings are level-matched where a kit's own settings make one much louder (Salamander's open hat). Switched off, each hit plays the nearest opening ([details](docs/hihat-pedal.md)). Also stops Big Rusty and Unruly open hits coming in quiet right after a closed one, on modules that send the pedal with each hit | Checked in sfizz on the build machine with 7 store kits (stand-in samples); not yet played on the xD3 |
-| Cymbal choke | Grabbing a cymbal (poly aftertouch) stops it ringing ([details](docs/cymbal-choke.md)) | Tests |
+| Synthesised hi-hat | Long-press the hi-hat pad on Play > Synthesised hi-hat (tick box, saved per kit, off by default): plays a hi-hat rebuilt from measurements of the kit's own hi-hat instead of its recordings, so every pedal position is its own hat with its own decay, from tight to fully open, rather than a mix of two recordings. Hit strength blends the soft and hard measurements, and every hit varies a little, as real hits do. The foot chick still plays the kit's sample and stops the ring. Only for kits that have been measured: Salamander so far ([details](docs/synth-hihat.md); measuring another kit: [tools/hihat-model](tools/hihat-model/README.md)) | Host tests on the build machine (openness, velocity, choke, 44.1/48 kHz); offline renders listened to by Andy (convincing, smooth; v1 sounded "phased", fixed in this version but not yet re-listened); not yet played on the Oppo/xD3 |
+| Cymbal choke | Grabbing a cymbal (poly aftertouch) stops it ringing; ignored on the hi-hat, where the xD3 sends it on closed hits ([details](docs/cymbal-choke.md)) | Tests |
 | Mix | Per-pad volume, pan, tuning, mute and solo, and a compressor on each pad; master volume; send individual pads, the click or the play-along to separate interface outputs | Tests |
 | Compression | FX tab: drum-bus compressor with Mix (parallel compression) and a low-cut on its detector, an output limiter, and presets (Natural, Punchy rock, Tight studio, Parallel smash, Live room) that set the bus and per-pad compressors from your kit's measured level | Tests |
 | Reverb | FX tab: built-in reverb based on [Cloud Seed](https://github.com/GhostNoteAudio/CloudSeedCore) (Room, Studio, Hall, Plate) with per-group sends (kick, snare, toms, cymbals), or **Real space**: convolution with impulse responses of real rooms, downloaded from an in-app store ([details](docs/reverb-spaces.md)) | Tests (CPU measured on a PC only) |
@@ -77,13 +78,13 @@ Being exact matters here, because this is tested on one setup by one person.
 
 **Not yet on real hardware:** MIDI read by the direct USB driver, auto-start on
 plug-in, multi-channel outputs, the kit store downloads on a phone, velocity check,
-hi-hat pedal, cymbal choke, pad sound swaps, mixer, effects, metronome, drum loops, file play-along,
+hi-hat pedal, synthesised hi-hat, cymbal choke, pad sound swaps, mixer, effects, metronome, drum loops, file play-along,
 recording, any other interface, module or phone, any tablet (the tablet layout), the
 reverb and compressor CPU cost on a phone, and the real end-to-end latency.
 
 **Automatically tested** (in CI on every pull request): the USB driver's descriptor
 parsing, sample formats, feedback handling and stream loop against a simulated
-device, and the native engine parts (effects, mixer, metronome, drum loop player, file player, takes,
+device, and the native engine parts (effects, mixer, metronome, drum loop player, file player, synthesised hi-hat, takes,
 FLAC encoder, kit routing) with host tests in `app/src/test/cpp/`. The Java side has
 Robolectric tests, including screenshot tests.
 
@@ -192,6 +193,8 @@ sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
 - Play-along capture only works for apps that allow it (YouTube does on the tested
   phone; apps that block capture stay silent).
 - Big kits (several GB) need the space and take a while to download and load.
+- The synthesised hi-hat plays from the pads only: drum loops and re-rendered takes
+  use the kit's hi-hat samples. It is mono (the mixer's hi-hat pan places it).
 - Signed with a public throwaway key: fine for sideloading, not for distribution.
 
 ## Contributing and feedback
@@ -265,6 +268,12 @@ author, licence and a link to the source. The kits and their licences:
 | SM Drums | Scott McLean, Tod Stillwell, Suleiman Ali; SFZ by D. Smolken; via sfzinstruments | Free; the authors name no licence, sfzinstruments lists it as public domain |
 
 Full details, download sizes and what was checked: [docs/kit-store.md](docs/kit-store.md).
+
+The synthesised hi-hat's model data **is** in the repository:
+[app/src/main/assets/hats/salamander.hat](app/src/main/assets/hats/README.md) holds
+measurements (overtone frequencies, band levels over time, noise share) taken from
+the Salamander Drumkit's hi-hat samples by Alexander Holm, so it is a derivative of
+that kit and is under **CC BY-SA 3.0**, not MIT. No audio from the kit is included.
 
 Reverb impulse responses are not part of the repository either. FX > Real space
 downloads them on request:
