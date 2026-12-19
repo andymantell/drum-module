@@ -81,7 +81,7 @@ The Kits screen shows each store kit's hi-hat openings (`KitCatalog.Kit.withHatO
 | Naked Drums | 4 | tight on 42; closed, half, open as CC4 zones on 46 |
 | Sam's Sonor | 3 | closed 42, half 56, open 46 (separate keys, no CC4) |
 | SM Drums | 3 | tight 42, loose 44, open 46 (separate keys) |
-| Salamander | 9 | closed 42, seven semi-opens on 42 chosen by CC64 (high = open; semiOpen1 rings 1 s, semiOpen7 6 s), open 46. The engine drives CC64 from the pedal (`Kit.withHatAltCc(64, true)`) | Hi-hat open and closed are swapped in the note map (42->46, 46->42) because Andy heard them backwards from the xD3 and asked for that as the default (2026-12-19), though the file names and ring times say 46 is the open hat. The semi-opens are then on the open side, ordered by their file numbers.
+| Salamander | 9 | closed 42, seven semi-opens on 42 chosen by CC64 (high = open; semiOpen1 rings 1 s, semiOpen7 6 s), open 46. The engine drives CC64 from the pedal (`Kit.withHatAltCc(64, true)`) |
 | MuldjordKit, AVL Black Pearl, Red Zeppelin, Blonde Bop, Blonde Bop HR | 2 | dropped from the store 2026-12-19 (Andy: fewer kits that sound better; these blended worst). Their rows below are kept for reference |
 
 ## One program per kit, and note maps
@@ -104,7 +104,7 @@ Checked by reading the sample file names each note plays in sfizz f9336e5 (2026-
 | Kit | Map | Why |
 |---|---|---|
 | AVL (all four) | 48->45, 50->45, 43->41 | Two toms only: 45 rack, 41 floor (47 and 43 are their edges). 48 is a hi-hat swish. |
-| Salamander | 37->41, 41->43, 47->45, 48->45, 50->45, 49->55, 51->52, 42->46, 46->42 | Own layout: 41 snare cross-stick, 45 hi tom, 43 lo tom, 47 cowbell, 55 crash 1, 52 ride 1, 49 is a ride bell. |
+| Salamander | 37->41, 41->43, 47->45, 48->45, 50->45, 49->55, 51->52 | Own layout: 41 snare cross-stick, 45 hi tom, 43 lo tom, 47 cowbell, 55 crash 1, 52 ride 1, 49 is a ride bell. |
 | Big Rusty | 48->47, 50->47, 47->45 | Four toms on 47/45/43/41 (14/15/18/22"); 48 is empty. 57 plays the china (only one crash). |
 | Unruly | 48->47, 50->47, 47->45, 43->41 | Three toms: 47 (13"), 45 (14"), 41 (22"; 43 is its edge). |
 | Swirly | 37->40, 53->51 | No cross-stick sample; 53 is a china and there is no ride bell. |
