@@ -21,7 +21,9 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   watches every CC and picks the one with the widest range (any CC number, either
   direction). 2) Foot off: that value is the open stop; the far end of the range
   seen is the closed stop. 3) Press to where the cymbals just meet and tap Next:
-  that becomes CLOSED FROM (or Skip).
+  that becomes CLOSED FROM (or Skip). A reading under 10% closed (CC4 13) is refused:
+  it means the foot wasn't down yet, and taking it made every hit but a fully open one
+  play closed (seen on the xD3, 2026-12-19: CLOSED FROM 1).
 - **Curve.** Linear, Stays open longer (t²), Closes sooner (1 − (1 − t)²).
 - **Foot.** Lists every foot note (pads mapped to app note 44) with velocity and
   pedal position, so you can see whether the module sends anything for a splash.

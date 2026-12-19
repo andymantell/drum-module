@@ -50,6 +50,8 @@ final class HiHatPanel {
     }
 
     private static final int MAX_DOTS = 24;
+    /** Lowest CLOSED FROM calibration step 3 accepts (about 10% of the travel). */
+    static final int MIN_CLOSED_FROM = 13;
     private static final int STEP_IDLE = 0, STEP_PUMP = 1, STEP_OPEN = 2, STEP_CLOSED_POINT = 3;
 
     private final Context ctx;
@@ -479,7 +481,15 @@ final class HiHatPanel {
             step = STEP_CLOSED_POINT;
         } else if (step == STEP_CLOSED_POINT) {
             int raw = NativeEngine.ccValue(s.cc);
-            s.closedFrom = Math.max(1, s.map(raw));
+            int at = s.map(raw);
+            // A reading at (or next to) the open stop means the foot wasn't down yet: taking
+            // it would make every hit but a fully open one play closed.
+            if (at < MIN_CLOSED_FROM) {
+                host.status("The pedal still reads as open (" + percentClosed(at) + "% closed). Press down until "
+                        + "the cymbals meet, hold, then tap Next, or tap Skip");
+                return;
+            }
+            s.closedFrom = at;
             changed(true);
             finishCalibration();
             return;
