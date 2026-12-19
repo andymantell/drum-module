@@ -82,6 +82,44 @@ std::string openingName(const std::string& path)
 
 } // namespace
 
+namespace {
+
+// lo << 8 | hi of a region's range on controller cc, -1 if it has none (or the full range).
+int zoneOf(const sfz::Region* r, int cc)
+{
+    if (!r->ccConditions.contains(cc))
+        return -1;
+    const auto range = r->ccConditions.getWithDefault(cc);
+    const float end = range.getEnd();
+    const int lo = std::clamp(int(std::lround(range.getStart() * 127.0f)), 0, 127);
+    const int hi = end >= 1.0f ? 127 : std::clamp(int(std::lround(end * 127.0f)) - 1, 0, 127);
+    if (lo > hi || (lo == 0 && hi == 127))
+        return -1;
+    return lo << 8 | hi;
+}
+
+} // namespace
+
+float HatBlend::levelDb(const Point& p, int velocity) const
+{
+    const float v = float(std::clamp(velocity, 1, 127)) / 127.0f;
+    float sum = 0.0f;
+    int count = 0;
+    for (const sfz::Region* r : regions_[size_t(p.key & 0x7F)]) {
+        if (r->isGenerator() || r->volume <= -100.0f || !r->velocityRange.containsWithEnd(v))
+            continue;
+        if (p.zone >= 0) {
+            if (zoneOf(r, p.ccNum) != p.zone)
+                continue;
+        } else if (zoneOf(r, 4) >= 0 || (altCc_ >= 0 && zoneOf(r, altCc_) >= 0)) {
+            continue;
+        }
+        sum += r->volume + 20.0f * std::log10(std::max(r->amplitude, 1e-4f));
+        count++;
+    }
+    return count > 0 ? sum / float(count) : 0.0f;
+}
+
 std::string HatBlend::name(const Point& p) const
 {
     const uint32_t id = uint32_t(p.key & 0x7F) << 24
@@ -306,6 +344,25 @@ int HatBlend::play(sfz::Sfizz& synth, int openKey, int halfKey, int closedKey, i
             first++;
         g[0] = 1.0f;
         g[1] = 0.0f;
+    }
+
+    // Even out the kit's own level settings between openings: Salamander sets
+    // its open hat 1 to 8 dB above its semi-opens and closed hat (the samples
+    // themselves peak within 1.5 dB of each other). Each point is moved to the
+    // middle level of the ladder at this velocity, at most 12 dB.
+    {
+        float lv[kMaxPoints];
+        for (int i = 0; i < n; ++i)
+            lv[i] = levelDb(pts[i], velocity);
+        float sorted[kMaxPoints];
+        std::copy(lv, lv + n, sorted);
+        std::sort(sorted, sorted + n);
+        const float mid = sorted[n / 2];
+        for (int v = 0; v < 2; ++v) {
+            const int i = first + v;
+            if (i < n && g[v] > 0.0f)
+                g[v] *= std::pow(10.0f, std::clamp(mid - lv[i], -12.0f, 12.0f) / 20.0f);
+        }
     }
 
     // Below this a voice adds nothing you'd hear (-26 dB); skip it.

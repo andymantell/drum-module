@@ -77,6 +77,11 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   When the zoned key is on the open side (a player's swap of Salamander's 42 and 46), the ladder is semi-open 7..1 on that key (squeezed into 0-85% of
   CLOSED FROM) and then the other key, closed, at CLOSED FROM. A swap that only repeats
   the kit's default doesn't count as a swap.
+- Level matching (1.8.20): each opening is moved to the middle level of the ladder,
+  from the kit's own `volume`/`amplitude` on the regions that play at that velocity
+  (at most 12 dB). Only Salamander differs among the store kits: its open hat is set
+  -5 / -7 / -12 dB by velocity against -13 for the semi-opens and -15 closed, although
+  the samples peak within 1.5 dB of each other, so its open hat was up to 8 dB louder.
 - CC smoothing on hi-hat hits: Big Rusty and Unruly smooth their CC4 level
   (`amplitude_smoothcc4=150`). With a module that sends the pedal only with each hit
   (the xD3), an open hit right after a closed one started at the closed level and
