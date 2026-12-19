@@ -21,7 +21,6 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.util.Locale;
@@ -41,7 +40,8 @@ final class PlayAlongPanel {
     static final int REQ_PROJECTION = 42;
 
     private static final String PREFS = "drum";
-    private static final String PREF_GAIN = "playAlongGain";
+    private static final String PREF_GAIN = "playAlongGain"; // old builds: linear %
+    private static final String PREF_LEVEL_DB = "playAlongLevelDb";
     private static final String PREF_TARGET = "playAlongBufferMs";
     private static final String PREF_MUTE = "playAlongMuteSpeaker";
     private static final String PREF_SOURCE = "playAlongSource";
@@ -59,13 +59,14 @@ final class PlayAlongPanel {
     private View songControls;
     private final SongPlayer song;
     private Button sheetToggle;
-    private TextView sheetStatus, readout, gainValue;
+    private TextView sheetStatus, readout;
     private Skin.Meter sheetMeter;
     private final Button[] targetButtons = new Button[TARGETS_MS.length];
     private CheckBox muteBox;
 
     private String source;
-    private int gainPercent, targetMs;
+    private final PlayAlongLevel level;
+    private int targetMs;
     private float meterHold; // decaying peak for the meters
 
     PlayAlongPanel(Activity activity, SongPlayer song) {
@@ -73,9 +74,8 @@ final class PlayAlongPanel {
         this.song = song;
         prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         source = prefs.getString(PREF_SOURCE, SOURCE_APPS);
-        gainPercent = prefs.getInt(PREF_GAIN, 100);
         targetMs = prefs.getInt(PREF_TARGET, 40);
-        NativeEngine.setCaptureGain(gainPercent / 100f);
+        level = new PlayAlongLevel(prefs, PREF_LEVEL_DB, PREF_GAIN, NativeEngine::setCaptureGain);
         NativeEngine.setCaptureTargetMs(targetMs);
 
         ui.post(tick);
@@ -179,35 +179,7 @@ final class PlayAlongPanel {
         captureControls.addView(sheetMeter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Skin.dp(6)));
 
         // Track level
-        LinearLayout gainRow = Skin.row(activity, 8);
-        gainRow.addView(Skin.text(activity, "Track level", 13, Skin.regular, Skin.BODY2),
-                new LinearLayout.LayoutParams(Skin.dp(84), ViewGroup.LayoutParams.WRAP_CONTENT));
-        SeekBar gain = new SeekBar(activity);
-        Skin.seekBar(gain);
-        gain.setMax(150);
-        gain.setProgress(gainPercent);
-        gain.setContentDescription("Play-along track level");
-        gainRow.addView(gain, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        gainValue = Skin.text(activity, gainPercent + "%", 12, Skin.regular, Skin.INK);
-        gainValue.setGravity(Gravity.END);
-        gainRow.addView(gainValue, new LinearLayout.LayoutParams(Skin.dp(44), ViewGroup.LayoutParams.WRAP_CONTENT));
-        gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                gainPercent = p;
-                gainValue.setText(p + "%");
-                NativeEngine.setCaptureGain(p / 100f);
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar s) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar s) {
-                prefs.edit().putInt(PREF_GAIN, s.getProgress()).apply();
-            }
-        });
-        captureControls.addView(gainRow);
+        captureControls.addView(level.row(activity, "Play-along track level"));
 
         // Buffer
         captureControls.addView(Skin.label(activity, "Capture buffer"));
