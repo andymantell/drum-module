@@ -617,6 +617,19 @@ final class KitInstaller {
         return null;
     }
 
+    /** Asset name of the kit's hybrid hi-hat model (assets/hats/<name>.hyb), or null. */
+    static String hybridHatFor(File sfz) {
+        if (sfz != null) {
+            for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
+                Properties m = readManifest(dir);
+                if (m == null) continue;
+                KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
+                return kit != null ? kit.hybridHat : null;
+            }
+        }
+        return null;
+    }
+
     /** "Hi-hat: N openings (...)" for a store kit, or "" for an imported kit. */
     static String hatLabelFor(File sfz) {
         if (sfz != null) {

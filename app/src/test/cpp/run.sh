@@ -59,6 +59,11 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC
     synth_hat_test.cpp "$SRC/SynthHat.cpp" "$SRC/fftconvolver/AudioFFT.cpp" -o "$OUT/synth_hat_test"
 "$OUT/synth_hat_test"
 
+# Hybrid hi-hat (kit recordings reshaped to the model: tracking, pass-through, WAV reading).
+${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
+    hybrid_hat_test.cpp "$SRC/HybridHat.cpp" "$SRC/fftconvolver/AudioFFT.cpp" -o "$OUT/hybrid_hat_test"
+"$OUT/hybrid_hat_test"
+
 # Drum loops (sequence player, in step with the metronome).
 ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$SRC" \
     loop_player_test.cpp "$SRC/Metronome.cpp" -o "$OUT/loop_player_test" -lpthread

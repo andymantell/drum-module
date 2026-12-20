@@ -39,6 +39,7 @@ add_library(drumengine SHARED
     CymbalChoke.cpp
     HatBlend.cpp
     SynthHat.cpp
+    HybridHat.cpp
     DrumEngine.cpp
     ConvReverb.cpp
     DrumFx.cpp

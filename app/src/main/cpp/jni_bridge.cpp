@@ -219,6 +219,26 @@ JNIEXPORT jstring JNICALL JNI_FN(setSynthHat)(JNIEnv* env, jclass, jbyteArray mo
     return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
 }
 
+// Hybrid hi-hat: the model file's bytes and the kit's folder (its recordings are
+// read from there), or null to turn it off. Returns null when done, else an
+// error message. Not on the UI thread (reads ~40 MB of samples).
+JNIEXPORT jstring JNICALL JNI_FN(setHybridHat)(JNIEnv* env, jclass, jbyteArray model, jstring kitDir)
+{
+    std::vector<uint8_t> data;
+    std::string dir;
+    if (model && kitDir) {
+        const jsize n = env->GetArrayLength(model);
+        data.resize(size_t(n));
+        env->GetByteArrayRegion(model, 0, n, reinterpret_cast<jbyte*>(data.data()));
+        const char* c = env->GetStringUTFChars(kitDir, nullptr);
+        dir = c ? c : "";
+        if (c)
+            env->ReleaseStringUTFChars(kitDir, c);
+    }
+    const std::string err = engine().setHybridHat(data.empty() ? nullptr : data.data(), data.size(), dir);
+    return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
+}
+
 JNIEXPORT void JNICALL JNI_FN(setHiHatAltCc)(JNIEnv*, jclass, jint cc, jboolean highIsOpen)
 {
     engine().setHiHatAltCc(cc, highIsOpen);

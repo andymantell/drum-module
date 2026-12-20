@@ -37,7 +37,7 @@ final class SwapSheet {
 
         /**
          * Synthesised hi-hat models the loaded kit can play (docs/synth-hihat.md):
-         * {asset name, label}, the kit's own first when it has one.
+         * {choice id, label}, the kit's own first when it has them.
          */
         String[][] synthHats();
 
@@ -128,6 +128,7 @@ final class SwapSheet {
             LinearLayout synth = Skin.card(activity);
             synth.addView(Skin.hint(activity, "A synthesised hi-hat is rebuilt from measurements of a kit's hi-hat, so "
                     + "every pedal position is its own hat, from tight to fully open. Any kit can use any of them. "
+                    + "A hybrid plays this kit's own recordings, reshaped the same way. "
                     + "The foot chick still plays the kit's sample."));
             android.widget.RadioGroup group = new android.widget.RadioGroup(activity);
             final String[][] hats = host.synthHats();
@@ -140,7 +141,7 @@ final class SwapSheet {
             final int[] ids = new int[hats.length];
             for (int i = 0; i < hats.length; i++) {
                 android.widget.RadioButton rb = new android.widget.RadioButton(activity);
-                rb.setText("Synthesised: " + hats[i][1]);
+                rb.setText(hats[i][1]);
                 rb.setId(ids[i] = View.generateViewId());
                 group.addView(rb);
                 if (hats[i][0].equals(current)) checked = ids[i];
@@ -150,7 +151,7 @@ final class SwapSheet {
                 String pick = null, label = null;
                 for (int i = 0; i < hats.length; i++) if (ids[i] == id) { pick = hats[i][0]; label = hats[i][1]; }
                 host.setSynthHat(pick);
-                note.setText(pick != null ? "Synthesised hi-hat (" + label + ") on: the sounds below are not used while it is."
+                note.setText(pick != null ? label + ": the sounds below are not used while it is on."
                         : "Back to the kit's hi-hat samples below.");
             });
             Skin.styleTree(group);

@@ -28,7 +28,12 @@ reshapes it in the 32 bands over time, so each band follows the model's curve fo
 the exact pedal position. `warp.py` blends two openings' curves by decay time
 instead of by level, which holds up much better when recordings are far apart.
 `python hybrid_demos.py OUTDIR` renders sweep and groove files next to the synth
-model and the crossfade. Not in the app yet.
+model and the crossfade.
+
+The app's version is `app/src/main/cpp/HybridHat.cpp`. `export_hybrid.py <out.hyb> OH/`
+writes its file (target curves and each take's band levels; the second argument is the
+takes' folder inside the kit). `check_hybrid.py` compares the engine (built from
+`hybrid_render.cpp`) with the reference maths on the real takes.
 
 ## Other kits
 

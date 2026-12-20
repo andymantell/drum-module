@@ -206,7 +206,7 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
         testHits_.drain([&](const TestHitQueue::Item& it) {
             // Test hits play the kit note directly (no pad mapping) and don't
             // count as a pad hit, so they don't disturb "map last hit".
-            if (synthHat_.active())
+            if (modelHatActive())
                 synthHatTestHit(it.note, it.velocity);
             else
                 synth_.noteOn(0, it.note, it.velocity);
@@ -274,6 +274,8 @@ void DrumEngine::renderAudio(float* out, int numFrames, int channels, int sample
             synth_.renderBlock(bufs, size_t(n), KitMixer::kNumChannels);
             if (synthHat_.active()) // into the hi-hat's mixer channel, like the kit's own hat
                 synthHat_.render(bufs[2 * KitMixer::HiHat], bufs[2 * KitMixer::HiHat + 1], n, sampleRate);
+            if (hybridHat_.active())
+                hybridHat_.render(bufs[2 * KitMixer::HiHat], bufs[2 * KitMixer::HiHat + 1], n, sampleRate);
             float* dst = out + size_t(done) * channels;
             mixer_.mixPads(pl, pr, n, gbl, gbr, dst, channels, sampleRate);
             fx_.process(gl, gr, left_.data(), right_.data(), n, sampleRate);
@@ -497,8 +499,8 @@ void DrumEngine::handleMidi(const MidiMessage& m)
                 pendingClick_.store(true, std::memory_order_relaxed);
             else {
                 const int kitNote = mapNote(m.data1);
-                if (KitMixer::channelForGmNote(pad) == KitMixer::Pedal && synthHat_.active())
-                    synthHat_.choke(kXfadeChokeSeconds); // the foot closed the hat: stop the ring
+                if (KitMixer::channelForGmNote(pad) == KitMixer::Pedal && modelHatActive())
+                    modelHatChoke(kXfadeChokeSeconds); // the foot closed the hat: stop the ring
                 if (!playSynthHat(pad, played) && !playBlendedHat(pad, played)) {
                     if (hhOpen_[size_t(pad)].load(std::memory_order_relaxed) < 128)
                         HatBlend::settleCcSmoothing(synth_); // see HatBlend.h
@@ -547,8 +549,8 @@ void DrumEngine::handleMidi(const MidiMessage& m)
         }
         if (cc == 4) {
             const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
-            if (synthHat_.active() && value >= closedFrom && hhPedal_.load(std::memory_order_relaxed) < closedFrom)
-                synthHat_.choke(kXfadeChokeSeconds); // a pedal that streams its position closed the hat
+            if (modelHatActive() && value >= closedFrom && hhPedal_.load(std::memory_order_relaxed) < closedFrom)
+                modelHatChoke(kXfadeChokeSeconds); // a pedal that streams its position closed the hat
             hhPedal_.store(value, std::memory_order_relaxed);
             footSplashCheck(value);
         }
@@ -876,7 +878,7 @@ bool DrumEngine::playBlendedHat(int pad, int velocity)
 // Audio thread, synth locked. True when the hit was played by the synthesised hi-hat.
 bool DrumEngine::playSynthHat(int pad, int velocity)
 {
-    if (!synthHat_.active() || hhOpen_[size_t(pad & 0x7F)].load(std::memory_order_relaxed) >= 128)
+    if (!modelHatActive() || hhOpen_[size_t(pad & 0x7F)].load(std::memory_order_relaxed) >= 128)
         return false;
     // Pedal (CC4, 127 = closed) to openness: closed from the calibrated meet
     // point, fully open at 0, every position in between its own hat.
@@ -885,7 +887,7 @@ bool DrumEngine::playSynthHat(int pad, int velocity)
     const float openness = 1.0f - std::min(1.0f, float(pedal) / float(closedFrom));
     const bool closing = hhXfadeLastPedal_ >= 0 && pedal > hhXfadeLastPedal_ + kXfadeChokeMargin;
     hhXfadeLastPedal_ = pedal;
-    synthHat_.hit(openness, velocity, closing ? kXfadeChokeSeconds : kXfadeHandOverSeconds);
+    modelHatHit(openness, velocity, closing ? kXfadeChokeSeconds : kXfadeHandOverSeconds);
     return true;
 }
 
@@ -897,16 +899,16 @@ void DrumEngine::synthHatTestHit(int kitNote, int velocity)
         if (hhOpen_[size_t(pad)].load(std::memory_order_relaxed) >= 128)
             continue;
         if (kitNote == hhClosed_[size_t(pad)].load(std::memory_order_relaxed)) {
-            synthHat_.hit(0.0f, velocity, kXfadeChokeSeconds);
+            modelHatHit(0.0f, velocity, kXfadeChokeSeconds);
             return;
         }
         if (kitNote == hhOpen_[size_t(pad)].load(std::memory_order_relaxed)) {
-            synthHat_.hit(1.0f, velocity, kXfadeHandOverSeconds);
+            modelHatHit(1.0f, velocity, kXfadeHandOverSeconds);
             return;
         }
     }
     if (kitNote == hhHalf_.load(std::memory_order_relaxed)) {
-        synthHat_.hit(0.5f, velocity, kXfadeHandOverSeconds);
+        modelHatHit(0.5f, velocity, kXfadeHandOverSeconds);
         return;
     }
     synth_.noteOn(0, kitNote, velocity);
@@ -922,14 +924,63 @@ std::string DrumEngine::setSynthHat(const uint8_t* data, size_t size)
             return err;
     }
     std::unique_ptr<SynthHatModel> old;
+    std::unique_ptr<HybridHatModel> oldHybrid;
     {
         std::lock_guard<std::mutex> lock(synthMutex_);
         synthHat_.setModel(model.get());
         old = std::move(synthHatModel_);
         synthHatModel_ = std::move(model);
-        synthHatOn_.store(synthHatModel_ != nullptr, std::memory_order_relaxed);
+        if (synthHatModel_) { // one model hat at a time
+            hybridHat_.setModel(nullptr);
+            oldHybrid = std::move(hybridHatModel_);
+        }
+        synthHatOn_.store(synthHatModel_ != nullptr || hybridHatModel_ != nullptr, std::memory_order_relaxed);
     }
-    return ""; // old model freed here, outside the lock
+    return ""; // old models freed here, outside the lock
+}
+
+std::string DrumEngine::setHybridHat(const uint8_t* data, size_t size, const std::string& kitDir)
+{
+    std::unique_ptr<HybridHatModel> model;
+    std::string err;
+    if (data && size) {
+        model = HybridHatModel::load(data, size, err);
+        if (!model)
+            return err;
+        if (!model->loadAudio(kitDir, err))
+            return err;
+    }
+    std::unique_ptr<HybridHatModel> old;
+    std::unique_ptr<SynthHatModel> oldSynth;
+    {
+        std::lock_guard<std::mutex> lock(synthMutex_);
+        hybridHat_.setModel(model.get());
+        old = std::move(hybridHatModel_);
+        hybridHatModel_ = std::move(model);
+        if (hybridHatModel_) {
+            synthHat_.setModel(nullptr);
+            oldSynth = std::move(synthHatModel_);
+        }
+        synthHatOn_.store(synthHatModel_ != nullptr || hybridHatModel_ != nullptr, std::memory_order_relaxed);
+    }
+    return "";
+}
+
+// Audio thread, synth locked: whichever model hat is on (at most one).
+bool DrumEngine::modelHatActive() const { return synthHat_.active() || hybridHat_.active(); }
+
+void DrumEngine::modelHatHit(float openness, int velocity, float handOverSeconds)
+{
+    if (hybridHat_.active())
+        hybridHat_.hit(openness, velocity, handOverSeconds);
+    else
+        synthHat_.hit(openness, velocity, handOverSeconds);
+}
+
+void DrumEngine::modelHatChoke(float seconds)
+{
+    synthHat_.choke(seconds);
+    hybridHat_.choke(seconds);
 }
 
 void DrumEngine::setCcMap(int fromCc, int toCc, bool invert)

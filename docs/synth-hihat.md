@@ -61,6 +61,33 @@ These go into one file (`assets/hats/<kit>.hat`, ~1.2 MB, ~300 KB in the APK).
   fully open (11-12).
 These compare loudness over time per band, not how real it sounds.
 
+## Hybrid
+The picker's **Hybrid** choice (Salamander only so far) plays the kit's own recordings
+instead of rebuilt overtones and noise, and keeps only the gradation from the model
+(`app/src/main/cpp/HybridHat.cpp`, reference `tools/hihat-model/hybrid.py`):
+- A hit takes the two recorded openings either side of the pedal position, one take of each
+  (soft takes below velocity 66, hard from there, as the kit splits them).
+- Both are filtered with a short-time Fourier transform (1024-sample Hann windows every
+  256 samples). Each band's gain over time is the model's target level for the exact pedal
+  position minus the take's own level (stored in `assets/hats/<kit>.hyb`), limited to +6 and
+  -60 dB. The takes are files, so the engine reads ahead and adds no latency.
+- The two reshaped takes are mixed by distance (equal power). Where the more closed take
+  cannot reach the target (it has died away), the more open one makes up the level.
+- Stereo, as recorded. Level: the kit's -15 dB times velocity squared, like the kit.
+- Cost: ~0.6% of one desktop core per ringing hat at 48 kHz. Memory: ~45 MB (4 takes per
+  opening and dynamic, 16-bit). Loading reads the takes from the kit folder (~0.2 s on the
+  build machine).
+
+Measured: the engine and the reference agree to better than -60 dB on real takes
+(`tools/hihat-model/check_hybrid.py`). The reshaped hit follows its target to about 1 dB
+(8-frame mean), and its noisiness per band matches the real takes (flatness within 0.03),
+which was the synthesised hat's weak spot. With only three recorded openings the closed
+half is good (2-6 dB off hidden openings) and the open half poor (10-20 dB), so kits with
+few openings would gain less. Andy heard a jump into fully open when one take was used per
+hit; mixing both neighbours fixed that.
+Other kits' hi-hats are spread over several mic files with their own gains, so their
+hybrid would need the app to mix those itself. Not done.
+
 ## The other kits (2026-12-20)
 Big Rusty, Unruly, Swirly and Virtuosity spread the hi-hat over several mics and files,
 so their hits were recorded through sfizz with `tools/hihat-model/render_kit.py` (every

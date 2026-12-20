@@ -80,6 +80,11 @@ final class NativeEngine {
     static native void setHiHatAltCc(int cc, boolean highIsOpen);
     /** Synthesised hi-hat model bytes (assets/hats), or null = off. Returns null or an error. Not on the UI thread. */
     static native String setSynthHat(byte[] model);
+    /**
+     * Hybrid hi-hat: model bytes (assets/hats/*.hyb) and the kit's folder, whose hi-hat recordings it reads;
+     * nulls = off. Returns null or an error. Not on the UI thread.
+     */
+    static native String setHybridHat(byte[] model, String kitDir);
     /** The hi-hat's openings as the engine plays them, open to closed: "pos(0..1000 of CLOSED FROM)|key|name" lines. */
     static native String hiHatLadder(int openKey, int halfKey, int closedKey);
 

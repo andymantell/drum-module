@@ -20,6 +20,7 @@
 #include "LoopPlayer.h"
 #include "CaptureMixer.h"
 #include "HatBlend.h"
+#include "HybridHat.h"
 #include "SynthHat.h"
 #include "FilePlayer.h"
 #include "MidiParser.h"
@@ -132,6 +133,10 @@ public:
     // the model on the calling thread (not the audio thread). Returns an
     // error message, or "" when done.
     std::string setSynthHat(const uint8_t* data, size_t size);
+    // Hybrid hi-hat (HybridHat.h): the kit's own hi-hat recordings, read from
+    // kitDir (the folder of its .sfz), reshaped to the model in the file.
+    // Turns the synthesised hat off, and the other way round. null/0 = off.
+    std::string setHybridHat(const uint8_t* data, size_t size, const std::string& kitDir);
     bool synthHatOn() const { return synthHatOn_.load(std::memory_order_relaxed); }
     // CC mapping: incoming CC fromCc is passed on as toCc, optionally inverted
     // (value -> 127 - value). Used to turn a module's pedal CC into CC4.
@@ -311,6 +316,11 @@ private:
     std::unique_ptr<SynthHatModel> synthHatModel_;      // guarded by synthMutex_
     SynthHat synthHat_;                                 // guarded by synthMutex_
     std::atomic<bool> synthHatOn_ { false };
+    std::unique_ptr<HybridHatModel> hybridHatModel_;    // guarded by synthMutex_
+    HybridHat hybridHat_;                               // guarded by synthMutex_
+    bool modelHatActive() const;                        // audio thread, synth locked
+    void modelHatHit(float openness, int velocity, float handOverSeconds);
+    void modelHatChoke(float seconds);
     bool playSynthHat(int pad, int velocity);           // audio thread, synth locked
     void synthHatTestHit(int kitNote, int velocity);    // audio thread, synth locked
     HatBlend hatBlendUi_;                               // copy for the UI, guarded by layersMutex_

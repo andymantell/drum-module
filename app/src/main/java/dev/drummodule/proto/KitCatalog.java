@@ -120,6 +120,19 @@ final class KitCatalog {
         }
 
         /**
+         * Hybrid hi-hat model for this kit (assets/hats/<name>.hyb, made by
+         * tools/hihat-model/export_hybrid.py), or null: the kit's own hi-hat
+         * recordings, read from its folder, reshaped to the model's curves.
+         * Only this kit can play it.
+         */
+        String hybridHat;
+
+        Kit withHybridHat(String assetName) {
+            hybridHat = assetName;
+            return this;
+        }
+
+        /**
          * How many hi-hat openings the kit recorded for a stick hit on the bow
          * (tight or closed through to open), and what they are, from an audit of
          * its sample names in sfizz (docs/kit-store.md, 2026-12-19). 0 = not
@@ -267,7 +280,7 @@ final class KitCatalog {
                 new Entry("ALL.sfz", "Salamander Drumkit")).withNotes(new int[][] {
                     { 37, 41 }, { 41, 43 }, { 47, 45 }, { 48, 45 }, { 50, 45 }, { 49, 55 }, { 51, 52 } })
                 .withHatOpenings(9, "closed, semi-open 1-7, open").withHatAltCc(64, true)
-                .withSynthHat("salamander"),
+                .withSynthHat("salamander").withHybridHat("salamander"),
 
         // ---- Karoryfer Samples (CC0), GitHub release zips via sfzinstruments.
         new Kit("big-rusty", "Big Rusty Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,

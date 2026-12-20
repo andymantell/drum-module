@@ -52,6 +52,7 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | Velocity check | Setup > Velocity: hit soft to hard, see how your module's velocities fit the kit's layers, and scale them | Tests |
 | Hi-hat pedal | Setup > Hi-hat pedal: live pedal graphic, calibration (won't take a closed point with the pedal still open; one tap flips a backwards calibration), closed point, curve ([details](docs/hihat-pedal.md)) | Tests |
 | Hi-hat blend | Each hi-hat hit mixes the kit's two recorded openings either side of the pedal position (say two-thirds of the way from loose to open: mostly open, some loose), so the hat changes smoothly instead of stepping. Works on the fly with any kit, store or imported: pedal zones for kits that have them, separate tight / half / open keys for the rest, and Salamander's seven semi-open hats (driven from the pedal on its CC64). Every opening the kit recorded is spread along the pedal, and Setup > Hi-hat pedal shows them as bands. A hit fades out the one before. Openings are level-matched where a kit's own settings make one much louder (Salamander's open hat). Switched off, each hit plays the nearest opening ([details](docs/hihat-pedal.md)). Also stops Big Rusty and Unruly open hits coming in quiet right after a closed one, on modules that send the pedal with each hit | Checked in sfizz on the build machine with 7 store kits (stand-in samples); not yet played on the xD3 |
+| Hybrid hi-hat | Long-press the hi-hat pad on Play > Hybrid (Salamander only so far, saved per kit, off by default): plays the kit's own hi-hat recordings, but reshapes each hit in 32 frequency bands over time so it follows the model's curve for the exact pedal position. The two recorded openings either side of the pedal are both reshaped to the same target and mixed by distance, so the stick attack, shimmer, stereo and take-to-take differences are real and only the gradation is modelled ([details](docs/synth-hihat.md#hybrid)) | Host tests on the build machine (decay follows the model, untouched pass-through, choke, 44.1/48 kHz, WAV reading); the engine matches the offline reference to better than -60 dB on Salamander's real recordings; offline renders listened to by Andy ("all sounding good"); not yet played on the Oppo/xD3 |
 | Synthesised hi-hat | Long-press the hi-hat pad on Play > choose a synthesised hi-hat (saved per kit, off by default): plays a hi-hat rebuilt from measurements of a kit's hi-hat instead of the loaded kit's recordings, so every pedal position is its own hat with its own decay, from tight to fully open, rather than a mix of two recordings. Hit strength blends the soft and hard measurements, and every hit varies a little, as real hits do. The foot chick still plays the kit's sample and stops the ring. Five kits have been measured (Salamander, Big Rusty, Unruly, Swirly, Virtuosity); any kit, imported ones too, can play any of the five, so a kit with a weak hi-hat can borrow another's ([details](docs/synth-hihat.md); measuring another kit: [tools/hihat-model](tools/hihat-model/README.md)) | Host tests on the build machine (openness, velocity, choke, 44.1/48 kHz); each model played by the engine matches its kit's real hits to about 1 dB in level and spectrum at every recorded opening; Salamander's played on the Oppo/xD3 by Andy ("pretty good"); the other four and the borrowing not yet played on hardware |
 | Cymbal choke | Grabbing a cymbal (poly aftertouch) stops it ringing; ignored on the hi-hat, where the xD3 sends it on closed hits ([details](docs/cymbal-choke.md)) | Tests |
 | Mix | Per-pad volume, pan, tuning, mute and solo, and a compressor on each pad; master volume; send individual pads, the click or the play-along to separate interface outputs | Tests |
@@ -78,13 +79,13 @@ Being exact matters here, because this is tested on one setup by one person.
 
 **Not yet on real hardware:** MIDI read by the direct USB driver, auto-start on
 plug-in, multi-channel outputs, the kit store downloads on a phone, velocity check,
-hi-hat pedal, synthesised hi-hat, cymbal choke, pad sound swaps, mixer, effects, metronome, drum loops, file play-along,
+hi-hat pedal, synthesised hi-hat (four of the five models, and borrowing), hybrid hi-hat, cymbal choke, pad sound swaps, mixer, effects, metronome, drum loops, file play-along,
 recording, any other interface, module or phone, any tablet (the tablet layout), the
 reverb and compressor CPU cost on a phone, and the real end-to-end latency.
 
 **Automatically tested** (in CI on every pull request): the USB driver's descriptor
 parsing, sample formats, feedback handling and stream loop against a simulated
-device, and the native engine parts (effects, mixer, metronome, drum loop player, file player, synthesised hi-hat, takes,
+device, and the native engine parts (effects, mixer, metronome, drum loop player, file player, synthesised and hybrid hi-hat, takes,
 FLAC encoder, kit routing) with host tests in `app/src/test/cpp/`. The Java side has
 Robolectric tests, including screenshot tests.
 
@@ -193,8 +194,10 @@ sh app/src/test/cpp/run.sh      # native host tests (needs a C++17 compiler)
 - Play-along capture only works for apps that allow it (YouTube does on the tested
   phone; apps that block capture stay silent).
 - Big kits (several GB) need the space and take a while to download and load.
-- The synthesised hi-hat plays from the pads only: drum loops and re-rendered takes
-  use the kit's hi-hat samples. It is mono (the mixer's hi-hat pan places it).
+- The synthesised and hybrid hi-hats play from the pads only: drum loops and re-rendered takes
+  use the kit's hi-hat samples. The synthesised one is mono (the mixer's hi-hat pan places it).
+  The hybrid needs the kit's recordings, so only Salamander has it, and it keeps about
+  45 MB of them in memory while it is on.
 - Signed with a public throwaway key: fine for sideloading, not for distribution.
 
 ## Contributing and feedback
@@ -272,8 +275,8 @@ Full details, download sizes and what was checked: [docs/kit-store.md](docs/kit-
 The synthesised hi-hats' model data **is** in the repository
 ([app/src/main/assets/hats](app/src/main/assets/hats/README.md)): measurements
 (overtone frequencies, band levels over time, noise share) taken from each kit's
-hi-hat, with no audio from the kits. `salamander.hat` comes from the Salamander
-Drumkit by Alexander Holm, so it is a derivative of that kit and is under
+hi-hat, with no audio from the kits. `salamander.hat` and `salamander.hyb` (the hybrid's curves) come from the Salamander
+Drumkit by Alexander Holm, so they are derivatives of that kit and are under
 **CC BY-SA 3.0**, not MIT. `big-rusty.hat`, `unruly.hat` and `swirly.hat` (Karoryfer
 Samples) and `virtuosity.hat` (Versilian Studios and Karoryfer Samples) come from
 CC0 kits.

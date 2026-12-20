@@ -8,6 +8,7 @@ and levels, each band's level over time, how much of each band is noise), no aud
 | File | Measured from | Licence |
 |---|---|---|
 | `salamander.hat` | Salamander Drumkit hi-hat, overhead mics, 9 openings x soft/hard (Alexander Holm, [archive.org](https://archive.org/details/SalamanderDrumkit)) | CC BY-SA 3.0, as the kit (a derivative of it) |
+| `salamander.hyb` | The same Salamander hi-hat: target curves and each take's own band levels for the hybrid hi-hat (`HybridHat.cpp`, `tools/hihat-model/export_hybrid.py`). The audio itself is read from the installed kit | CC BY-SA 3.0, as the kit |
 | `big-rusty.hat` | Big Rusty Drums 1.100, e-kit program, 6 openings (Karoryfer Samples) | CC0 1.0, as the kit |
 | `unruly.hat` | Unruly Drums 1.100, sticks e-kit program, 6 openings (Karoryfer Samples) | CC0 1.0, as the kit |
 | `swirly.hat` | Swirly Drums 1.104, full kit, 6 openings (Karoryfer Samples) | CC0 1.0, as the kit |
