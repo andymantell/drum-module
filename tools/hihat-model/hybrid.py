@@ -13,10 +13,6 @@ def tables(M,o,vel,dyn_tabs=('P','F')):
     j=min(np.searchsorted(L,o,side='right')-1,len(L)-2); w=(o-L[j])/(L[j+1]-L[j])
     T=lambda d:warp_blend(M['tab'][(L[j],d)],M['tab'][(L[j+1],d)],w) if 0<w<1 else M['tab'][(L[j+round(w)],d)]
     v=np.clip(vel,0,1); return (1-v)*T('P')+v*T('F')
-def source_level(M,o,levels_avail):
-    # nearest recorded opening at or above o (more open = longer ring)
-    up=[l for l in levels_avail if l>=o-1e-6]
-    return min(up) if up else max(levels_avail)
 def stft_gain(x,G,hop=240,n=1024):
     """x: (len,ch). G: frames x bands, linear gain at frame times (hop). Overlap-add
     with per-bin gains interpolated from band centres (log frequency)."""
@@ -48,16 +44,27 @@ def take_env(x,hop,early=8,k=8):
     for i in range(early,n):
         h=min(k,i-early+1); a=max(0,i-h); b=min(n,i+h+1); out[i]=(c[b]-c[a])/(b-a)
     return 10*np.log10(out+1e-12)
+def _take(lv,dyn,take,maxdur):
+    fs=files(LEVELS[lv],dyn); x=load(fs[take%len(fs)],mono=False); x=x if x.ndim>1 else x[:,None]
+    x=x[max(0,onset(x.mean(1))-48):]
+    return x[:int(maxdur*SR)] if maxdur else x
 def render(M,o,vel,take,levels_avail=None,dyn=None,maxdur=None):
-    levels_avail=levels_avail or sorted({k[0] for k in M['tab']})
-    src=source_level(M,o,levels_avail)
-    dyn=dyn or ('F' if vel>=0.5 else 'P')
-    fs=files(LEVELS[src],dyn); f=fs[take%len(fs)]
-    x=load(f,mono=False); x=x if x.ndim>1 else x[:,None]
-    o0=onset(x.mean(1)); x=x[max(0,o0-48):]
-    if maxdur: x=x[:int(maxdur*SR)]
-    T=tables(M,o,vel); S=take_env(x.mean(1),M['hop'])
-    n=min(len(T),len(S))
-    gdb=np.clip(T[:n]-S[:n],MAXCUT,MAXBOOST)
-    y=stft_gain(x,10**(gdb/20),M['hop'])
-    return y
+    """Both recordings either side of the pedal position are reshaped to the same
+    target and mixed by distance, so the source never switches abruptly. Where the
+    shorter (more closed) take cannot reach the target (it has died away), the
+    longer one makes up the difference."""
+    L=levels_avail or sorted({k[0] for k in M['tab']}); o=float(np.clip(o,L[0],L[-1]))
+    j=min(np.searchsorted(L,o,side='right')-1,len(L)-2); w=(o-L[j])/(L[j+1]-L[j])
+    dyn=dyn or ('F' if vel>=0.5 else 'P'); T=tables(M,o,vel); hop=M['hop']
+    xu=_take(L[j+1],dyn,take,maxdur); n=min(len(T),len(xu)//hop)
+    Su=take_env(xu.mean(1),hop)[:n]
+    if w>=1-1e-6:
+        return stft_gain(xu,10**(np.clip(T[:n]-Su,MAXCUT,MAXBOOST)/20),hop)
+    xl=_take(L[j],dyn,take,maxdur)
+    xl=np.pad(xl,((0,max(0,len(xu)-len(xl))),(0,0)))[:len(xu)]
+    Sl=take_env(xl.mean(1),hop)[:n]
+    want=T[:n]-Sl; got=np.clip(want,MAXCUT,MAXBOOST)
+    a=10**((got-want)/10)                    # share of its target power the lower take reaches
+    gl=np.sqrt(1-w)*10**(got/20)
+    gu=10**(np.clip(T[:n]-Su,MAXCUT,MAXBOOST)/20)*np.sqrt(1-(1-w)*np.minimum(a,1))
+    return stft_gain(xl,gl,hop)+stft_gain(xu,gu,hop)

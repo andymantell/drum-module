@@ -45,3 +45,7 @@ for name,events,total in [('sweep',sweep,17*0.9+1.5),('groove',ev,128*step+1.0)]
     write(f'{name}-4-crossfade-9-samples',sequence(events,total,'cross'),rr)
     write(f'{name}-5-three-samples',sequence(events,total,'three'),rr)
     print(name,'done',flush=True)
+# the last quarter of the pedal travel in fine steps (6 -> fully open)
+fine=[(i*0.9,6+i*0.2,1.0) for i in range(11)]
+rr=write('open-end-1-hybrid',sequence(fine,11*0.9+2.5,'hybrid'))
+write('open-end-4-crossfade-9-samples',sequence(fine,11*0.9+2.5,'cross'),rr)
