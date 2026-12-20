@@ -1,7 +1,6 @@
 package dev.drummodule.proto;
 
 import android.content.Context;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
@@ -9,20 +8,18 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * Setup > Hi-hat pedal: a live picture of the pedal (raw CC from the module
  * and CC4 as the kit hears it, with the kit's open-to-closed zones), a guided
  * open/closed calibration, draggable open and closed stops and "closed from"
- * point, a curve, and foot chick / splash handling.
+ * point and a curve.
  */
 final class HiHatPanel {
     interface Host {
@@ -70,12 +67,10 @@ final class HiHatPanel {
     private final HiHatSettings s;
 
     private HiHatPedalView graph;
-    private TextView nowText, nowSub, stepPrompt, stepSub, calText, footText, splashText;
+    private TextView nowText, nowSub, stepPrompt, stepSub, calText;
     private Button startButton, nextButton, skipButton, cancelButton, resetButton, flipButton;
     private Spinner curveSpinner;
-    private CheckBox splashBox, blendBox;
-    private SeekBar splashBar;
-    private TextView splashMsText;
+    private CheckBox blendBox;
     private boolean updating;
 
     // Calibration state.
@@ -86,7 +81,6 @@ final class HiHatPanel {
     // Live state.
     private long since = -1;
     private final List<int[]> dots = new ArrayList<>(); // {cc4, closed 0/1}
-    private final TreeMap<Integer, int[]> footSeen = new TreeMap<>(); // pad -> {count, last vel, last cc4}
     private int seenLo = -1, seenHi = -1;
     private String lastZonesKey = "";
 
@@ -199,57 +193,6 @@ final class HiHatPanel {
                 + "shows how many) sound smoother. Off: each hit plays the nearest opening."));
         col.addView(section("Blend", blendCard));
 
-        LinearLayout foot = Skin.card(ctx);
-        footText = Skin.body(ctx, "");
-        foot.addView(footText);
-        splashBox = new CheckBox(ctx);
-        splashBox.setText("Play a splash when I stamp the pedal shut and lift it");
-        splashBox.setOnCheckedChangeListener((b, on) -> {
-            if (updating) return;
-            s.splashOn = on;
-            changed(true);
-        });
-        Skin.styleTree(splashBox);
-        foot.addView(splashBox);
-        LinearLayout msRow = Skin.row(ctx, 8);
-        msRow.addView(Skin.text(ctx, "Within", 13, Skin.regular, Skin.BODY2),
-                new LinearLayout.LayoutParams(Skin.dp(64), ViewGroup.LayoutParams.WRAP_CONTENT));
-        splashBar = new SeekBar(ctx);
-        splashBar.setContentDescription("Splash window");
-        splashBar.setMax(450); // 50..500 ms
-        Skin.seekBar(splashBar);
-        splashMsText = Skin.text(ctx, "", 12, Skin.mono, Skin.INK);
-        splashMsText.setGravity(Gravity.END);
-        splashBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar bar, int p, boolean fromUser) {
-                if (!fromUser || updating) return;
-                s.splashMs = 50 + p;
-                splashMsText.setText(s.splashMs + " ms");
-                changed(false);
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar bar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar bar) {
-                changed(true);
-            }
-        });
-        msRow.addView(splashBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        msRow.addView(splashMsText, new LinearLayout.LayoutParams(Skin.dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
-        foot.addView(msRow);
-        splashText = Skin.hint(ctx, "");
-        foot.addView(splashText);
-        foot.addView(Skin.hint(ctx, "A foot splash is closing the hi-hat with your foot and letting it straight back "
-                + "open, so the cymbals ring. Some modules send a note for it; some don't. Try a few splashes first: if a "
-                + "splash note shows up in the list above, your module sends its own, so leave this off. If none shows "
-                + "up, turn this on and the app plays an open hi-hat whenever the pedal closes and opens again within "
-                + "the time set above, louder the faster you lift. It needs a module that sends the pedal as it moves: "
-                + "the xD3 only sends it with a hit, so this can't hear its splashes. Set the chick (closing) volume "
-                + "in Velocity check."));
-        col.addView(section("Foot chick and splash", foot));
         refresh();
     }
 
@@ -289,19 +232,11 @@ final class HiHatPanel {
             for (int i = 1; i < h.length; i++) {
                 int pedal = (int) (h[i] >> 24) & 0x7F;
                 int note = (int) (h[i] >> 16) & 0x7F;
-                int vel = (int) (h[i] >> 8) & 0x7F;
                 if (isHiHatPad(note)) {
                     if (step != STEP_IDLE) stepHits++;
                     dots.add(new int[] { pedal, pedal >= s.closedFrom ? 1 : 0 });
                     while (dots.size() > MAX_DOTS) dots.remove(0);
                     pushDots();
-                } else if (host.appNoteFor(note) == 44) {
-                    int[] f = footSeen.get(note);
-                    if (f == null) footSeen.put(note, f = new int[3]);
-                    f[0]++;
-                    f[1] = vel;
-                    f[2] = pedal;
-                    showFoot(st[3]);
                 }
             }
         }
@@ -310,7 +245,6 @@ final class HiHatPanel {
         String zones = zonesKey();
         if (!zones.equals(lastZonesKey)) updateZones();
         showNow(pedalCc, raw, cc4);
-        splashText.setText(s.splashOn ? "App splashes played: " + st[3] : "");
         if (step != STEP_IDLE) showStep();
     }
 
@@ -343,19 +277,6 @@ final class HiHatPanel {
             closed[i] = dots.get(i)[1] != 0;
         }
         graph.setHits(p, closed);
-    }
-
-    private void showFoot(int splashes) {
-        if (footSeen.isEmpty()) {
-            footText.setText("No foot notes yet. Close the pedal with your foot (a chick), then try a splash.");
-            return;
-        }
-        StringBuilder sb = new StringBuilder("Foot notes from the module:");
-        for (Map.Entry<Integer, int[]> e : footSeen.entrySet())
-            sb.append("\nnote ").append(e.getKey()).append(": ").append(e.getValue()[0])
-                    .append(e.getValue()[0] == 1 ? " hit" : " hits").append(", last velocity ")
-                    .append(e.getValue()[1]).append(" at ").append(percentClosed(e.getValue()[2])).append("% closed");
-        footText.setText(sb);
     }
 
     // ------------------------------------------------------------------ zones
@@ -757,11 +678,7 @@ final class HiHatPanel {
         curveSpinner.setSelection(s.curve);
         curveSpinner.setEnabled(s.calibrated());
         flipButton.setEnabled(s.calibrated() && step == STEP_IDLE);
-        splashBox.setChecked(s.splashOn);
         blendBox.setChecked(s.blend);
-        splashBar.setProgress(s.splashMs - 50);
-        splashMsText.setText(s.splashMs + " ms");
-        splashBar.setEnabled(s.splashOn);
 
         int pedalCc = currentPedalCc();
         String label = pedalCc >= 0 ? "PEDAL CC" + pedalCc : "PEDAL";
@@ -778,7 +695,6 @@ final class HiHatPanel {
                 : "Using the pad mapping's pedal: CC" + host.mappedPedalCc()
                         + (host.mappedPedalInverted() ? " (inverted)" : "") + " passed straight through.\n"
                         + "Hi-hat plays closed from CC4 " + s.closedFrom + ".");
-        showFoot(0);
         updateZones();
         updating = false;
     }
