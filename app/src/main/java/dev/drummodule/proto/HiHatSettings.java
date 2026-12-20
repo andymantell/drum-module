@@ -106,7 +106,7 @@ final class HiHatSettings {
             closedRaw = clamp(v[2]);
             curve = v[3] >= 0 && v[3] <= 2 ? v[3] : CURVE_LINEAR;
             closedFrom = Math.max(1, clamp(v[4]));
-            splashOn = v[5] != 0;
+            splashOn = false; // app-made foot splash removed 2026-12-20 (can't work on the xD3)
             splashMs = Math.max(50, Math.min(1000, v[6]));
             blend = f.length < 8 || !f[7].trim().equals("0");
         } catch (NumberFormatException ignored) {

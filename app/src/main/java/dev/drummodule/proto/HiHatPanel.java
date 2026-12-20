@@ -1,7 +1,6 @@
 package dev.drummodule.proto;
 
 import android.content.Context;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
@@ -9,7 +8,6 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -22,7 +20,7 @@ import java.util.TreeMap;
  * Setup > Hi-hat pedal: a live picture of the pedal (raw CC from the module
  * and CC4 as the kit hears it, with the kit's open-to-closed zones), a guided
  * open/closed calibration, draggable open and closed stops and "closed from"
- * point, a curve, and foot chick / splash handling.
+ * point, a curve, and the foot notes the module sends.
  */
 final class HiHatPanel {
     interface Host {
@@ -70,12 +68,10 @@ final class HiHatPanel {
     private final HiHatSettings s;
 
     private HiHatPedalView graph;
-    private TextView nowText, nowSub, stepPrompt, stepSub, calText, footText, splashText;
+    private TextView nowText, nowSub, stepPrompt, stepSub, calText, footText;
     private Button startButton, nextButton, skipButton, cancelButton, resetButton, flipButton;
     private Spinner curveSpinner;
-    private CheckBox splashBox, blendBox;
-    private SeekBar splashBar;
-    private TextView splashMsText;
+    private CheckBox blendBox;
     private boolean updating;
 
     // Calibration state.
@@ -202,54 +198,10 @@ final class HiHatPanel {
         LinearLayout foot = Skin.card(ctx);
         footText = Skin.body(ctx, "");
         foot.addView(footText);
-        splashBox = new CheckBox(ctx);
-        splashBox.setText("Play a splash when I stamp the pedal shut and lift it");
-        splashBox.setOnCheckedChangeListener((b, on) -> {
-            if (updating) return;
-            s.splashOn = on;
-            changed(true);
-        });
-        Skin.styleTree(splashBox);
-        foot.addView(splashBox);
-        LinearLayout msRow = Skin.row(ctx, 8);
-        msRow.addView(Skin.text(ctx, "Within", 13, Skin.regular, Skin.BODY2),
-                new LinearLayout.LayoutParams(Skin.dp(64), ViewGroup.LayoutParams.WRAP_CONTENT));
-        splashBar = new SeekBar(ctx);
-        splashBar.setContentDescription("Splash window");
-        splashBar.setMax(450); // 50..500 ms
-        Skin.seekBar(splashBar);
-        splashMsText = Skin.text(ctx, "", 12, Skin.mono, Skin.INK);
-        splashMsText.setGravity(Gravity.END);
-        splashBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar bar, int p, boolean fromUser) {
-                if (!fromUser || updating) return;
-                s.splashMs = 50 + p;
-                splashMsText.setText(s.splashMs + " ms");
-                changed(false);
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar bar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar bar) {
-                changed(true);
-            }
-        });
-        msRow.addView(splashBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        msRow.addView(splashMsText, new LinearLayout.LayoutParams(Skin.dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
-        foot.addView(msRow);
-        splashText = Skin.hint(ctx, "");
-        foot.addView(splashText);
-        foot.addView(Skin.hint(ctx, "A foot splash is closing the hi-hat with your foot and letting it straight back "
-                + "open, so the cymbals ring. Some modules send a note for it; some don't. Try a few splashes first: if a "
-                + "splash note shows up in the list above, your module sends its own, so leave this off. If none shows "
-                + "up, turn this on and the app plays an open hi-hat whenever the pedal closes and opens again within "
-                + "the time set above, louder the faster you lift. It needs a module that sends the pedal as it moves: "
-                + "the xD3 only sends it with a hit, so this can't hear its splashes. Set the chick (closing) volume "
+        foot.addView(Skin.hint(ctx, "Notes your module sends for the foot: a chick when you close the pedal, "
+                + "and a splash note if it sends one when you stamp the pedal shut and lift it. Set the chick volume "
                 + "in Velocity check."));
-        col.addView(section("Foot chick and splash", foot));
+        col.addView(section("Foot notes", foot));
         refresh();
     }
 
@@ -310,7 +262,6 @@ final class HiHatPanel {
         String zones = zonesKey();
         if (!zones.equals(lastZonesKey)) updateZones();
         showNow(pedalCc, raw, cc4);
-        splashText.setText(s.splashOn ? "App splashes played: " + st[3] : "");
         if (step != STEP_IDLE) showStep();
     }
 
@@ -757,11 +708,7 @@ final class HiHatPanel {
         curveSpinner.setSelection(s.curve);
         curveSpinner.setEnabled(s.calibrated());
         flipButton.setEnabled(s.calibrated() && step == STEP_IDLE);
-        splashBox.setChecked(s.splashOn);
         blendBox.setChecked(s.blend);
-        splashBar.setProgress(s.splashMs - 50);
-        splashMsText.setText(s.splashMs + " ms");
-        splashBar.setEnabled(s.splashOn);
 
         int pedalCc = currentPedalCc();
         String label = pedalCc >= 0 ? "PEDAL CC" + pedalCc : "PEDAL";
