@@ -120,8 +120,10 @@ public:
     bool active() const { return model_ != nullptr; }
 
     // A hit. openness: 0 = closed .. 1 = fully open. velocity 1..127.
-    // The ringing hat hands over to the new hit over handOverSeconds.
-    void hit(float openness, int velocity, float handOverSeconds);
+    // ringOn false: the ringing hat hands over to the new hit over
+    // handOverSeconds (the pedal closed). ringOn true: the hit adds to the
+    // ringing hat, which keeps old / (old + new) of its power (SynthHat.h).
+    void hit(float openness, int velocity, float handOverSeconds, bool ringOn = false);
     // Damps whatever rings (the foot closing the hat).
     void choke(float seconds);
     // Adds n frames of the hat to l and r. Audio thread.
@@ -148,7 +150,7 @@ private:
         float pos = 0;         // position between the model's levels (0 .. levels-1)
         float wDyn = 0;        // weight of the hard curves
         float gain = 1;
-        float release = 1, releaseStep = 0;
+        float release = 1, releaseStep = 0, releaseFloor = 0;
         int block = 0;         // next block of kHop samples to make
         int endBlock = 0;      // voice ends after this many blocks
         std::vector<float> out[2]; // the current block
@@ -162,11 +164,12 @@ private:
     void makeBlock(Voice& v);
     void addWindow(Voice& v, int k);
     bool pull(Voice& v, float& l, float& r);
-    void startRelease(Voice& v, float seconds, int sampleRate);
+    void startRelease(Voice& v, float seconds, int sampleRate, float keep = 0.0f);
+    float voicePower(const Voice& v, int frame) const;
+    static constexpr int kVoices = 4;
 
     const HybridHatModel* model_ = nullptr;
-    Voice voices_[2];
-    int next_ = 0;
+    Voice voices_[kVoices];
     int lastRate_ = 48000;
     uint32_t seed_ = 2463534242u;
     int lastTake_[2] = {-1, -1};

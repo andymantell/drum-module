@@ -78,8 +78,13 @@ public:
     bool active() const { return model_ != nullptr; }
 
     // A hit. openness: 0 = closed .. 1 = fully open. velocity 1..127.
-    // The ringing hat hands over to the new hit over handOverSeconds.
-    void hit(float openness, int velocity, float handOverSeconds);
+    // ringOn false: the ringing hat hands over to the new hit over
+    // handOverSeconds (the pedal closed: the old ring is damped).
+    // ringOn true: the hit adds to the hat that is ringing. A gentle hit on a
+    // loud ring leaves it as it is and adds its own stick sound; a hit as loud
+    // as the ring or louder takes over from it, in proportion (so repeated
+    // hits don't pile up without limit).
+    void hit(float openness, int velocity, float handOverSeconds, bool ringOn = false);
     // Damps whatever rings (the foot closing the hat).
     void choke(float seconds);
 
@@ -102,18 +107,20 @@ private:
         float wLevel = 0;        // weight of level + 1
         float wDyn = 0;          // weight of hard
         float gain = 1;          // velocity and trim
-        float release = 1;       // 1 = ringing, ramps to 0 on hand-over or choke
+        float release = 1;       // 1 = ringing, ramps down on hand-over or choke
+        float releaseFloor = 0;  // where the ramp stops (0 = the voice ends)
         float releaseStep = 0;   // per output sample
         int frame = -1;          // frame whose band gains are in g0
         std::vector<float> g0, g1, tone, noise, click;
         float peakDb = -1e9f;
     };
     void frameGains(const Voice& v, int frame, float* out) const;
-    void startRelease(Voice& v, float seconds, int sampleRate);
+    void startRelease(Voice& v, float seconds, int sampleRate, float keep = 0.0f);
+    float voicePower(const Voice& v, int frame) const;
+    static constexpr int kVoices = 4;
 
     const SynthHatModel* model_ = nullptr;
-    Voice voices_[2];
-    int next_ = 0;
+    Voice voices_[kVoices];
     float trim_ = 0.1778f; // -15 dB
     int lastRate_ = 48000;
     uint32_t seed_ = 12345;

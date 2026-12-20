@@ -161,12 +161,59 @@ int main()
         CHECK(energy(l, 0.32, 0.5, sr) == 0.0);
     }
 
-    // A new hit hands over from the last: never more than two voices.
+    // A new hit with the pedal closing hands over from the last; the voices stay bounded.
     for (int i = 0; i < 10; ++i) {
         std::vector<float> l(256), r(256);
         h.hit(0.8f, 100, 0.04f);
         h.render(l.data(), r.data(), 256, sr);
-        CHECK(h.activeVoices() <= 2);
+        CHECK(h.activeVoices() <= 4);
+    }
+    h.choke(0.01f);
+    renderHit(h, 0.0f, 1, sr, sr / 10);
+
+    // A gentle hit on an open hat that is ringing adds to it: the ring does not drop.
+    // (Averaged over hits, as each one varies.)
+    {
+        double alone = 0, added = 0, damped = 0;
+        for (int n = 0; n < 6; ++n) {
+            for (int mode = 0; mode < 3; ++mode) {
+                h.choke(0.005f);
+                std::vector<float> l(size_t(sr), 0.0f), r(size_t(sr), 0.0f);
+                h.render(l.data(), r.data(), sr / 10, sr);
+                h.hit(1.0f, 115, 0.04f, true);
+                h.render(l.data(), r.data(), sr * 3 / 10, sr);
+                if (mode > 0)
+                    h.hit(1.0f, 25, 0.04f, mode == 1);
+                h.render(l.data() + sr * 3 / 10, r.data() + sr * 3 / 10, sr * 3 / 10, sr);
+                (mode == 0 ? alone : mode == 1 ? added : damped) += energy(l, 0.4, 0.6, sr);
+            }
+        }
+        std::printf("soft hit on a ringing open hat: %+.2f dB (was %+.2f dB)\n",
+            10 * std::log10(added / alone), 10 * std::log10(damped / alone));
+        CHECK(added > alone * 0.9);
+        CHECK(damped < alone * 0.5);
+    }
+    // Hard hits in a row on a ringing hat don't pile up.
+    {
+        h.choke(0.005f);
+        renderHit(h, 0.0f, 1, sr, sr / 10);
+        float one = 0, many = 0;
+        std::vector<float> l(size_t(sr / 8)), r(size_t(sr / 8));
+        for (int i = 0; i < 24; ++i) {
+            std::fill(l.begin(), l.end(), 0.0f);
+            std::fill(r.begin(), r.end(), 0.0f);
+            h.hit(1.0f, 120, 0.04f, true);
+            h.render(l.data(), r.data(), sr / 8, sr);
+            CHECK(h.activeVoices() <= 4);
+            double e = 0;
+            for (float v : l)
+                e += double(v) * v;
+            (i == 0 ? one : many) = float(e);
+        }
+        std::printf("24 hard hits in a row: last %+.2f dB against the first\n", 10 * std::log10(many / one));
+        CHECK(many < one * 2.5f);
+        h.choke(0.005f);
+        renderHit(h, 0.0f, 1, sr, sr / 10);
     }
 
     // Other output rates play the same hat (time scale kept).

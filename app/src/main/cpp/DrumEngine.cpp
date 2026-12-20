@@ -891,7 +891,9 @@ bool DrumEngine::playSynthHat(int pad, int velocity)
     const float openness = 1.0f - std::min(1.0f, float(pedal) / float(closedFrom));
     const bool closing = hhXfadeLastPedal_ >= 0 && pedal > hhXfadeLastPedal_ + kXfadeChokeMargin;
     hhXfadeLastPedal_ = pedal;
-    modelHatHit(openness, velocity, closing ? kXfadeChokeSeconds : kXfadeHandOverSeconds);
+    // Pedal more closed than at the last hit: the plates damp the old ring. Otherwise
+    // the hit adds to the hat that is already ringing.
+    modelHatHit(openness, velocity, closing ? kXfadeChokeSeconds : kXfadeHandOverSeconds, !closing);
     return true;
 }
 
@@ -907,7 +909,7 @@ void DrumEngine::synthHatTestHit(int kitNote, int velocity)
             return;
         }
         if (kitNote == hhOpen_[size_t(pad)].load(std::memory_order_relaxed)) {
-            modelHatHit(1.0f, velocity, kXfadeHandOverSeconds);
+            modelHatHit(1.0f, velocity, kXfadeHandOverSeconds, true);
             return;
         }
     }
@@ -987,12 +989,12 @@ std::string DrumEngine::setHybridHat(const uint8_t* data, size_t size, const std
 // Audio thread, synth locked: whichever model hat is on (at most one).
 bool DrumEngine::modelHatActive() const { return synthHat_.active() || hybridHat_.active(); }
 
-void DrumEngine::modelHatHit(float openness, int velocity, float handOverSeconds)
+void DrumEngine::modelHatHit(float openness, int velocity, float handOverSeconds, bool ringOn)
 {
     if (hybridHat_.active())
-        hybridHat_.hit(openness, velocity, handOverSeconds);
+        hybridHat_.hit(openness, velocity, handOverSeconds, ringOn);
     else
-        synthHat_.hit(openness, velocity, handOverSeconds);
+        synthHat_.hit(openness, velocity, handOverSeconds, ringOn);
 }
 
 void DrumEngine::modelHatChoke(float seconds)

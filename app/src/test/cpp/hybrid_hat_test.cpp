@@ -211,6 +211,44 @@ int main()
         CHECK(h.activeVoices() == 0);
     }
 
+    // --- A gentle hit on an open hat that is ringing adds to it: the ring does not drop.
+    {
+        double e[3];
+        for (int mode = 0; mode < 3; ++mode) {
+            h.choke(0.005f);
+            std::vector<float> l(static_cast<size_t>(kSr), 0.0f), r(static_cast<size_t>(kSr), 0.0f);
+            h.render(l.data(), r.data(), 4800, kSr);
+            h.hit(1.0f, 115, 0.04f, true);
+            h.render(l.data(), r.data(), 9600, kSr);
+            if (mode > 0)
+                h.hit(1.0f, 25, 0.04f, mode == 1);
+            h.render(l.data() + 9600, r.data() + 9600, 9600, kSr);
+            e[mode] = energy(l, 0.27, 0.4, kSr);
+        }
+        std::printf("soft hit on a ringing open hat: %+.2f dB (was %+.2f dB)\n",
+            10 * std::log10(e[1] / e[0]), 10 * std::log10(e[2] / e[0]));
+        CHECK(e[1] > e[0] * 0.9);
+        CHECK(e[2] < e[0] * 0.5);
+        // Hard hits in a row don't pile up.
+        h.choke(0.005f);
+        play(h, 0.0f, 1, 0.1, kSr);
+        h.choke(0.005f);
+        std::vector<float> l(4800), r(4800);
+        double one = 0, many = 0;
+        for (int i = 0; i < 24; ++i) {
+            std::fill(l.begin(), l.end(), 0.0f);
+            std::fill(r.begin(), r.end(), 0.0f);
+            h.hit(1.0f, 120, 0.04f, true);
+            h.render(l.data(), r.data(), 4800, kSr);
+            CHECK(h.activeVoices() <= 4);
+            (i == 0 ? one : many) = energy(l, 0.0, 0.1, kSr);
+        }
+        std::printf("24 hard hits in a row: last %+.2f dB against the first\n", 10 * std::log10(many / one));
+        CHECK(many < one * 2.5);
+        h.choke(0.005f);
+        h.render(l.data(), r.data(), 4800, kSr);
+    }
+
     // --- Another device rate gives the same hat.
     {
         const double a = energy(play(h, 1.0f, 110, 0.4, 48000), 0.05, 0.35, 48000) / 48000.0;

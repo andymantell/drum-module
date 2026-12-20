@@ -215,13 +215,33 @@ void SynthHat::setModel(const SynthHatModel* m)
 
 int SynthHat::activeVoices() const
 {
-    return int(voices_[0].on) + int(voices_[1].on);
+    int n = 0;
+    for (const Voice& v : voices_)
+        n += v.on ? 1 : 0;
+    return n;
 }
 
-void SynthHat::startRelease(Voice& v, float seconds, int sampleRate)
+// Ramps the voice down to `keep` of its present level (0 = to silence, and off).
+void SynthHat::startRelease(Voice& v, float seconds, int sampleRate, float keep)
 {
     const float n = std::max(1.0f, seconds * float(sampleRate));
-    v.releaseStep = std::max(v.releaseStep, v.release / n);
+    const float floor = v.release * std::clamp(keep, 0.0f, 1.0f);
+    if (v.releaseStep > 0 && v.releaseFloor <= floor)
+        return; // already going at least as far
+    v.releaseFloor = floor;
+    v.releaseStep = std::max(v.releaseStep, (v.release - floor) / n);
+}
+
+// The voice's power at a model frame (all bands), with its release.
+float SynthHat::voicePower(const Voice& v, int frame) const
+{
+    float g[256];
+    const int nb = std::min(model_->bands(), 256);
+    frameGains(v, frame, g);
+    float tot = 0;
+    for (int k = 0; k < nb; ++k)
+        tot += g[k] * g[k];
+    return tot * v.release * v.release;
 }
 
 void SynthHat::choke(float seconds)
@@ -245,19 +265,26 @@ void SynthHat::frameGains(const Voice& v, int frame, float* out) const
     }
 }
 
-void SynthHat::hit(float openness, int velocity, float handOverSeconds)
+void SynthHat::hit(float openness, int velocity, float handOverSeconds, bool ringOn)
 {
     if (!model_)
         return;
     const SynthHatModel& m = *model_;
-    for (Voice& v : voices_)
-        if (v.on)
-            startRelease(v, handOverSeconds, lastRate_);
-    // A free voice, else the quieter-going one.
-    Voice* v = &voices_[next_];
-    if (v->on && !voices_[1 - next_].on)
-        v = &voices_[1 - next_];
-    next_ = 1 - int(v - voices_);
+    // What each ringing voice sounds at now; the new hit takes a free voice,
+    // else the quietest.
+    float ringing[kVoices];
+    Voice* v = nullptr;
+    int quietest = 0;
+    for (int i = 0; i < kVoices; ++i) {
+        const Voice& o = voices_[i];
+        ringing[i] = o.on ? voicePower(o, int(o.pos / (double(m.hop()) * o.stretch))) : 0.0f;
+        if (!o.on && !v)
+            v = &voices_[i];
+        if (ringing[i] < ringing[quietest])
+            quietest = i;
+    }
+    if (!v)
+        v = &voices_[quietest];
 
     const float o = std::clamp(openness, 0.0f, 1.0f) * float(m.levels() - 1);
     v->level = std::min(int(o), m.levels() - 2);
@@ -314,8 +341,24 @@ void SynthHat::hit(float openness, int velocity, float handOverSeconds)
     v->frame = -1;
     v->release = 1;
     v->releaseStep = 0;
+    v->releaseFloor = 0;
     v->peakDb = -1e9f;
     v->on = true;
+    // The hat that was ringing: damped (pedal closed), or it rings on and the hit
+    // adds to it. Its share kept is old / (old + new) in power, so a gentle hit
+    // changes nothing and a hard one takes over.
+    float fresh = 0;
+    for (int f = 0; f < 4; ++f)
+        fresh = std::max(fresh, voicePower(*v, f));
+    for (int i = 0; i < kVoices; ++i) {
+        Voice& o = voices_[i];
+        if (&o == v || !o.on)
+            continue;
+        if (!ringOn)
+            startRelease(o, handOverSeconds, lastRate_);
+        else
+            startRelease(o, handOverSeconds, lastRate_, std::sqrt(ringing[i] / (ringing[i] + fresh + 1e-30f)));
+    }
 }
 
 void SynthHat::render(float* l, float* r, int n, int sampleRate)
@@ -387,11 +430,14 @@ void SynthHat::render(float* l, float* r, int n, int sampleRate)
                     c += v.click[size_t(k)] * float(m.noiseLoop(k)[ic]);
                 s += env * c;
             }
+            s *= v.release;
             if (v.releaseStep > 0) {
-                s *= v.release;
                 v.release -= v.releaseStep;
-                if (v.release <= 0) {
-                    v.on = false;
+                if (v.release <= v.releaseFloor) {
+                    v.release = v.releaseFloor;
+                    v.releaseStep = 0;
+                    if (v.releaseFloor <= 0)
+                        v.on = false;
                 }
             }
             l[i] += s;

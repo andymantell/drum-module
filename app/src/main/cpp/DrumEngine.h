@@ -322,7 +322,7 @@ private:
     std::unique_ptr<HybridHatModel> hybridHatModel_;    // guarded by synthMutex_
     HybridHat hybridHat_;                               // guarded by synthMutex_
     bool modelHatActive() const;                        // audio thread, synth locked
-    void modelHatHit(float openness, int velocity, float handOverSeconds);
+    void modelHatHit(float openness, int velocity, float handOverSeconds, bool ringOn = false);
     void modelHatChoke(float seconds);
     bool playSynthHat(int pad, int velocity);           // audio thread, synth locked
     void synthHatTestHit(int kitNote, int velocity);    // audio thread, synth locked

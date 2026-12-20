@@ -42,14 +42,20 @@ These go into one file (`assets/hats/<kit>.hat`, ~1.2 MB, ~300 KB in the APK).
   through those curves, plus the measured stick attack (band noise under a ~1 ms pulse).
 - Level: like the kit's own hi-hat, -15 dB and velocity squared (amp_veltrack 100).
 - Into the mixer's hi-hat channel, so hi-hat volume, pan, routing and effects apply.
-- A new hit hands over from the ringing one (0.15 s, or 0.05 s when the pedal closed
-  since); the foot chick (pad 44), or a streaming pedal reaching closed, damps the ring
-  in 0.05 s. The foot chick itself is still the kit's sample.
+- A new hit adds to the hat that is ringing (both the synthesised and the hybrid hat).
+  The ring keeps old / (old + new) of its power, where old is what it sounds at now and
+  new is the hit's own level: a gentle hit on a loud open ring leaves the ring as it is
+  and adds its stick sound; a hit as loud as the ring or louder takes over from it, so
+  repeated hard hits settle within about 1.5 dB of a single one instead of piling up.
+  Up to four hits ring at once (the quietest gives way).
+- A hit with the pedal more closed than at the hit before fades the old ring out in
+  0.05 s (the plates damp it); the foot chick (pad 44), or a streaming pedal reaching
+  closed, does the same. The foot chick itself is still the kit's sample.
 - Poly aftertouch on a hi-hat pad is ignored: the ATV xD3 sends it on top and edge
   hits while the hat is closed (Andy, 2026-12-19), and the cymbal choke would cut them.
 - On-screen Play pads: the kit's closed, half and open hat notes play it at closed,
   halfway and open.
-- Cost: ~0.3% of one desktop core per ringing hat at 48 kHz (two at most).
+- Cost: ~0.3% of one desktop core per ringing hit at 48 kHz (four at most).
 
 ## Measured results (Salamander, offline prototype)
 - Hide one opening, build from the rest, predict it, and compare band levels over time
