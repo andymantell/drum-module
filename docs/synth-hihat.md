@@ -1,8 +1,8 @@
 # Synthesised hi-hat
 
 Long-press the hi-hat pad on Play: the sound picker lists the **synthesised hi-hats**. Each is a hi-hat rebuilt from
-measurements of one kit's hi-hat, played instead of the loaded kit's recordings. Five kits
-have a model (Salamander, Big Rusty, Unruly, Swirly, Virtuosity). The loaded kit's own
+measurements of one kit's hi-hat, played instead of the loaded kit's recordings. All eight
+store kits have a model. The loaded kit's own
 model is listed first, but any kit (imported ones too) can play any model, so a kit
 whose hi-hat has few openings can borrow another's. Off by default; saved per kit.
 
@@ -97,8 +97,12 @@ engine at each recorded opening and compared with the kit's real hits: level wit
 fall 20 dB mostly 5-20% short. Each `.hat` file now also holds three in-between openings
 per recorded pair, blended by decay time instead of level (`warp.py`): against hidden
 Salamander openings that was closer in 13 of 14 cases.
-Naked Drums, Sam's Sonor and SM Drums have no model: their downloads were not reachable
-from the build machine. They can borrow any of the five.
+Naked Drums, Sam's Sonor and SM Drums followed the same day (fetched with git). Sam's Sonor
+and SM Drums have one sample per velocity layer and no round robin, so their takes are hits
+at several velocities. Same check: level within 1.1-2.2 dB, spectrum 0.8-1.7 dB, decay time
+0-25% short. Both have only three openings with a big gap below fully open (Sonor: half
+open rings 1 s, open 7 s; SM: loose 0.8 s, open over 7.6 s), so their in-between positions
+rest on the time blend alone. The exact commands per kit: `tools/hihat-model/KITS.md`.
 
 ## Limitations
 - Mono. Drum loops and re-rendered takes use the kit's samples.

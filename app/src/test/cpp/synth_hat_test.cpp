@@ -200,7 +200,7 @@ int main()
     }
 
     // Every shipped model loads, and its open hat rings longer than its closed one.
-    for (const char* name : { "big-rusty", "unruly", "swirly", "virtuosity" }) {
+    for (const char* name : { "big-rusty", "unruly", "swirly", "virtuosity", "naked", "sams-sonor", "sm-drums" }) {
         std::ifstream f2(std::string("../../main/assets/hats/") + name + ".hat", std::ios::binary);
         std::vector<uint8_t> d2((std::istreambuf_iterator<char>(f2)), std::istreambuf_iterator<char>());
         std::string e2;

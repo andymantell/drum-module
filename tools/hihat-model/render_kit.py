@@ -8,6 +8,8 @@
 # The level is divided by (velocity/127)^2, which the app's hat applies itself.
 import sys,os,struct,subprocess,numpy as np,soundfile as sf
 SOFT,HARD,TAKES,GAP,SR=33,97,5,8.0,48000
+VELS={'P':[int(v) for v in os.environ['HH_SOFT'].split(',')] if os.environ.get('HH_SOFT') else [SOFT]*TAKES,
+      'F':[int(v) for v in os.environ['HH_HARD'].split(',')] if os.environ.get('HH_HARD') else [HARD]*TAKES}
 def vlq(n):
     b=[n&0x7F]; n>>=7
     while n: b.append((n&0x7F)|0x80); n>>=7
@@ -21,9 +23,10 @@ def midi(events,path):   # events: (seconds, bytes), 960 ticks per second at 120
 render,sfz,out=sys.argv[1:4]; specs=[a.split(':') for a in sys.argv[4:]]
 os.makedirs(out,exist_ok=True); ev=[]; hits=[]; t=1.0
 for name,key,cc in specs:
-    for dyn,vel in (('P',SOFT),('F',HARD)):
-        for n in range(TAKES):
-            ev+=[(t-0.35,bytes([0xB0,4,int(cc)])),(t,bytes([0x90,int(key),vel])),(t+GAP-0.3,bytes([0x80,int(key),0]))]
+    for dyn in 'PF':
+        for n,vel in enumerate(VELS[dyn]):
+            if cc!='-': ev.append((t-0.35,bytes([0xB0,4,int(cc)])))
+            ev+=[(t,bytes([0x90,int(key),vel])),(t+GAP-0.3,bytes([0x80,int(key),0]))]
             hits.append((t,name,dyn,n+1,vel)); t+=GAP
 midi(ev,out+'/hits.mid')
 subprocess.run([render,'--sfz',sfz,'--midi',out+'/hits.mid','--wav',out+'/hits.wav','-s',str(SR),'--use-eot'],check=True,stdout=subprocess.DEVNULL)

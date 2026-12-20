@@ -323,14 +323,14 @@ final class KitCatalog {
                 "Yamaha Recording Custom, 10 round robins, up to 5 velocity layers.",
                 snapshot("WilkinsonAudio.NakedDrums", NAKED_COMMIT), Format.ZIP, true, 0, 1235 * MB, null, SNAPSHOT_RECIPE,
                 new Entry("Wilkinson Audio/Naked Drums/User/Naked Drums GM.sfz", "Naked Drums"))
-                .withHatOpenings(4, "tight, closed, half, open"),
+                .withHatOpenings(4, "tight, closed, half, open").withSynthHat("naked"),
         new Kit("sams-sonor", "Sam's Sonor", "sfzinstruments (GitHub)", "Sam Greene, SFZ by kinwie",
                 "CC BY-SA 4.0", CC_BY_SA_4, "https://sfzinstruments.github.io/drums/sams_sonor",
                 "Sonor Force 3001, at least 4 velocity layers per sound.",
                 snapshot("SamsSonor", SONOR_COMMIT), Format.ZIP, true, 0, 36 * MB, null, SNAPSHOT_RECIPE,
                 new Entry("SamsSonor.sfz", "Sam's Sonor")).withNotes(new int[][] {
                     { 48, 45 }, { 50, 45 }, { 47, 45 }, { 41, 43 }, { 57, 52 } }).withHalfOpenHat(56)
-                .withHatOpenings(3, "closed, half, open"),
+                .withHatOpenings(3, "closed, half, open").withSynthHat("sams-sonor"),
         // SM Drums: the authors' Sforzando version (SFZ by D. Smolken), mirrored on
         // GitHub by sfzinstruments. The authors' site says it is free; it names no
         // licence. Hi-hat has separate keys (no CC4): the app's open/closed split
@@ -345,7 +345,7 @@ final class KitCatalog {
                 SNAPSHOT_RECIPE, new Entry("Programs/SM_Drums_kit.sfz", "SM Drums")).withNotes(new int[][] {
                     { 40, 39 }, { 45, 47 }, { 43, 45 }, { 41, 43 }, { 50, 48 }, { 44, 50 },
                     { 49, 56 }, { 51, 62 }, { 53, 63 } }).withHalfOpenHat(44)
-                    .withHatOpenings(3, "tight, loose, open"),
+                    .withHatOpenings(3, "tight, loose, open").withSynthHat("sm-drums"),
 
         // ---- Versilian Studios and Karoryfer (CC0), GitHub release zip.
         new Kit("virtuosity", "Virtuosity Drums", "Versilian Studios", "Versilian Studios and Karoryfer Samples",
@@ -372,6 +372,9 @@ final class KitCatalog {
         { "unruly", "Unruly Drums" },
         { "swirly", "Swirly Drums" },
         { "virtuosity", "Virtuosity Drums" },
+        { "naked", "Naked Drums" },
+        { "sams-sonor", "Sam's Sonor" },
+        { "sm-drums", "SM Drums" },
     };
 
     static Kit byId(String id) {

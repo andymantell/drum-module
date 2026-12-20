@@ -13,8 +13,13 @@ and levels, each band's level over time, how much of each band is noise), no aud
 | `unruly.hat` | Unruly Drums 1.100, sticks e-kit program, 6 openings (Karoryfer Samples) | CC0 1.0, as the kit |
 | `swirly.hat` | Swirly Drums 1.104, full kit, 6 openings (Karoryfer Samples) | CC0 1.0, as the kit |
 | `virtuosity.hat` | Virtuosity Drums 0.925, full kit with the pedal hi-hat keymap, 4 openings (Versilian Studios, Karoryfer Samples) | CC0 1.0, as the kit |
+| `naked.hat` | Naked Drums GM program, 4 openings (Wilkinson Audio, SFZ by kinwie) | CC BY 4.0, as the kit: credit Wilkinson Audio |
+| `sams-sonor.hat` | Sam's Sonor, 3 openings (Sam Greene, SFZ by kinwie) | CC BY-SA 4.0, as the kit (a derivative of it) |
+| `sm-drums.hat` | SM Drums kit program, 3 openings (Scott McLean, Tod Stillwell, Suleiman Ali; SFZ by D. Smolken) | Free; the authors name no licence |
 
-The four multi-mic kits were measured from hits played through sfizz (the app's
+The exact commands for each file: [tools/hihat-model/KITS.md](../../../../../tools/hihat-model/KITS.md).
+
+The multi-mic kits were measured from hits played through sfizz (the app's
 SFZ engine) with `tools/hihat-model/render_kit.py`, so the model has the mic mix the
 kit plays with. Each file also stores three in-between openings per recorded pair,
 blended by decay time (`tools/hihat-model/warp.py`).
