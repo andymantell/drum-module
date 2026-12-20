@@ -26,7 +26,7 @@ final class VelocityCheck {
     /** Default ideal when the kit gives nothing better (see class comment). */
     static final int DEFAULT_SOFT_TOP = 25, DEFAULT_HARD_FROM = 100;
     /** Hits in a soft-to-hard run we ask for, and the fewest we assess. */
-    static final int TARGET_HITS = 12, MIN_HITS = 6, MAX_HITS = 24;
+    static final int TARGET_HITS = 12, MIN_HITS = 6;
 
     // ------------------------------------------------------------------ ideal
 
