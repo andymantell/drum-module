@@ -29,3 +29,16 @@ the exact pedal position. `warp.py` blends two openings' curves by decay time
 instead of by level, which holds up much better when recordings are far apart.
 `python hybrid_demos.py OUTDIR` renders sweep and groove files next to the synth
 model and the crossfade. Not in the app yet.
+
+## Other kits
+
+For a kit whose hi-hat is one folder of WAVs per opening, point `HH_SAMPLES` at it and
+name the openings with `HH_LEVELS` (closed first). For a multi-mic kit, record it as the
+app plays it first (needs sfizz's `sfizz_render`, built from the commit in
+`app/src/main/cpp/CMakeLists.txt`, patched to write 32-bit float):
+
+    python render_kit.py <sfizz_render> <kit.sfz> <takes dir> Tight:42:127 Closed:46:115 ... Open:46:12
+    HH_WORK=<scratch> HH_SAMPLES=<takes dir> HH_LEVELS=Tight,Closed,...,Open python noisecal.py
+    HH_WORK=<scratch> HH_SAMPLES=<takes dir> HH_LEVELS=... HH_GAIN_DB=15 python export.py <kit>.hat
+
+Each argument is opening:key:CC4. Then add the file to `KitCatalog.HAT_MODELS`.

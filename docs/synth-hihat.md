@@ -1,8 +1,10 @@
 # Synthesised hi-hat
 
-Long-press the hi-hat pad on Play: the sound picker's **Synthesised hi-hat** tick box plays a hi-hat rebuilt from measurements
-of the loaded kit's own hi-hat, instead of the kit's recordings. Shown only for kits
-with a model (Salamander so far). Off by default; saved per kit.
+Long-press the hi-hat pad on Play: the sound picker lists the **synthesised hi-hats**. Each is a hi-hat rebuilt from
+measurements of one kit's hi-hat, played instead of the loaded kit's recordings. Five kits
+have a model (Salamander, Big Rusty, Unruly, Swirly, Virtuosity). The loaded kit's own
+model is listed first, but any kit (imported ones too) can play any model, so a kit
+whose hi-hat has few openings can borrow another's. Off by default; saved per kit.
 
 ## Why
 A sampled hi-hat has a handful of recorded openings. Between them, a kit either
@@ -58,6 +60,18 @@ These go into one file (`assets/hats/<kit>.hat`, ~1.2 MB, ~300 KB in the APK).
   at every hidden opening, by a lot on the closed side (5.5 vs 11.5), but both poor near
   fully open (11-12).
 These compare loudness over time per band, not how real it sounds.
+
+## The other kits (2026-12-20)
+Big Rusty, Unruly, Swirly and Virtuosity spread the hi-hat over several mics and files,
+so their hits were recorded through sfizz with `tools/hihat-model/render_kit.py` (every
+opening, velocity 33 and 97, 5 takes) and measured like Salamander's. Played by the
+engine at each recorded opening and compared with the kit's real hits: level within
+0.8-2.0 dB (the model is the louder), spectrum within 0.8-2.1 dB mean per band, time to
+fall 20 dB mostly 5-20% short. Each `.hat` file now also holds three in-between openings
+per recorded pair, blended by decay time instead of level (`warp.py`): against hidden
+Salamander openings that was closer in 13 of 14 cases.
+Naked Drums, Sam's Sonor and SM Drums have no model: their downloads were not reachable
+from the build machine. They can borrow any of the five.
 
 ## Limitations
 - Mono. Drum loops and re-rendered takes use the kit's samples.

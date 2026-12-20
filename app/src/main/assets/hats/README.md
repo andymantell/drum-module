@@ -8,3 +8,12 @@ and levels, each band's level over time, how much of each band is noise), no aud
 | File | Measured from | Licence |
 |---|---|---|
 | `salamander.hat` | Salamander Drumkit hi-hat, overhead mics, 9 openings x soft/hard (Alexander Holm, [archive.org](https://archive.org/details/SalamanderDrumkit)) | CC BY-SA 3.0, as the kit (a derivative of it) |
+| `big-rusty.hat` | Big Rusty Drums 1.100, e-kit program, 6 openings (Karoryfer Samples) | CC0 1.0, as the kit |
+| `unruly.hat` | Unruly Drums 1.100, sticks e-kit program, 6 openings (Karoryfer Samples) | CC0 1.0, as the kit |
+| `swirly.hat` | Swirly Drums 1.104, full kit, 6 openings (Karoryfer Samples) | CC0 1.0, as the kit |
+| `virtuosity.hat` | Virtuosity Drums 0.925, full kit with the pedal hi-hat keymap, 4 openings (Versilian Studios, Karoryfer Samples) | CC0 1.0, as the kit |
+
+The four multi-mic kits were measured from hits played through sfizz (the app's
+SFZ engine) with `tools/hihat-model/render_kit.py`, so the model has the mic mix the
+kit plays with. Each file also stores three in-between openings per recorded pair,
+blended by decay time (`tools/hihat-model/warp.py`).

@@ -110,7 +110,7 @@ final class KitCatalog {
         /**
          * Synthesised hi-hat model measured from this kit's own hi-hat
          * (assets/hats/<name>.hat, made by tools/hihat-model), or null.
-         * The hi-hat pad's sound picker (long-press on Play) offers it as a tick box (docs/synth-hihat.md).
+         * The hi-hat pad's sound picker (long-press on Play) lists it first (docs/synth-hihat.md).
          */
         String synthHat;
 
@@ -279,7 +279,7 @@ final class KitCatalog {
                 new Entry("Programs/01-full-ekit.sfz", "Big Rusty Drums")).withNotes(new int[][] {
                     { 48, 47 }, { 50, 47 }, { 47, 45 } }).withCopies(new String[][] {
                     { "Programs/ekit/01-full.sfz", "Programs/01-full-ekit.sfz" } })
-                .withHatOpenings(6, "tight, closed, loose, quarter, half, open"),
+                .withHatOpenings(6, "tight, closed, loose, quarter, half, open").withSynthHat("big-rusty"),
         new Kit("swirly", "Swirly Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
                 "https://karoryfer-samples.myshopify.com/pages/free-swirly-drums",
                 "Played with brushes: 20\" marching kick, five toms, six cymbals, plus cajon, djembe, bongos and darbouka.",
@@ -289,7 +289,7 @@ final class KitCatalog {
                 "Download the release .zip from GitHub (sfzinstruments), check its SHA-256, unpack, switch the hi-hat to e-kit pedal values, list Programs/Full_kit.sfz.",
                 new Entry("Programs/Full_kit.sfz", "Swirly Drums")).withNotes(new int[][] {
                     { 37, 40 }, { 53, 51 } }).withEdits(SWIRLY_EKIT_HATS)
-                .withHatOpenings(6, "tight, closed, sizzling, quarter, half, open"),
+                .withHatOpenings(6, "tight, closed, sizzling, quarter, half, open").withSynthHat("swirly"),
         new Kit("unruly", "Unruly Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
                 "https://karoryfer-samples.myshopify.com/pages/free-unruly-drums",
                 "Every drum is a snare: 20\" marching kick with snare wires, 14\" snare, 13\" and 22\" snares as toms. "
@@ -302,7 +302,7 @@ final class KitCatalog {
                     { 48, 47 }, { 50, 47 }, { 47, 45 }, { 43, 41 } }).withCopies(new String[][] {
                     { "Programs/ekit/01-kit-sticks.sfz", "Programs/01-kit-sticks-ekit.sfz" },
                     { "Programs/ekit/02-kit-brushes.sfz", "Programs/02-kit-brushes-ekit.sfz" } })
-                .withHatOpenings(6, "tight, closed, loose, quarter, half, open"),
+                .withHatOpenings(6, "tight, closed, loose, quarter, half, open").withSynthHat("unruly"),
 
         // ---- SFZ conversions kept as plain GitHub repos (no release files).
         new Kit("naked", "Naked Drums", "sfzinstruments (GitHub)", "Wilkinson Audio, SFZ by kinwie",
@@ -345,8 +345,21 @@ final class KitCatalog {
                 new Entry(VD_PROGRAM, "Virtuosity Drums")).withCopies(new String[][] {
                     { "Programs/02-full-kit.sfz", VD_PROGRAM } }).withEdits(virtuosityEdits()).withNotes(new int[][] {
                     { 45, 48 }, { 43, 41 }, { 47, 50 }, { 37, 88 } })
-                    .withHatOpenings(4, "closed, half, three-quarter, open")
+                    .withHatOpenings(4, "closed, half, three-quarter, open").withSynthHat("virtuosity")
     ));
+
+    /**
+     * Every synthesised hi-hat model shipped in assets/hats: {asset name, kit it
+     * was measured from}. Any kit can play any of them (a kit without its own
+     * model, or one whose hi-hat has few openings, can borrow another's).
+     */
+    static final String[][] HAT_MODELS = {
+        { "salamander", "Salamander Drumkit" },
+        { "big-rusty", "Big Rusty Drums" },
+        { "unruly", "Unruly Drums" },
+        { "swirly", "Swirly Drums" },
+        { "virtuosity", "Virtuosity Drums" },
+    };
 
     static Kit byId(String id) {
         for (Kit k : KITS) if (k.id.equals(id)) return k;

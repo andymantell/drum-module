@@ -9,7 +9,6 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -36,13 +35,16 @@ final class SwapSheet {
 
         String kitName();
 
-        /** Whether the loaded kit has a synthesised hi-hat model (docs/synth-hihat.md). */
-        boolean synthHatAvailable();
+        /**
+         * Synthesised hi-hat models the loaded kit can play (docs/synth-hihat.md):
+         * {asset name, label}, the kit's own first when it has one.
+         */
+        String[][] synthHats();
 
-        /** Whether the loaded kit plays its synthesised hi-hat. */
-        boolean synthHatOn();
+        /** The model the loaded kit plays its hi-hat with, or null for its own recordings. */
+        String synthHat();
 
-        void setSynthHatOn(boolean on);
+        void setSynthHat(String assetName);
     }
 
     private final Activity activity;
@@ -122,21 +124,37 @@ final class SwapSheet {
         col.addView(Skin.hint(activity, "Tap a sound to hear it and use it. If another pad has it, the two swap. "
                 + "Saved for " + host.kitName() + "."));
 
-        if ("hh".equals(pad.id) && host.synthHatAvailable()) {
+        if ("hh".equals(pad.id) && host.synthHats().length > 0) {
             LinearLayout synth = Skin.card(activity);
-            CheckBox box = new CheckBox(activity);
-            box.setText("Synthesised hi-hat");
-            box.setChecked(host.synthHatOn());
-            box.setOnCheckedChangeListener((b, on) -> {
-                host.setSynthHatOn(on);
-                note.setText(on ? "Synthesised hi-hat on: the sounds below are not used while it is."
+            synth.addView(Skin.hint(activity, "A synthesised hi-hat is rebuilt from measurements of a kit's hi-hat, so "
+                    + "every pedal position is its own hat, from tight to fully open. Any kit can use any of them. "
+                    + "The foot chick still plays the kit's sample."));
+            android.widget.RadioGroup group = new android.widget.RadioGroup(activity);
+            final String[][] hats = host.synthHats();
+            final String current = host.synthHat();
+            android.widget.RadioButton own = new android.widget.RadioButton(activity);
+            own.setText("Kit's own hi-hat recordings");
+            own.setId(View.generateViewId());
+            group.addView(own);
+            int checked = own.getId();
+            final int[] ids = new int[hats.length];
+            for (int i = 0; i < hats.length; i++) {
+                android.widget.RadioButton rb = new android.widget.RadioButton(activity);
+                rb.setText("Synthesised: " + hats[i][1]);
+                rb.setId(ids[i] = View.generateViewId());
+                group.addView(rb);
+                if (hats[i][0].equals(current)) checked = ids[i];
+            }
+            group.check(checked);
+            group.setOnCheckedChangeListener((g, id) -> {
+                String pick = null, label = null;
+                for (int i = 0; i < hats.length; i++) if (ids[i] == id) { pick = hats[i][0]; label = hats[i][1]; }
+                host.setSynthHat(pick);
+                note.setText(pick != null ? "Synthesised hi-hat (" + label + ") on: the sounds below are not used while it is."
                         : "Back to the kit's hi-hat samples below.");
             });
-            Skin.styleTree(box);
-            synth.addView(box);
-            synth.addView(Skin.hint(activity, "A hi-hat rebuilt from measurements of this kit's own hi-hat, so every "
-                    + "pedal position is its own hat, from tight to fully open. The foot chick still plays the kit's "
-                    + "sample."));
+            Skin.styleTree(group);
+            synth.addView(group);
             col.addView(synth);
         }
 

@@ -1,6 +1,7 @@
 import glob, numpy as np, soundfile as sf
 LEVELS=['Closed','SemiOpen1','SemiOpen2','SemiOpen3','SemiOpen4','SemiOpen5','SemiOpen6','SemiOpen7','Open']
 import os
+if os.environ.get('HH_LEVELS'): LEVELS=os.environ['HH_LEVELS'].split(',')  # another kit's openings, closed first
 WORK=os.environ.get('HH_WORK','/tmp/hh')  # scratch folder for intermediate files
 os.makedirs(WORK,exist_ok=True)
 ROOT=os.environ.get('HH_SAMPLES','/tmp/sal/dl/OH')  # Salamander's OH folder

@@ -81,7 +81,7 @@ int main()
         std::printf("load failed: %s\n", err.c_str());
         return 1;
     }
-    CHECK(model->levels() == 9);
+    CHECK(model->levels() == 33); // 9 recorded openings, 3 time-blended ones between each pair
     CHECK(model->bands() == 32);
 
     // Damaged data is refused, not read past.
@@ -197,6 +197,39 @@ int main()
         const std::string dir = tmp ? tmp : "/tmp";
         writeWav(dir + "/synth_hat_groove.wav", l, sr);
         writeWav(dir + "/synth_hat_open.wav", open, sr);
+    }
+
+    // Every shipped model loads, and its open hat rings longer than its closed one.
+    for (const char* name : { "big-rusty", "unruly", "swirly", "virtuosity" }) {
+        std::ifstream f2(std::string("../../main/assets/hats/") + name + ".hat", std::ios::binary);
+        std::vector<uint8_t> d2((std::istreambuf_iterator<char>(f2)), std::istreambuf_iterator<char>());
+        std::string e2;
+        auto m2 = SynthHatModel::load(d2.data(), d2.size(), e2);
+        CHECK(m2 != nullptr);
+        if (!m2) {
+            std::printf("%s: %s\n", name, e2.c_str());
+            continue;
+        }
+        double tail[2] = { 0, 0 }, peak[2] = { 0, 0 };
+        for (int o = 0; o < 2; ++o) {
+            SynthHat h2;
+            h2.setModel(m2.get());
+            h2.hit(float(o), 110, 0.04f);
+            const size_t ns = size_t(sr);
+            std::vector<float> l2(ns), r2(ns);
+            for (int i = 0; i < sr; i += 192)
+                h2.render(l2.data() + i, r2.data() + i, std::min(192, sr - i), sr);
+            for (int i = 0; i < sr; ++i) {
+                CHECK(std::isfinite(l2[size_t(i)]));
+                peak[o] = std::max(peak[o], double(std::fabs(l2[size_t(i)])));
+                if (i >= sr / 4)
+                    tail[o] += double(l2[size_t(i)]) * l2[size_t(i)];
+            }
+        }
+        std::printf("%s: peak closed %.3f open %.3f, energy after 0.25 s closed %.2e open %.2e\n", name, peak[0],
+                    peak[1], tail[0], tail[1]);
+        CHECK(peak[0] > 0.01 && peak[0] < 1.0 && peak[1] > 0.01 && peak[1] < 1.0);
+        CHECK(tail[1] > 10 * tail[0]);
     }
 
     if (failures)

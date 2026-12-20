@@ -90,7 +90,8 @@ public class MainActivity extends Activity {
     private int[] kitHatAltCc = { -1, 1 };
     /** Loaded kit's synthesised hi-hat model (assets/hats/<name>.hat), or null. */
     private String kitSynthHat;
-    private static final String PREF_SYNTH_HAT = "synthHat:"; // + kit path -> boolean
+    private static final String PREF_SYNTH_HAT = "synthHat:"; // + kit path -> boolean (before models could be borrowed)
+    private static final String PREF_SYNTH_HAT_ID = "synthHatId:"; // + kit path -> model asset name, "" = kit's own recordings
     // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
     private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
     // CC maps: incoming CC -> {target CC, invert 0/1}.
@@ -596,14 +597,20 @@ public class MainActivity extends Activity {
         });
     }
 
-    private boolean synthHatOn() {
-        return kitSynthHat != null && loadedKitPath != null
-                && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_SYNTH_HAT + loadedKitPath, false);
+    /** The hi-hat model the loaded kit plays (assets/hats/<name>.hat), or null for its own recordings. */
+    private String synthHatChoice() {
+        if (loadedKitPath == null) return null;
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String id = p.getString(PREF_SYNTH_HAT_ID + loadedKitPath, null);
+        if (id == null) // the earlier tick box: the kit's own model
+            return kitSynthHat != null && p.getBoolean(PREF_SYNTH_HAT + loadedKitPath, false) ? kitSynthHat : null;
+        for (String[] m : KitCatalog.HAT_MODELS) if (m[0].equals(id)) return id;
+        return null;
     }
 
     /** Loads (or turns off) the synthesised hi-hat for the loaded kit, off the UI thread. */
     private void applySynthHat() {
-        final String asset = synthHatOn() ? kitSynthHat : null;
+        final String asset = synthHatChoice();
         worker.execute(() -> {
             byte[] data = null;
             if (asset != null) {
@@ -1881,19 +1888,25 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public boolean synthHatAvailable() {
-                return kitSynthHat != null;
+            public String[][] synthHats() {
+                java.util.List<String[]> out = new java.util.ArrayList<>();
+                for (String[] m : KitCatalog.HAT_MODELS)
+                    if (m[0].equals(kitSynthHat)) out.add(new String[] { m[0], m[1] + " (this kit)" });
+                for (String[] m : KitCatalog.HAT_MODELS)
+                    if (!m[0].equals(kitSynthHat)) out.add(m);
+                return out.toArray(new String[0][]);
             }
 
             @Override
-            public boolean synthHatOn() {
-                return MainActivity.this.synthHatOn();
+            public String synthHat() {
+                return synthHatChoice();
             }
 
             @Override
-            public void setSynthHatOn(boolean on) {
+            public void setSynthHat(String assetName) {
                 if (loadedKitPath == null) return;
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_SYNTH_HAT + loadedKitPath, on).apply();
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString(PREF_SYNTH_HAT_ID + loadedKitPath, assetName == null ? "" : assetName).apply();
                 applySynthHat();
             }
         }, pad);

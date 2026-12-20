@@ -24,7 +24,8 @@ def level_table(lv,dyn,exclude=()):
         D[last:]=D[last-1]+sl*np.arange(1,n-last+1)[:,None]
     D=np.maximum(D,D.max()-90)  # clamp: nothing below 90 dB under the peak
     return D  # frames x bands, dB power
-def modes_from(level='Open',dyn='F',idx=0,maxmodes=1600):
+def modes_from(level=None,dyn='F',idx=0,maxmodes=1600):
+    level=level or LEVELS[-1]
     x=load(files(level,dyn)[idx]); x=x[onset(x):]
     seg=x[int(.03*SR):int(.03*SR)+2**17]; N=len(seg)
     S=np.abs(np.fft.rfft(seg*np.hanning(N))); fr=np.fft.rfftfreq(N,1/SR)

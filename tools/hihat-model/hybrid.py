@@ -14,26 +14,24 @@ def tables(M,o,vel,dyn_tabs=('P','F')):
     T=lambda d:warp_blend(M['tab'][(L[j],d)],M['tab'][(L[j+1],d)],w) if 0<w<1 else M['tab'][(L[j+round(w)],d)]
     v=np.clip(vel,0,1); return (1-v)*T('P')+v*T('F')
 def stft_gain(x,G,hop=240,n=1024):
-    """x: (len,ch). G: frames x bands, linear gain at frame times (hop). Overlap-add
-    with per-bin gains interpolated from band centres (log frequency)."""
-    w=np.hanning(n+1)[:-1]; ch=x.shape[1]; L=len(x)
-    pad=np.concatenate([np.zeros((n//2,ch)),x,np.zeros((n,ch))])
-    out=np.zeros_like(pad); norm=np.zeros(len(pad))
+    """x: (len,ch). G: frames x bands, linear gain at frame times (hop). Overlap-add,
+    Hann window on the way in and out, windows centred every n/4 samples from -n/4
+    (so the sum of squared windows is 1.5 everywhere). Per-bin gains are interpolated
+    from the band centres (dB over log frequency). The app does exactly this
+    (app/src/main/cpp/HybridHat.cpp)."""
+    w=0.5-0.5*np.cos(2*np.pi*np.arange(n)/n); ch=x.shape[1]; L=len(x); h=n//4
+    pad=np.concatenate([np.zeros((n,ch)),x,np.zeros((n,ch))]); out=np.zeros_like(pad)
     fr=np.fft.rfftfreq(n,1/SR); cen=np.sqrt(EDGES[:-1]*EDGES[1:])
     lf=np.log(np.maximum(fr,1.0)); lc=np.log(cen)
-    hop2=n//4
-    for s in range(0,L+n//2,hop2):
-        t=(s)/hop  # frame index of this window's centre time (centre at s in x)
-        k=min(int(t),len(G)-2); a=t-k
-        if k<0: k,a=0,0.0
+    for c in range(-h,L+n//2,h):          # c: window centre, in samples of x
+        t=max(c,0)/hop; k=min(int(t),len(G)-2); a=min(t-k,1.0)
         g=(1-a)*G[k]+a*G[k+1]
         gdb=20*np.log10(np.maximum(g,1e-6))
         gb=10**(np.interp(lf,lc,gdb)/20)
+        s=c-n//2+n
         seg=pad[s:s+n]*w[:,None]
-        Y=np.fft.irfft(np.fft.rfft(seg,axis=0)*gb[:,None],n,axis=0)
-        out[s:s+n]+=Y*w[:,None]; norm[s:s+n]+=w**2
-    out=out/np.maximum(norm,1e-9)[:,None]
-    return out[n//2:n//2+L]
+        out[s:s+n]+=np.fft.irfft(np.fft.rfft(seg,axis=0)*gb[:,None],n,axis=0)*w[:,None]
+    return out[n:n+L]/1.5
 def take_env(x,hop,early=8,k=8):
     """The take's own band levels (dB), as the tables measure them: exact for the
     first frames (the stick attack), then a running mean so the reshaping follows
