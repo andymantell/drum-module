@@ -20,7 +20,7 @@ final class HiHatSettings {
     /** App pad note the splash plays (open hi-hat), run through the kit's note map. */
     static final int SPLASH_APP_NOTE = 46;
 
-    private static final String PREF = "hiHatPedal"; // "cc,open,closed,curve,closedFrom,splashOn,splashMs"
+    private static final String PREF = "hiHatPedal"; // "cc,open,closed,curve,closedFrom,splashOn,splashMs,blend"
 
     private final SharedPreferences prefs;
     /** The pedal CC calibrated; -1 = not calibrated (the CC map from the preset applies). */
@@ -30,6 +30,8 @@ final class HiHatSettings {
     int closedFrom = DEFAULT_CLOSED_FROM;
     boolean splashOn;
     int splashMs = DEFAULT_SPLASH_MS;
+    /** Blend the kit's two recorded openings either side of the pedal at each hit (HatBlend.h). */
+    boolean blend = true;
 
     /** prefs may be null for a throwaway instance that is never saved. */
     HiHatSettings(SharedPreferences prefs) {
@@ -73,6 +75,7 @@ final class HiHatSettings {
     void apply(int splashKitNote) {
         NativeEngine.setHiHatPedal(calibrated() ? cc : -1, calibrated() ? lut() : null, closedFrom);
         NativeEngine.setFootSplash(splashOn ? splashKitNote : -1, splashMs);
+        NativeEngine.setHiHatXfade(blend);
     }
 
     void reset() {
@@ -83,12 +86,13 @@ final class HiHatSettings {
         closedFrom = DEFAULT_CLOSED_FROM;
         splashOn = false;
         splashMs = DEFAULT_SPLASH_MS;
+        blend = true;
     }
 
     void save() {
         if (prefs == null) return;
         prefs.edit().putString(PREF, cc + "," + openRaw + "," + closedRaw + "," + curve + "," + closedFrom + ","
-                + (splashOn ? 1 : 0) + "," + splashMs).apply();
+                + (splashOn ? 1 : 0) + "," + splashMs + "," + (blend ? 1 : 0)).apply();
     }
 
     private void load() {
@@ -102,8 +106,9 @@ final class HiHatSettings {
             closedRaw = clamp(v[2]);
             curve = v[3] >= 0 && v[3] <= 2 ? v[3] : CURVE_LINEAR;
             closedFrom = Math.max(1, clamp(v[4]));
-            splashOn = v[5] != 0;
+            splashOn = false; // app-made foot splash removed 2026-12-20 (can't work on the xD3)
             splashMs = Math.max(50, Math.min(1000, v[6]));
+            blend = f.length < 8 || !f[7].trim().equals("0");
         } catch (NumberFormatException ignored) {
             reset();
         }

@@ -72,6 +72,14 @@ final class NativeEngine {
 
     /** Incoming padNote plays openNote or closedNote by hi-hat pedal (CC4) position; -1s remove it. */
     static native void setHiHatSplit(int padNote, int openNote, int closedNote);
+    /** Kit note for the half-open band of every split (CC4 from closedFrom / 2), -1 = none. */
+    static native void setHiHatHalfNote(int halfNote);
+    /** Hi-hat blend on: each split-pad hit mixes the two kit openings either side of the pedal (HatBlend.h). */
+    static native void setHiHatXfade(boolean on);
+    /** The kit's second hi-hat openness CC (Salamander: 64, high = open), driven by the pedal; -1 = none. */
+    static native void setHiHatAltCc(int cc, boolean highIsOpen);
+    /** The hi-hat's openings as the engine plays them, open to closed: "pos(0..1000 of CLOSED FROM)|key|name" lines. */
+    static native String hiHatLadder(int openKey, int halfKey, int closedKey);
 
     /** Incoming CC fromCc is passed on as toCc, optionally inverted (127 - value). */
     static native void setCcMap(int fromCc, int toCc, boolean invert);

@@ -252,6 +252,8 @@ final class KitStorePanel {
             TextView desc = Skin.text(ctx, k.desc, 13, Skin.regular, Skin.BODY2);
             desc.setLineSpacing(0, 1.2f);
             view.addView(desc);
+            if (!k.hatLabel().isEmpty())
+                view.addView(Skin.text(ctx, k.hatLabel(), 13, Skin.semi, Skin.INK));
             view.addView(Skin.hint(ctx, k.source + " · " + k.author + " · " + k.licence));
 
             progressRow = Skin.row(ctx, 10);

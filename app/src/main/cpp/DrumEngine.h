@@ -19,6 +19,7 @@
 #include "Metronome.h"
 #include "LoopPlayer.h"
 #include "CaptureMixer.h"
+#include "HatBlend.h"
 #include "FilePlayer.h"
 #include "MidiParser.h"
 #include "usb/UsbAudioDriver.h"
@@ -113,6 +114,18 @@ public:
     // 127 = closed; closed from setHiHatPedal's closedFrom, default 64).
     // Pass -1 for both notes to remove the split.
     void setHiHatSplit(int padNote, int openNote, int closedNote);
+    // Kit note for a half-open band on every split (kits with separate
+    // tight / loose / open samples and no CC4 openness, e.g. SM Drums):
+    // CC4 from half closedFrom up to closedFrom plays it. -1 = no band.
+    void setHiHatHalfNote(int halfNote);
+    // Hi-hat blend (HatBlend.h): each hit on a split pad mixes the kit's two
+    // recorded openings either side of the pedal, for any kit, and hands over
+    // from the last hit (fast if the hat closed since). Off = the kit's own
+    // single sample per hit, chosen as mapNote does.
+    void setHiHatXfade(bool on);
+    // The kit's second hi-hat openness controller (Salamander: CC64 on its
+    // closed key, high = open), driven from the pedal; -1 = none.
+    void setHiHatAltCc(int cc, bool highIsOpen);
     // CC mapping: incoming CC fromCc is passed on as toCc, optionally inverted
     // (value -> 127 - value). Used to turn a module's pedal CC into CC4.
     void setCcMap(int fromCc, int toCc, bool invert);
@@ -131,6 +144,9 @@ public:
     void hiHatState(int out[4]) const;
     // CC4 ranges (lo << 8 | hi) that the loaded kit's regions on kitNote are limited to.
     std::vector<uint16_t> kitPedalZones(int kitNote);
+    // The hi-hat's openings as the engine plays them, open to closed, one per
+    // line: "pos (0..1000 of CLOSED FROM)|kit key|name". Empty = no ladder.
+    std::string hiHatLadder(int openKey, int halfKey, int closedKey);
     static constexpr int kSplashDrop = 24;
     int ccValue(int cc) const { return ccIn_[cc & 0x7F].load(std::memory_order_relaxed); }
     void lastHit(int64_t& count, int& note, int& velocity) const;
@@ -215,8 +231,12 @@ private:
         const int n = note & 0x7F;
         const int open = hhOpen_[n].load(std::memory_order_relaxed);
         if (open < 128) {
-            return hhPedal_.load(std::memory_order_relaxed) >= hhClosedFrom_.load(std::memory_order_relaxed)
-                ? hhClosed_[n].load(std::memory_order_relaxed) : open;
+            const int pedal = hhPedal_.load(std::memory_order_relaxed);
+            const int closedFrom = hhClosedFrom_.load(std::memory_order_relaxed);
+            if (pedal >= closedFrom)
+                return hhClosed_[n].load(std::memory_order_relaxed);
+            const int half = hhHalf_.load(std::memory_order_relaxed);
+            return half >= 0 && pedal >= closedFrom / 2 ? half : open;
         }
         return noteMap_[n].load(std::memory_order_relaxed);
     }
@@ -274,6 +294,17 @@ private:
     std::array<std::vector<uint8_t>, 128> kitLayers_;
     std::atomic<int> hhPedal_ { 0 };                    // last CC4 value sent to sfizz
     std::atomic<int> hhClosedFrom_ { kHiHatClosedFrom };
+    std::atomic<int> hhHalf_ { -1 };                    // half-open kit note, -1 = none
+    std::atomic<bool> hhXfade_ { false };
+    int hhXfadeLastPedal_ = -1;                         // audio thread only
+    static constexpr int kXfadeChokeMargin = 8;
+    static constexpr float kXfadeChokeSeconds = 0.05f;
+    static constexpr float kXfadeHandOverSeconds = 0.15f;
+    HatBlend hatBlend_;                                 // guarded by synthMutex_
+    HatBlend hatBlendUi_;                               // copy for the UI, guarded by layersMutex_
+    std::atomic<int> hhAltCc_ { -1 };
+    std::atomic<bool> hhAltHighOpen_ { true };
+    bool playBlendedHat(int pad, int velocity);         // audio thread
     std::atomic<int> pedalCc_ { -1 };                   // calibrated pedal CC, -1 = off
     std::atomic<int> pedalRaw_ { -1 };
     std::array<std::atomic<uint8_t>, 128> pedalLut_ {};
