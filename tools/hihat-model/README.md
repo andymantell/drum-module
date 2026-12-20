@@ -20,3 +20,12 @@ python demos.py OUT  # optional: sweep and groove WAVs, model vs sample crossfad
 
 `synth.py` is the reference engine (numpy) the app's `SynthHat.cpp` follows;
 `build.py` does the measuring, `tonal.py` the noisiness measure.
+
+## Hybrid (offline reference)
+
+`hybrid.py` plays the nearest real recording at or above the pedal's openness and
+reshapes it in the 32 bands over time, so each band follows the model's curve for
+the exact pedal position. `warp.py` blends two openings' curves by decay time
+instead of by level, which holds up much better when recordings are far apart.
+`python hybrid_demos.py OUTDIR` renders sweep and groove files next to the synth
+model and the crossfade. Not in the app yet.
