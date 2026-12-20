@@ -49,7 +49,7 @@ automated tests or on a computer only, not yet on a phone with a kit.
 | Module presets and pad mapping | Built-in note maps for Roland, Alesis, Yamaha, Simmons, EFNOTE, Millenium and ATV modules ([sources](docs/midi-presets.md)), a "Learn my module" wizard, and hit-a-pad-then-pick-a-sound mapping | Tests. The ATV xD3 preset is unconfirmed because ATV publishes no MIDI map. |
 | Kit store | Kits > Store downloads and installs free kits, with per-kit note maps so they play correctly from an e-kit ([details](docs/kit-store.md)). Several kits (and reverb spaces) can download at once; downloads keep going with the app in the background, show progress in a notification, and retry a dropped connection by themselves. Kits > Paid links to paid kits that ship with SFZ files. You can also import any SFZ kit folder. | Tests (install and load checked on a computer). Background downloads not yet retested on the Oppo. |
 | Swap a pad's sound | Long-press a pad on Play to pick which of the loaded kit's sounds it plays (another of SM Drums' four crashes, a different snare, the other ride). Tap a sound to hear it; if another pad had it, the two swap. Snare, hi-hat, floor tom and ride let you pick each articulation (head, rim, cross-stick; closed, open; bow, bell). Saved per kit, and used by the MIDI pads, loops and mixer. | Tests (screenshot renders with SM Drums' real sample names) |
-| Velocity check | Setup > Velocity: hit soft to hard, see how your module's velocities fit the kit's layers, and scale them | Tests |
+| Velocity check | Setup > Velocity: hit soft to hard, see how your module's velocities fit the kit's layers, and scale them. A check takes as many hits per pad as you play, until you tap Next pad or Redo pad. | HW (xD3 hits show up on the page, 2026-12-19); suggested scaling not yet confirmed |
 | Hi-hat pedal | Setup > Hi-hat pedal: live pedal graphic, calibration, closed point, curve, optional app-made foot splash ([details](docs/hihat-pedal.md)) | Tests |
 | Cymbal choke | Grabbing a cymbal (poly aftertouch) stops it ringing ([details](docs/cymbal-choke.md)) | Tests |
 | Mix | Per-pad volume, pan, tuning, mute and solo, and a compressor on each pad; master volume; send individual pads, the click or the play-along to separate interface outputs | Tests |
@@ -75,7 +75,7 @@ Being exact matters here, because this is tested on one setup by one person.
 - MIDI from the xD3 through Android's MIDI API (early build, 2026-12-13).
 
 **Not yet on real hardware:** MIDI read by the direct USB driver, auto-start on
-plug-in, multi-channel outputs, the kit store downloads on a phone, velocity check,
+plug-in, multi-channel outputs, the kit store downloads on a phone, velocity scaling,
 hi-hat pedal, cymbal choke, pad sound swaps, mixer, effects, metronome, drum loops, file play-along,
 recording, any other interface, module or phone, any tablet (the tablet layout), the
 reverb and compressor CPU cost on a phone, and the real end-to-end latency.

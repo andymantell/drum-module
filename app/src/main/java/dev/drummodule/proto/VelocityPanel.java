@@ -186,7 +186,6 @@ final class VelocityPanel {
             if (note == pad) {
                 List<Integer> t = takes.get(pad);
                 t.add(raw);
-                if (t.size() >= VelocityCheck.MAX_HITS) takeOpen = false;
             } else {
                 ignored++;
             }
