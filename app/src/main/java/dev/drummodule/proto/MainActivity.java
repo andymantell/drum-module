@@ -88,6 +88,13 @@ public class MainActivity extends Activity {
     private int kitHalfOpenHat = -1;
     /** The loaded store kit's second hi-hat openness CC {cc, highIsOpen} (KitCatalog.Kit.hatAltCc). */
     private int[] kitHatAltCc = { -1, 1 };
+    /** Loaded kit's synthesised hi-hat model (assets/hats/<name>.hat), or null. */
+    private String kitSynthHat;
+    /** Loaded kit's hybrid hi-hat model (assets/hats/<name>.hyb), or null. */
+    private String kitHybridHat;
+    private static final String HYBRID = "hybrid:"; // prefix of a hi-hat choice that is the kit's hybrid
+    private static final String PREF_SYNTH_HAT = "synthHat:"; // + kit path -> boolean (before models could be borrowed)
+    private static final String PREF_SYNTH_HAT_ID = "synthHatId:"; // + kit path -> model asset name, "" = kit's own recordings
     // Hi-hat splits: pad note -> {open kit note, closed kit note}, chosen by pedal (CC4).
     private final java.util.TreeMap<Integer, int[]> hhSplits = new java.util.TreeMap<>();
     // CC maps: incoming CC -> {target CC, invert 0/1}.
@@ -569,6 +576,9 @@ public class MainActivity extends Activity {
                     kitDefaultNoteMap = KitInstaller.noteMapFor(sfz);
                     kitHalfOpenHat = KitInstaller.halfOpenHatFor(sfz);
                     kitHatAltCc = KitInstaller.hatAltCcFor(sfz);
+                    kitSynthHat = KitInstaller.synthHatFor(sfz);
+                    kitHybridHat = KitInstaller.hybridHatFor(sfz);
+                    applySynthHat();
                     kitSwaps = KitSwaps.load(getSharedPreferences(PREFS, MODE_PRIVATE), loadedKitPath);
                     kitNoteMap = KitSwaps.apply(kitDefaultNoteMap, kitSwaps);
                     pushMappingsToEngine();
@@ -579,6 +589,9 @@ public class MainActivity extends Activity {
                 } else {
                     // The engine has no kit after a failed load.
                     loadedKitPath = null;
+                    kitSynthHat = null;
+                    kitHybridHat = null;
+                    applySynthHat();
                     status("Load failed: " + err);
                 }
                 // A newer load queued behind this one keeps the loading display up.
@@ -586,6 +599,52 @@ public class MainActivity extends Activity {
                 refreshKits();
                 updateTopBar();
             });
+        });
+    }
+
+    /** The hi-hat model the loaded kit plays (assets/hats/<name>.hat), or null for its own recordings. */
+    private String synthHatChoice() {
+        if (loadedKitPath == null) return null;
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String id = p.getString(PREF_SYNTH_HAT_ID + loadedKitPath, null);
+        if (id == null) // the earlier tick box: the kit's own model
+            return kitSynthHat != null && p.getBoolean(PREF_SYNTH_HAT + loadedKitPath, false) ? kitSynthHat : null;
+        if (kitHybridHat != null && id.equals(HYBRID + kitHybridHat)) return id;
+        for (String[] m : KitCatalog.HAT_MODELS) if (m[0].equals(id)) return id;
+        return null;
+    }
+
+    /** Loads (or turns off) the synthesised hi-hat for the loaded kit, off the UI thread. */
+    private void applySynthHat() {
+        final String choice = synthHatChoice();
+        final boolean hybrid = choice != null && choice.startsWith(HYBRID);
+        final String asset = choice == null ? null
+                : hybrid ? "hats/" + choice.substring(HYBRID.length()) + ".hyb" : "hats/" + choice + ".hat";
+        final String kitDir = loadedKitPath != null ? new File(loadedKitPath).getParent() : null;
+        worker.execute(() -> {
+            byte[] data = null;
+            if (asset != null) {
+                try (java.io.InputStream in = getAssets().open(asset)) {
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[65536];
+                    for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                    data = out.toByteArray();
+                } catch (java.io.IOException e) {
+                    status("Hi-hat model failed: " + e.getMessage());
+                    return;
+                }
+            }
+            String err;
+            if (hybrid && kitDir != null) {
+                status("Preparing the hybrid hi-hat (recording this kit's hi-hat)...");
+                NativeEngine.setSynthHat(null);
+                err = NativeEngine.setHybridHat(data, kitDir);
+            } else {
+                NativeEngine.setHybridHat(null, null);
+                err = NativeEngine.setSynthHat(data);
+            }
+            if (err != null) status("Hi-hat model failed: " + err);
+            else if (asset != null) status(hybrid ? "Hybrid hi-hat on" : "Synthesised hi-hat on");
         });
     }
 
@@ -1415,6 +1474,8 @@ public class MainActivity extends Activity {
                 o.write("// no kit loaded\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
             }
             NativeEngine.loadSfz(empty.getAbsolutePath());
+            NativeEngine.setSynthHat(null);
+            NativeEngine.setHybridHat(null, null);
         } catch (Exception ignored) {
         }
     }
@@ -1843,6 +1904,31 @@ public class MainActivity extends Activity {
             @Override
             public String kitName() {
                 return KitImporter.displayName(new File(loadedKitPath));
+            }
+
+            @Override
+            public String[][] synthHats() {
+                java.util.List<String[]> out = new java.util.ArrayList<>();
+                if (kitHybridHat != null)
+                    out.add(new String[] { HYBRID + kitHybridHat, "Hybrid: this kit's recordings, reshaped" });
+                for (String[] m : KitCatalog.HAT_MODELS)
+                    if (m[0].equals(kitSynthHat)) out.add(new String[] { m[0], "Synthesised: " + m[1] + " (this kit)" });
+                for (String[] m : KitCatalog.HAT_MODELS)
+                    if (!m[0].equals(kitSynthHat)) out.add(new String[] { m[0], "Synthesised: " + m[1] });
+                return out.toArray(new String[0][]);
+            }
+
+            @Override
+            public String synthHat() {
+                return synthHatChoice();
+            }
+
+            @Override
+            public void setSynthHat(String assetName) {
+                if (loadedKitPath == null) return;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString(PREF_SYNTH_HAT_ID + loadedKitPath, assetName == null ? "" : assetName).apply();
+                applySynthHat();
             }
         }, pad);
         if (d == null) android.widget.Toast.makeText(this, "This kit has no separate sounds to swap",

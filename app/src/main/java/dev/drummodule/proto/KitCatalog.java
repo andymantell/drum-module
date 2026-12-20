@@ -108,6 +108,33 @@ final class KitCatalog {
         }
 
         /**
+         * Synthesised hi-hat model measured from this kit's own hi-hat
+         * (assets/hats/<name>.hat, made by tools/hihat-model), or null.
+         * The hi-hat pad's sound picker (long-press on Play) lists it first (docs/synth-hihat.md).
+         */
+        String synthHat;
+
+        Kit withSynthHat(String assetName) {
+            synthHat = assetName;
+            return this;
+        }
+
+        /**
+         * Hybrid hi-hat model for this kit (assets/hats/<name>.hyb, made by
+         * tools/hihat-model/export_hybrid.py), or null: the kit's own hi-hat
+         * recordings reshaped to the model's curves. Salamander's are read from
+         * its folder; the other kits' are recorded by playing the loaded kit's
+         * hi-hat through the engine. Only this kit's first program can play it
+         * (Unruly's brushes program has other hi-hat sounds).
+         */
+        String hybridHat;
+
+        Kit withHybridHat(String assetName) {
+            hybridHat = assetName;
+            return this;
+        }
+
+        /**
          * How many hi-hat openings the kit recorded for a stick hit on the bow
          * (tight or closed through to open), and what they are, from an audit of
          * its sample names in sfizz (docs/kit-store.md, 2026-12-19). 0 = not
@@ -254,7 +281,8 @@ final class KitCatalog {
                 "Download the .tar.bz2 from archive.org, check its SHA-256, unpack (bzip2 + tar), load ALL.sfz. The per-instrument .sfz files are listed too.",
                 new Entry("ALL.sfz", "Salamander Drumkit")).withNotes(new int[][] {
                     { 37, 41 }, { 41, 43 }, { 47, 45 }, { 48, 45 }, { 50, 45 }, { 49, 55 }, { 51, 52 } })
-                .withHatOpenings(9, "closed, semi-open 1-7, open").withHatAltCc(64, true),
+                .withHatOpenings(9, "closed, semi-open 1-7, open").withHatAltCc(64, true)
+                .withSynthHat("salamander").withHybridHat("salamander"),
 
         // ---- Karoryfer Samples (CC0), GitHub release zips via sfzinstruments.
         new Kit("big-rusty", "Big Rusty Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
@@ -266,7 +294,7 @@ final class KitCatalog {
                 new Entry("Programs/01-full-ekit.sfz", "Big Rusty Drums")).withNotes(new int[][] {
                     { 48, 47 }, { 50, 47 }, { 47, 45 } }).withCopies(new String[][] {
                     { "Programs/ekit/01-full.sfz", "Programs/01-full-ekit.sfz" } })
-                .withHatOpenings(6, "tight, closed, loose, quarter, half, open"),
+                .withHatOpenings(6, "tight, closed, loose, quarter, half, open").withSynthHat("big-rusty").withHybridHat("big-rusty"),
         new Kit("swirly", "Swirly Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
                 "https://karoryfer-samples.myshopify.com/pages/free-swirly-drums",
                 "Played with brushes: 20\" marching kick, five toms, six cymbals, plus cajon, djembe, bongos and darbouka.",
@@ -276,7 +304,7 @@ final class KitCatalog {
                 "Download the release .zip from GitHub (sfzinstruments), check its SHA-256, unpack, switch the hi-hat to e-kit pedal values, list Programs/Full_kit.sfz.",
                 new Entry("Programs/Full_kit.sfz", "Swirly Drums")).withNotes(new int[][] {
                     { 37, 40 }, { 53, 51 } }).withEdits(SWIRLY_EKIT_HATS)
-                .withHatOpenings(6, "tight, closed, sizzling, quarter, half, open"),
+                .withHatOpenings(6, "tight, closed, sizzling, quarter, half, open").withSynthHat("swirly").withHybridHat("swirly"),
         new Kit("unruly", "Unruly Drums", "Karoryfer Samples", "Karoryfer Samples", "CC0 1.0", CC0,
                 "https://karoryfer-samples.myshopify.com/pages/free-unruly-drums",
                 "Every drum is a snare: 20\" marching kick with snare wires, 14\" snare, 13\" and 22\" snares as toms. "
@@ -289,7 +317,7 @@ final class KitCatalog {
                     { 48, 47 }, { 50, 47 }, { 47, 45 }, { 43, 41 } }).withCopies(new String[][] {
                     { "Programs/ekit/01-kit-sticks.sfz", "Programs/01-kit-sticks-ekit.sfz" },
                     { "Programs/ekit/02-kit-brushes.sfz", "Programs/02-kit-brushes-ekit.sfz" } })
-                .withHatOpenings(6, "tight, closed, loose, quarter, half, open"),
+                .withHatOpenings(6, "tight, closed, loose, quarter, half, open").withSynthHat("unruly").withHybridHat("unruly"),
 
         // ---- SFZ conversions kept as plain GitHub repos (no release files).
         new Kit("naked", "Naked Drums", "sfzinstruments (GitHub)", "Wilkinson Audio, SFZ by kinwie",
@@ -297,14 +325,14 @@ final class KitCatalog {
                 "Yamaha Recording Custom, 10 round robins, up to 5 velocity layers.",
                 snapshot("WilkinsonAudio.NakedDrums", NAKED_COMMIT), Format.ZIP, true, 0, 1235 * MB, null, SNAPSHOT_RECIPE,
                 new Entry("Wilkinson Audio/Naked Drums/User/Naked Drums GM.sfz", "Naked Drums"))
-                .withHatOpenings(4, "tight, closed, half, open"),
+                .withHatOpenings(4, "tight, closed, half, open").withSynthHat("naked").withHybridHat("naked"),
         new Kit("sams-sonor", "Sam's Sonor", "sfzinstruments (GitHub)", "Sam Greene, SFZ by kinwie",
                 "CC BY-SA 4.0", CC_BY_SA_4, "https://sfzinstruments.github.io/drums/sams_sonor",
                 "Sonor Force 3001, at least 4 velocity layers per sound.",
                 snapshot("SamsSonor", SONOR_COMMIT), Format.ZIP, true, 0, 36 * MB, null, SNAPSHOT_RECIPE,
                 new Entry("SamsSonor.sfz", "Sam's Sonor")).withNotes(new int[][] {
                     { 48, 45 }, { 50, 45 }, { 47, 45 }, { 41, 43 }, { 57, 52 } }).withHalfOpenHat(56)
-                .withHatOpenings(3, "closed, half, open"),
+                .withHatOpenings(3, "closed, half, open").withSynthHat("sams-sonor").withHybridHat("sams-sonor"),
         // SM Drums: the authors' Sforzando version (SFZ by D. Smolken), mirrored on
         // GitHub by sfzinstruments. The authors' site says it is free; it names no
         // licence. Hi-hat has separate keys (no CC4): the app's open/closed split
@@ -319,7 +347,7 @@ final class KitCatalog {
                 SNAPSHOT_RECIPE, new Entry("Programs/SM_Drums_kit.sfz", "SM Drums")).withNotes(new int[][] {
                     { 40, 39 }, { 45, 47 }, { 43, 45 }, { 41, 43 }, { 50, 48 }, { 44, 50 },
                     { 49, 56 }, { 51, 62 }, { 53, 63 } }).withHalfOpenHat(44)
-                    .withHatOpenings(3, "tight, loose, open"),
+                    .withHatOpenings(3, "tight, loose, open").withSynthHat("sm-drums").withHybridHat("sm-drums"),
 
         // ---- Versilian Studios and Karoryfer (CC0), GitHub release zip.
         new Kit("virtuosity", "Virtuosity Drums", "Versilian Studios", "Versilian Studios and Karoryfer Samples",
@@ -332,8 +360,24 @@ final class KitCatalog {
                 new Entry(VD_PROGRAM, "Virtuosity Drums")).withCopies(new String[][] {
                     { "Programs/02-full-kit.sfz", VD_PROGRAM } }).withEdits(virtuosityEdits()).withNotes(new int[][] {
                     { 45, 48 }, { 43, 41 }, { 47, 50 }, { 37, 88 } })
-                    .withHatOpenings(4, "closed, half, three-quarter, open")
+                    .withHatOpenings(4, "closed, half, three-quarter, open").withSynthHat("virtuosity").withHybridHat("virtuosity")
     ));
+
+    /**
+     * Every synthesised hi-hat model shipped in assets/hats: {asset name, kit it
+     * was measured from}. Any kit can play any of them (a kit without its own
+     * model, or one whose hi-hat has few openings, can borrow another's).
+     */
+    static final String[][] HAT_MODELS = {
+        { "salamander", "Salamander Drumkit" },
+        { "big-rusty", "Big Rusty Drums" },
+        { "unruly", "Unruly Drums" },
+        { "swirly", "Swirly Drums" },
+        { "virtuosity", "Virtuosity Drums" },
+        { "naked", "Naked Drums" },
+        { "sams-sonor", "Sam's Sonor" },
+        { "sm-drums", "SM Drums" },
+    };
 
     static Kit byId(String id) {
         for (Kit k : KITS) if (k.id.equals(id)) return k;
