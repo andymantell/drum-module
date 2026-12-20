@@ -50,6 +50,29 @@ the table, comma separated. The full SHA-256 values and commits are in `KitCatal
 
 Salamander's hybrid file: `HH_WORK=$W HH_SAMPLES=$K/OH python export_hybrid.py ../../app/src/main/assets/hats/salamander.hyb OH/`
 
+## Hybrid files (`.hyb`)
+
+    HH_WORK=$W HH_SAMPLES=$T HH_LEVELS=<names> HH_RECORD="<key:cc4 ...>" [HH_SOFT=.. HH_HARD=..] python export_hybrid.py ../../app/src/main/assets/hats/<id>.hyb
+
+`HH_RECORD` is what the app plays to record the kit's hi-hat itself, so it uses the kit
+**as the app installs it** (pedal 127 = closed), one `key:cc4` per opening, closed first:
+
+| id | HH_RECORD | Velocities |
+|---|---|---|
+| `big-rusty`, `unruly` | `42:127 46:115 46:90 46:64 46:38 46:12` | default (33 x4, 97 x4) |
+| `swirly` (installed with the pedal flipped) | `42:115 46:115 46:90 46:64 46:39 46:13` | default |
+| `virtuosity` (installed with the pedal flipped) | `42:127 46:106 46:64 46:20` | default |
+| `naked` | `42:- 54:- 56:- 46:-` | default |
+| `sams-sonor` | `42:- 56:- 46:-` | `HH_SOFT=40,50,70,75 HH_HARD=92,99,104,110` |
+| `sm-drums` | `42:- 44:- 46:-` | `HH_SOFT=28,33,38,43 HH_HARD=90,97,104,111` |
+
+To try one on the build machine as the app would run it, build `hybrid_kit.cpp` against the
+host sfizz and give it the installed form of the kit (for Swirly and Virtuosity that means
+applying the pedal flips in `KitCatalog.java` to the keymap files first):
+
+    hybrid_kit <id>.hyb <kit.sfz> out.raw groove
+    hybrid_kit <id>.hyb <kit.sfz> out.raw hit <openness 0..1> <velocity> <seconds>
+
 ## After building
 
 - Add a new kit to `KitCatalog.HAT_MODELS` and give it `.withSynthHat("<id>")`.

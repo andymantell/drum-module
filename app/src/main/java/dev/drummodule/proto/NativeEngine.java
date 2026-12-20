@@ -81,8 +81,9 @@ final class NativeEngine {
     /** Synthesised hi-hat model bytes (assets/hats), or null = off. Returns null or an error. Not on the UI thread. */
     static native String setSynthHat(byte[] model);
     /**
-     * Hybrid hi-hat: model bytes (assets/hats/*.hyb) and the kit's folder, whose hi-hat recordings it reads;
-     * nulls = off. Returns null or an error. Not on the UI thread.
+     * Hybrid hi-hat: model bytes (assets/hats/*.hyb) and the kit's folder. Reads the kit's hi-hat recordings
+     * from there, or plays the loaded kit's hi-hat through the engine and records it (the kit is silent for
+     * those seconds). nulls = off. Returns null or an error. Not on the UI thread.
      */
     static native String setHybridHat(byte[] model, String kitDir);
     /** The hi-hat's openings as the engine plays them, open to closed: "pos(0..1000 of CLOSED FROM)|key|name" lines. */

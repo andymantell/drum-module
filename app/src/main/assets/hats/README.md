@@ -17,6 +17,11 @@ and levels, each band's level over time, how much of each band is noise), no aud
 | `sams-sonor.hat` | Sam's Sonor, 3 openings (Sam Greene, SFZ by kinwie) | CC BY-SA 4.0, as the kit (a derivative of it) |
 | `sm-drums.hat` | SM Drums kit program, 3 openings (Scott McLean, Tod Stillwell, Suleiman Ali; SFZ by D. Smolken) | Free; the authors name no licence |
 
+Each kit also has a `.hyb` file for the hybrid hi-hat, under the same licence as its
+`.hat`: the same level-over-time curves in absolute units, plus (Salamander) each take's
+own band levels, or (the others) the notes, pedal values and velocities the app plays
+to record the kit's hi-hat itself.
+
 The exact commands for each file: [tools/hihat-model/KITS.md](../../../../../tools/hihat-model/KITS.md).
 
 The multi-mic kits were measured from hits played through sfizz (the app's

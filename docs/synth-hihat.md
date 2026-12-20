@@ -62,7 +62,7 @@ These go into one file (`assets/hats/<kit>.hat`, ~1.2 MB, ~300 KB in the APK).
 These compare loudness over time per band, not how real it sounds.
 
 ## Hybrid
-The picker's **Hybrid** choice (Salamander only so far) plays the kit's own recordings
+The picker's **Hybrid** choice (each store kit's main program) plays the kit's own recordings
 instead of rebuilt overtones and noise, and keeps only the gradation from the model
 (`app/src/main/cpp/HybridHat.cpp`, reference `tools/hihat-model/hybrid.py`):
 - A hit takes the two recorded openings either side of the pedal position, one take of each
@@ -85,8 +85,24 @@ which was the synthesised hat's weak spot. With only three recorded openings the
 half is good (2-6 dB off hidden openings) and the open half poor (10-20 dB), so kits with
 few openings would gain less. Andy heard a jump into fully open when one take was used per
 hit; mixing both neighbours fixed that.
-Other kits' hi-hats are spread over several mic files with their own gains, so their
-hybrid would need the app to mix those itself. Not done.
+**The other kits** spread the hi-hat over several mic files with their own gains, so the
+app does not read their files. Their `.hyb` (version 2) has no takes; it lists each recorded
+opening's kit note and pedal value and the velocities to hit. When the hybrid is turned on
+or the kit loads, `DrumEngine::setHybridHat` takes the synth lock (the audio thread plays
+silence, as during a kit load), sets sfizz to the model's rate and to freewheeling (streamed
+samples are read in full), and `HatRecorder.h` plays every opening soft and hard, four hits
+each, until each has rung out (80 dB down, 8 s at most). Each take's level is divided by
+(velocity/127)^2 and its band levels are measured in the engine exactly as the Python tools
+measure them (`HybridHatModel::addRecordedTake`). From there it plays like Salamander's.
+Because the gain is target minus the take's own measured level, the kit's mixer and mic
+settings at recording time do not change the result much (within the +6 dB limit).
+
+Run on the build machine with the real kits and the same code (`tools/hihat-model/
+hybrid_kit.cpp`): Big Rusty records 48 takes (150 s of audio, 29 MB) in 2.6 s; at every
+recorded opening the hybrid's hit is within 0.0-1.2 dB in level and 0.2-0.9 dB in band
+spectrum of the kit's own hits, on all seven kits. Not run on a phone: the recording time
+there, and whether the pause is acceptable at every kit load, are unknown. Unruly's brushes
+program has no hybrid (the model is of the sticks hi-hat).
 
 ## The other kits (2026-12-20)
 Big Rusty, Unruly, Swirly and Virtuosity spread the hi-hat over several mics and files,

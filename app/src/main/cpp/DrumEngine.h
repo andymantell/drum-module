@@ -134,7 +134,9 @@ public:
     // error message, or "" when done.
     std::string setSynthHat(const uint8_t* data, size_t size);
     // Hybrid hi-hat (HybridHat.h): the kit's own hi-hat recordings, read from
-    // kitDir (the folder of its .sfz), reshaped to the model in the file.
+    // kitDir (the folder of its .sfz), or, for a model that asks for it, recorded
+    // by playing the loaded kit's hi-hat through the synth (a few seconds, with
+    // the kit silent), reshaped to the model in the file.
     // Turns the synthesised hat off, and the other way round. null/0 = off.
     std::string setHybridHat(const uint8_t* data, size_t size, const std::string& kitDir);
     bool synthHatOn() const { return synthHatOn_.load(std::memory_order_relaxed); }
@@ -259,6 +261,7 @@ private:
 
     // Guarded by synthMutex_. The audio callback only ever try_locks it.
     sfz::Sfizz synth_;
+    float synthRate_ = 48000.0f; // the rate synth_ renders at (guarded by synthMutex_)
     std::mutex synthMutex_;
     std::string kitPath_;
     std::mutex kitKeysMutex_;

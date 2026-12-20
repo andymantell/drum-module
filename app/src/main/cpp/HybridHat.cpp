@@ -156,9 +156,9 @@ std::unique_ptr<HybridHatModel> HybridHatModel::load(const uint8_t* data, size_t
     m->nBands_ = int(r.u32());
     m->nFrames_ = int(r.u32());
     const uint32_t nTakes = r.u32();
-    if (!r.ok || version != 1 || m->sr_ < 8000 || m->sr_ > 192000 || m->hop_ < 16 || m->hop_ > 4096
+    if (!r.ok || (version != 1 && version != 2) || (version == 2) != (nTakes == 0) || m->sr_ < 8000 || m->sr_ > 192000 || m->hop_ < 16 || m->hop_ > 4096
         || m->nLevels_ < 2 || m->nLevels_ > 256 || m->sub_ < 1 || (m->nLevels_ - 1) % m->sub_ != 0
-        || m->nBands_ < 2 || m->nBands_ > 128 || m->nFrames_ < 2 || m->nFrames_ > 100000 || nTakes < 1 || nTakes > 4096) {
+        || m->nBands_ < 2 || m->nBands_ > 128 || m->nFrames_ < 2 || m->nFrames_ > 100000 || nTakes > 4096) {
         err = "hybrid hi-hat model: bad header";
         return nullptr;
     }
@@ -212,11 +212,48 @@ std::unique_ptr<HybridHatModel> HybridHatModel::load(const uint8_t* data, size_t
         m->byLevel_[size_t(t.level / m->sub_ * 2 + t.dyn)].push_back(int(m->takes_.size()));
         m->takes_.push_back(std::move(t));
     }
-    for (const auto& v : m->byLevel_)
-        if (v.empty()) {
-            err = "hybrid hi-hat model: an opening has no takes";
+    if (version == 2) { // no takes: how to record them from the loaded kit
+        const float trimDb = r.f32();
+        m->recipe_.maxSeconds = r.f32();
+        const uint32_t nOpen = r.u32();
+        if (!r.ok || !(trimDb >= -60 && trimDb <= 20) || !(m->recipe_.maxSeconds >= 0.5f && m->recipe_.maxSeconds <= 30)
+            || nOpen != uint32_t(m->recorded())) {
+            err = "hybrid hi-hat model: bad recording recipe";
             return nullptr;
         }
+        m->trim_ = std::pow(10.0f, trimDb / 20.0f);
+        for (uint32_t i = 0; i < nOpen; ++i) {
+            Recipe::Opening o;
+            const uint32_t key = r.u32(), cc = r.u32(), nSoft = r.u32(), nHard = r.u32();
+            if (!r.ok || key > 127 || (cc > 127 && cc != 0xFFFFFFFFu) || nSoft < 1 || nSoft > 16 || nHard < 1 || nHard > 16
+                || !r.need(nSoft + nHard)) {
+                err = "hybrid hi-hat model: bad recording recipe";
+                return nullptr;
+            }
+            o.key = int(key);
+            o.cc4 = cc == 0xFFFFFFFFu ? -1 : int(cc);
+            o.soft.assign(data + r.at, data + r.at + nSoft);
+            o.hard.assign(data + r.at + nSoft, data + r.at + nSoft + nHard);
+            r.at += nSoft + nHard;
+            for (uint8_t v : o.soft)
+                if (v < 1 || v > 127)
+                    r.ok = false;
+            for (uint8_t v : o.hard)
+                if (v < 1 || v > 127)
+                    r.ok = false;
+            if (!r.ok) {
+                err = "hybrid hi-hat model: bad recording recipe";
+                return nullptr;
+            }
+            m->recipe_.openings.push_back(std::move(o));
+        }
+    } else {
+        for (const auto& v : m->byLevel_)
+            if (v.empty()) {
+                err = "hybrid hi-hat model: an opening has no takes";
+                return nullptr;
+            }
+    }
     m->bytes_.assign(data, data + size);
     return m;
 }
@@ -247,10 +284,111 @@ void HybridHatModel::setTakeAudio(int take, const float* x, size_t frames)
 
 bool HybridHatModel::hasAudio() const
 {
+    for (const auto& v : byLevel_)
+        if (v.empty())
+            return false;
     for (const Take& t : takes_)
         if (t.pcm.empty())
             return false;
-    return true;
+    return !takes_.empty();
+}
+
+void HybridHatModel::clearRecordedTakes()
+{
+    if (!needsRecording())
+        return;
+    takes_.clear();
+    for (auto& v : byLevel_)
+        v.clear();
+}
+
+// Band levels as tools/hihat-model/common.py band_env + hybrid.py take_env give
+// them: per frame (hop), a Hann-windowed spectrum centred on the frame time
+// (1024 samples for bands up to 3 kHz, 256 above), power summed per band / N;
+// exact for the first 8 frames, then a running mean of up to +-8 frames.
+void HybridHatModel::addRecordedTake(int rec, int dyn, const float* x, size_t frames, int velocity)
+{
+    if (rec < 0 || rec >= recorded() || dyn < 0 || dyn > 1 || frames < size_t(hop_) * 4)
+        return;
+    velocity = std::max(1, std::min(127, velocity));
+    const float comp = (127.0f / float(velocity)) * (127.0f / float(velocity));
+    std::vector<float> mono(frames);
+    float peak = 0;
+    for (size_t i = 0; i < frames; ++i) {
+        mono[i] = 0.5f * (x[2 * i] + x[2 * i + 1]);
+        peak = std::max(peak, std::max(std::fabs(x[2 * i]), std::fabs(x[2 * i + 1])));
+    }
+    float monoPeak = 0;
+    for (float v : mono)
+        monoPeak = std::max(monoPeak, std::fabs(v));
+    if (!(peak > 1e-7f) || !(monoPeak > 0))
+        return; // silence: this opening gets no take from this hit
+    size_t onset = 0;
+    while (onset < frames && std::fabs(mono[onset]) <= 0.05f * monoPeak)
+        ++onset;
+    const size_t start = onset > 48 ? onset - 48 : 0;
+    const size_t len = std::min(frames - start, size_t(nFrames_) * size_t(hop_));
+    Take t;
+    t.level = rec * sub_;
+    t.dyn = dyn;
+    t.start = uint32_t(start);
+    t.scale = peak * comp / 0.95f;
+    t.pcm.resize(len * 2);
+    for (size_t i = 0; i < len * 2; ++i)
+        t.pcm[i] = toI16(x[2 * start + i] / peak * 0.95f);
+    const int padFrames = 16;
+    t.frames = std::min(nFrames_, int(len / size_t(hop_)) + padFrames);
+    const size_t B = size_t(nBands_);
+    std::vector<double> P(size_t(t.frames) * B, 0.0);
+    for (int pass = 0; pass < 2; ++pass) {
+        const int N = pass == 0 ? 1024 : 256;
+        audiofft::AudioFFT fft;
+        fft.init(size_t(N));
+        const size_t C = audiofft::AudioFFT::ComplexSize(size_t(N));
+        std::vector<float> seg(static_cast<size_t>(N)), re(C), im(C), win(static_cast<size_t>(N));
+        for (int i = 0; i < N; ++i)
+            win[size_t(i)] = 0.5f - 0.5f * std::cos(2.0f * float(M_PI) * float(i) / float(N - 1));
+        std::vector<int> binBand(C, -1);
+        bool any = false;
+        for (size_t i = 0; i < C; ++i) {
+            const float fr = float(i) * float(sr_) / float(N);
+            for (size_t b = 0; b < B; ++b)
+                if ((edges_[b + 1] <= 3000.0f) == (pass == 0) && fr >= edges_[b] && fr < edges_[b + 1]) {
+                    binBand[i] = int(b);
+                    any = true;
+                }
+        }
+        if (!any)
+            continue;
+        for (int f = 0; f < t.frames; ++f) {
+            const long first = long(f) * hop_ - N / 2;
+            for (int i = 0; i < N; ++i) {
+                const long j = first + i;
+                seg[size_t(i)] = (j >= 0 && size_t(j) < len) ? mono[start + size_t(j)] * comp * win[size_t(i)] : 0.0f;
+            }
+            fft.fft(seg.data(), re.data(), im.data());
+            for (size_t i = 0; i < C; ++i)
+                if (binBand[i] >= 0)
+                    P[size_t(f) * B + size_t(binBand[i])] += (double(re[i]) * re[i] + double(im[i]) * im[i]) / double(N);
+        }
+    }
+    t.envDb.resize(size_t(t.frames) * B);
+    const int early = 8, k = 8;
+    for (size_t b = 0; b < B; ++b)
+        for (int i = 0; i < t.frames; ++i) {
+            double v = P[size_t(i) * B + b];
+            if (i >= early) {
+                const int h = std::min(k, i - early + 1);
+                const int a0 = std::max(0, i - h), a1 = std::min(t.frames, i + h + 1);
+                v = 0;
+                for (int j = a0; j < a1; ++j)
+                    v += P[size_t(j) * B + b];
+                v /= double(a1 - a0);
+            }
+            t.envDb[size_t(i) * B + b] = float(10.0 * std::log10(v + 1e-12));
+        }
+    byLevel_[size_t(rec * 2 + dyn)].push_back(int(takes_.size()));
+    takes_.push_back(std::move(t));
 }
 
 HybridHat::HybridHat() = default;
@@ -358,10 +496,11 @@ void HybridHat::addWindow(Voice& v, int k)
         const int first = centre - kN / 2;
         if (first >= len)
             continue; // past the end of this take
+        const float scale = take->scale / 32768.0f;
         for (int c = 0; c < 2; ++c) {
             for (int i = 0; i < kN; ++i) {
                 const int j = first + i;
-                in_[size_t(i)] = (j >= 0 && j < len) ? float(take->pcm[size_t(2 * j + c)]) * (window_[size_t(i)] / 32768.0f) : 0.0f;
+                in_[size_t(i)] = (j >= 0 && j < len) ? float(take->pcm[size_t(2 * j + c)]) * (window_[size_t(i)] * scale) : 0.0f;
             }
             fft_->fft(in_.data(), re_.data(), im_.data());
             const float* g = binGain_[size_t(s)].data();
@@ -446,7 +585,7 @@ void HybridHat::hit(float openness, int velocity, float handOverSeconds)
     v.wDyn = std::max(0.0f, std::min(1.0f, float(velocity - 33) / 64.0f));
     const int dyn = velocity >= 66 ? 1 : 0;
     const float vel = float(velocity) / 127.0f;
-    v.gain = trim_ * vel * vel;
+    v.gain = m.trim() * vel * vel;
     for (int s = 0; s < 2; ++s) {
         const std::vector<int>& list = m.takesOf(j + s, dyn);
         seed_ ^= seed_ << 13;

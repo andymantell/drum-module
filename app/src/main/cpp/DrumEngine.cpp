@@ -1,4 +1,5 @@
 #include "DrumEngine.h"
+#include "HatRecorder.h"
 
 #include "CymbalChoke.h"
 #include "KitVelocityLayers.h"
@@ -54,6 +55,7 @@ DrumEngine::DrumEngine()
         t.store(0.0f, std::memory_order_relaxed);
     synth_.setSamplesPerBlock(kMaxBlock);
     synth_.setSampleRate(48000.0f);
+    synthRate_ = 48000.0f;
     synth_.setNumVoices(64);
     resetNoteMap();
     resetCcMap();
@@ -114,6 +116,7 @@ bool DrumEngine::openStreamLocked()
         // Tell sfizz the real sample rate before any audio is rendered.
         std::lock_guard<std::mutex> synthLock(synthMutex_);
         synth_.setSampleRate(float(stream_->getSampleRate()));
+        synthRate_ = float(stream_->getSampleRate());
     }
 
     const int burst = stream_->getFramesPerBurst();
@@ -401,6 +404,7 @@ bool DrumEngine::startUsbAudio(int fd, std::vector<uint8_t> descriptors, const U
             // exists, so blocking on the synth lock here is fine.
             std::lock_guard<std::mutex> synthLock(synthMutex_);
             synth_.setSampleRate(float(drv->sampleRate()));
+            synthRate_ = float(drv->sampleRate());
             usbRateApplied_ = true;
         }
         renderAudio(buf, frames, channels, drv->sampleRate());
@@ -947,8 +951,22 @@ std::string DrumEngine::setHybridHat(const uint8_t* data, size_t size, const std
         model = HybridHatModel::load(data, size, err);
         if (!model)
             return err;
-        if (!model->loadAudio(kitDir, err))
+        if (model->needsRecording()) {
+            // The model has no takes of its own: play the loaded kit's hi-hat
+            // through the synth and keep that (HatRecorder.h). The audio thread
+            // finds the lock taken and plays silence meanwhile, as during a kit load.
+            std::lock_guard<std::mutex> lock(synthMutex_);
+            synth_.setSampleRate(float(model->sampleRate()));
+            synth_.enableFreeWheeling(); // streamed samples are read in full
+            recordHatTakes(synth_, *model, KitMixer::kNumChannels, kMaxBlock);
+            synth_.disableFreeWheeling();
+            synth_.setSampleRate(synthRate_);
+            synth_.cc(0, 4, hhPedal_.load(std::memory_order_relaxed)); // the pedal as it was
+            if (!model->hasAudio())
+                return "the kit's hi-hat gave no sound to record";
+        } else if (!model->loadAudio(kitDir, err)) {
             return err;
+        }
     }
     std::unique_ptr<HybridHatModel> old;
     std::unique_ptr<SynthHatModel> oldSynth;

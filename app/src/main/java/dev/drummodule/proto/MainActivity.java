@@ -636,6 +636,7 @@ public class MainActivity extends Activity {
             }
             String err;
             if (hybrid && kitDir != null) {
+                status("Preparing the hybrid hi-hat (recording this kit's hi-hat)...");
                 NativeEngine.setSynthHat(null);
                 err = NativeEngine.setHybridHat(data, kitDir);
             } else {

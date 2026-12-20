@@ -1,5 +1,6 @@
 // Host test for the hybrid hi-hat (HybridHat.cpp): a small synthetic model whose
 // takes are steady noise, so the output's decay is the model's curve alone.
+#include "HatRecorder.h"
 #include "HybridHat.h"
 
 #include <cmath>
@@ -242,6 +243,75 @@ int main()
             same = std::abs(int(m2->take(0).pcm[i]) - int(m2->take(1).pcm[i])) <= 1;
         CHECK(same); // 16-bit and 24-bit files of the same audio
         CHECK(m2->take(2).pcm.size() > 1 && m2->take(2).pcm[0] == m2->take(2).pcm[1]); // mono on both sides
+    }
+
+    // --- A model that records its takes from the kit (HatRecorder.h), with a stand-in synth:
+    // steady noise while a note is held, at the velocity's level.
+    {
+        std::vector<uint8_t> b = makeModel(false);
+        b[4] = 2;                                  // version 2
+        const size_t takesAt = 36 + 4 * (kBands + 1) + 8 + size_t(kLevels) * 2 * kFrames * kBands;
+        b.resize(takesAt);
+        b[32] = 0;                                 // no takes in the file
+        putF(b, 0.0f);                             // trim dB
+        putF(b, 1.0f);                             // seconds per take at most
+        put32(b, 2);
+        for (int o = 0; o < 2; ++o) {
+            put32(b, uint32_t(42 + 4 * o));
+            put32(b, o == 0 ? 0xFFFFFFFFu : 20u);
+            put32(b, 2);
+            put32(b, 2);
+            for (uint8_t v : {uint8_t(30), uint8_t(40), uint8_t(100), uint8_t(110)})
+                b.push_back(v);
+        }
+        auto rec = HybridHatModel::load(b.data(), b.size(), err);
+        CHECK(rec != nullptr);
+        if (rec) {
+            CHECK(rec->needsRecording() && !rec->hasAudio());
+            struct Fake {
+                int note = -1, vel = 0, lastCc = -1, hits = 0;
+                uint32_t seed = 1;
+                void allSoundOff() { note = -1; }
+                void cc(int, int n, int v) { if (n == 4) lastCc = v; }
+                void noteOn(int, int n, int v) { note = n; vel = v; hits++; }
+                void noteOff(int, int, int) {}
+                void renderBlock(float** bufs, size_t n, int) {
+                    for (size_t i = 0; i < n; ++i)
+                        for (int c = 0; c < 2; ++c) {
+                            seed = seed * 1664525u + 1013904223u;
+                            // the level a steady band reads as kTop, times the kit's velocity curve
+                            bufs[c][i] = note < 0 ? 0.0f : (float(seed >> 8) / 8388608.0f - 1.0f) * 0.09f * float(vel * vel) / (127.0f * 127.0f);
+                        }
+                }
+            } fake;
+            const int made = recordHatTakes(fake, *rec, 1, 256);
+            CHECK(made == 8 && fake.hits == 8 && fake.lastCc == 20);
+            CHECK(rec->hasAudio() && rec->takeCount() == 8);
+            CHECK(rec->takesOf(0, 0).size() == 2 && rec->takesOf(1, 1).size() == 2);
+            // Soft and hard takes measure the same once the velocity is divided out.
+            const float a = rec->takeDb(rec->take(rec->takesOf(0, 0)[0]), 40, 3), c = rec->takeDb(rec->take(rec->takesOf(0, 1)[0]), 40, 3);
+            std::printf("recorded take level: soft %.1f dB, hard %.1f dB\n", a, c);
+            CHECK(std::fabs(a - c) < 1.5f);
+            HybridHat h2;
+            h2.setModel(rec.get());
+            CHECK(h2.active());
+            // Whatever level the kit played at, the hat comes out at the model's level and decay.
+            std::vector<float> l = play(h2, 1.0f, 127, 0.5, kSr);
+            const double d2 = 10 * std::log10(energy(l, 0.04, 0.06, kSr) / energy(l, 0.14, 0.16, kSr));
+            std::printf("recorded hybrid, open: falls %.1f dB in 0.1 s (model %.1f)\n", d2, kOpenRate * 0.1);
+            CHECK(std::fabs(d2 - kOpenRate * 0.1) < 2.0);
+        }
+        // A recipe for a kit that stays silent leaves the hat off.
+        auto quiet = HybridHatModel::load(b.data(), b.size(), err);
+        struct Silent {
+            void allSoundOff() {}
+            void cc(int, int, int) {}
+            void noteOn(int, int, int) {}
+            void noteOff(int, int, int) {}
+            void renderBlock(float** bufs, size_t n, int) { for (int c = 0; c < 2; ++c) std::fill(bufs[c], bufs[c] + n, 0.0f); }
+        } silent;
+        CHECK(recordHatTakes(silent, *quiet, 1, 256) == 0);
+        CHECK(!quiet->hasAudio());
     }
 
     if (failures)

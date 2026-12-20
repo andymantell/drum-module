@@ -617,14 +617,16 @@ final class KitInstaller {
         return null;
     }
 
-    /** Asset name of the kit's hybrid hi-hat model (assets/hats/<name>.hyb), or null. */
+    /** Asset name of the hybrid hi-hat model for this program of a store kit (assets/hats/<name>.hyb), or null. */
     static String hybridHatFor(File sfz) {
         if (sfz != null) {
             for (File dir = sfz.getParentFile(); dir != null; dir = dir.getParentFile()) {
                 Properties m = readManifest(dir);
                 if (m == null) continue;
                 KitCatalog.Kit kit = KitCatalog.byId(m.getProperty("id", ""));
-                return kit != null ? kit.hybridHat : null;
+                if (kit == null || kit.hybridHat == null || kit.entries.isEmpty()) return null;
+                // Only the kit's first program: the model was measured from its hi-hat.
+                return new File(dir, kit.entries.get(0).path).equals(sfz) ? kit.hybridHat : null;
             }
         }
         return null;

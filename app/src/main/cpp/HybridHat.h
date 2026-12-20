@@ -45,7 +45,31 @@ public:
         std::string name;         // path relative to the kit folder
         size_t envOffset = 0;     // into bytes_
         std::vector<int16_t> pcm; // interleaved stereo, from `start`
+        float scale = 1.0f;       // pcm / 32768 * scale = the take
+        std::vector<float> envDb; // recorded takes: band levels measured here (frames x bands)
     };
+
+    // A model without takes of its own says how to record them: each opening's
+    // kit note and pedal value, and the velocities to hit it at. The engine plays
+    // those through the loaded kit (HatRecorder.h) and hands the audio back.
+    struct Recipe {
+        struct Opening {
+            int key = 0, cc4 = -1;         // cc4 -1: no pedal message
+            std::vector<uint8_t> soft, hard;
+        };
+        std::vector<Opening> openings;     // one per recorded opening, closed first
+        float maxSeconds = 8.0f;
+    };
+    bool needsRecording() const { return !recipe_.openings.empty(); }
+    const Recipe& recipe() const { return recipe_; }
+    // A recorded take of opening rec (0 .. recorded()-1): interleaved stereo at
+    // the model's rate, starting at the note-on, as played at `velocity`. The
+    // level is divided by (velocity/127)^2, which the hat applies itself, and
+    // the take's band levels are measured as tools/hihat-model does.
+    void addRecordedTake(int rec, int dyn, const float* interleavedStereo, size_t frames, int velocity);
+    void clearRecordedTakes();
+    // The level the hat plays at (linear): -15 dB for Salamander's own files.
+    float trim() const { return trim_; }
 
     int sampleRate() const { return sr_; }
     int hop() const { return hop_; }
@@ -69,6 +93,8 @@ public:
     {
         if (frame >= t.frames)
             return base_ - 100.0f;
+        if (!t.envDb.empty())
+            return t.envDb[size_t(frame) * size_t(nBands_) + size_t(band)];
         return base_ + step_ * float(bytes_[t.envOffset + size_t(frame) * size_t(nBands_) + size_t(band)]);
     }
 
@@ -80,6 +106,8 @@ private:
     size_t targetOffset_ = 0;
     std::vector<Take> takes_;
     std::vector<std::vector<int>> byLevel_;
+    Recipe recipe_;
+    float trim_ = 0.1778f;
 };
 
 class HybridHat {
@@ -99,8 +127,6 @@ public:
     // Adds n frames of the hat to l and r. Audio thread.
     void render(float* l, float* r, int n, int sampleRate);
 
-    // Overall level trim (linear). Salamander's own hi-hat groups play at -15 dB.
-    void setTrim(float g) { trim_ = g; }
     int activeVoices() const;
     // Tests: always use take number n (modulo the count) of each opening; -1 = random.
     void setFixedTake(int n) { fixedTake_ = n; }
@@ -141,7 +167,6 @@ private:
     const HybridHatModel* model_ = nullptr;
     Voice voices_[2];
     int next_ = 0;
-    float trim_ = 0.1778f; // -15 dB
     int lastRate_ = 48000;
     uint32_t seed_ = 2463534242u;
     int lastTake_[2] = {-1, -1};
