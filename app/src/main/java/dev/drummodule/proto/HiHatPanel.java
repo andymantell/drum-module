@@ -13,14 +13,12 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * Setup > Hi-hat pedal: a live picture of the pedal (raw CC from the module
  * and CC4 as the kit hears it, with the kit's open-to-closed zones), a guided
  * open/closed calibration, draggable open and closed stops and "closed from"
- * point, a curve, and the foot notes the module sends.
+ * point and a curve.
  */
 final class HiHatPanel {
     interface Host {
@@ -68,7 +66,7 @@ final class HiHatPanel {
     private final HiHatSettings s;
 
     private HiHatPedalView graph;
-    private TextView nowText, nowSub, stepPrompt, stepSub, calText, footText;
+    private TextView nowText, nowSub, stepPrompt, stepSub, calText;
     private Button startButton, nextButton, skipButton, cancelButton, resetButton, flipButton;
     private Spinner curveSpinner;
     private CheckBox blendBox;
@@ -82,7 +80,6 @@ final class HiHatPanel {
     // Live state.
     private long since = -1;
     private final List<int[]> dots = new ArrayList<>(); // {cc4, closed 0/1}
-    private final TreeMap<Integer, int[]> footSeen = new TreeMap<>(); // pad -> {count, last vel, last cc4}
     private int seenLo = -1, seenHi = -1;
     private String lastZonesKey = "";
 
@@ -195,13 +192,6 @@ final class HiHatPanel {
                 + "shows how many) sound smoother. Off: each hit plays the nearest opening."));
         col.addView(section("Blend", blendCard));
 
-        LinearLayout foot = Skin.card(ctx);
-        footText = Skin.body(ctx, "");
-        foot.addView(footText);
-        foot.addView(Skin.hint(ctx, "Notes your module sends for the foot: a chick when you close the pedal, "
-                + "and a splash note if it sends one when you stamp the pedal shut and lift it. Set the chick volume "
-                + "in Velocity check."));
-        col.addView(section("Foot notes", foot));
         refresh();
     }
 
@@ -241,19 +231,11 @@ final class HiHatPanel {
             for (int i = 1; i < h.length; i++) {
                 int pedal = (int) (h[i] >> 24) & 0x7F;
                 int note = (int) (h[i] >> 16) & 0x7F;
-                int vel = (int) (h[i] >> 8) & 0x7F;
                 if (isHiHatPad(note)) {
                     if (step != STEP_IDLE) stepHits++;
                     dots.add(new int[] { pedal, pedal >= s.closedFrom ? 1 : 0 });
                     while (dots.size() > MAX_DOTS) dots.remove(0);
                     pushDots();
-                } else if (host.appNoteFor(note) == 44) {
-                    int[] f = footSeen.get(note);
-                    if (f == null) footSeen.put(note, f = new int[3]);
-                    f[0]++;
-                    f[1] = vel;
-                    f[2] = pedal;
-                    showFoot(st[3]);
                 }
             }
         }
@@ -294,19 +276,6 @@ final class HiHatPanel {
             closed[i] = dots.get(i)[1] != 0;
         }
         graph.setHits(p, closed);
-    }
-
-    private void showFoot(int splashes) {
-        if (footSeen.isEmpty()) {
-            footText.setText("No foot notes yet. Close the pedal with your foot (a chick), then try a splash.");
-            return;
-        }
-        StringBuilder sb = new StringBuilder("Foot notes from the module:");
-        for (Map.Entry<Integer, int[]> e : footSeen.entrySet())
-            sb.append("\nnote ").append(e.getKey()).append(": ").append(e.getValue()[0])
-                    .append(e.getValue()[0] == 1 ? " hit" : " hits").append(", last velocity ")
-                    .append(e.getValue()[1]).append(" at ").append(percentClosed(e.getValue()[2])).append("% closed");
-        footText.setText(sb);
     }
 
     // ------------------------------------------------------------------ zones
@@ -725,7 +694,6 @@ final class HiHatPanel {
                 : "Using the pad mapping's pedal: CC" + host.mappedPedalCc()
                         + (host.mappedPedalInverted() ? " (inverted)" : "") + " passed straight through.\n"
                         + "Hi-hat plays closed from CC4 " + s.closedFrom + ".");
-        showFoot(0);
         updateZones();
         updating = false;
     }

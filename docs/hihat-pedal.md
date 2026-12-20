@@ -1,7 +1,6 @@
 # Setup > Hi-hat pedal
 
-A live picture of the hi-hat pedal, a guided calibration, and foot chick / splash
-handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
+A live picture of the hi-hat pedal, a guided calibration and hi-hat blending. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
 `DrumEngine::setHiHatPedal`, `setFootSplash`, `hiHatState`, `kitPedalZones`.
 
 ## What the page does
@@ -31,13 +30,12 @@ handling. Code: `HiHatPanel`, `HiHatPedalView`, `HiHatSettings`; engine:
   sends the pedal on CC1 and only with hi-hat hits, not as the pedal moves (from
   1.8.15 every step asks for a hit, and steps 2 to 4 won't move on without one).
 - **Curve.** Linear, Stays open longer (t²), Closes sooner (1 − (1 − t)²).
-- **Foot.** Lists every foot note (pads mapped to app note 44) with velocity and
-  pedal position, so you can see whether the module sends anything for a splash.
-  Chick volume is set in Velocity check (per-pad scaling on the foot note).
-  The optional app-made splash (open hat when CC4 closed and reopened within a window)
-  was removed from the page on 2026-12-20 at Andy's request: it needs a pedal CC that
-  streams as the pedal moves, and the xD3 only sends it with hits. The engine code
-  (`setFootSplash`) is left in place, always off.
+- **Foot.** The page no longer handles foot notes. The foot-notes list was removed
+  on 2026-12-20: Andy confirmed the xD3 sends its own foot splash, so it wasn't needed.
+  The app-made splash (open hat when CC4 closed and reopened within a window) was
+  removed earlier that day: it needs a pedal CC that streams as the pedal moves, and
+  the xD3 only sends it with hits. The engine code (`setFootSplash`) is left in place,
+  always off. Chick volume is set in Velocity check (per-pad scaling on the foot note).
 
 ## Engine
 
